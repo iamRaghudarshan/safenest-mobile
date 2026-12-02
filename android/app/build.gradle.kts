@@ -59,7 +59,7 @@ android {
         // EncryptedSharedPreferences — which is the whole reason the sign-in
         // token is not sitting in a plain XML file readable by anything with
         // root. Android 6 and later, so about every phone still in use.
-        minSdk = 23
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -78,6 +78,28 @@ android {
                     ?: System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
                     ?: System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
+    // DOWNLOAD SIZE. The website hands out one APK, and native code is ~85% of
+    // it (Flutter engine + compiled Dart, once per ABI). Modern AGP stores .so
+    // files UNCOMPRESSED so they can be mapped straight from the APK — the right
+    // call for Play, which re-compresses for delivery, and the wrong one for a
+    // sideloaded file, which is downloaded exactly as built. Compressed, those
+    // libraries are well under half the size; Android extracts them once at
+    // install, so the space the app takes on the phone is about the same.
+    // Measured: see CLAUDE.md "Releasing".
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            // CI builds ARM only (--target-platform android-arm,android-arm64),
+            // but a plugin AAR still carries x86/x86_64 copies of its own .so
+            // files, which no phone can run. Dropped only when the build asked
+            // for ARM alone, so a local x64 build for the emulator still works.
+            val platforms = (project.findProperty("target-platform") as String?) ?: ""
+            if (platforms.isNotEmpty() && !platforms.contains("x64") && !platforms.contains("x86")) {
+                excludes += listOf("lib/x86/**", "lib/x86_64/**")
             }
         }
     }
