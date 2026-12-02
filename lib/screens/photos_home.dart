@@ -23,7 +23,6 @@ import '../offline/store.dart';
 import '../modules.dart';
 import '../session.dart';
 import '../theme.dart';
-import '../widgets/backup_blocked_banner.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/photo_tile.dart' show absoluteMedia;
 import '../widgets/photos_bold.dart';
@@ -119,6 +118,8 @@ class _PhotosHomeState extends State<PhotosHome> {
   @override
   void dispose() {
     _selection.dispose();
+    _search.dispose();
+    _options.dispose();
     _backup?.stop();
     _backup?.dispose();
     super.dispose();
@@ -188,10 +189,78 @@ class _PhotosHomeState extends State<PhotosHome> {
     ),
   );
 
-  /// PHOTOS IN BOLD+, as designed: a blue gradient header carrying the count,
-  /// the buttons and the Photos | Collections switch; the backup card always
-  /// in view (it is the reason the app exists); Memories at the top of the
-  /// grid, scrolling away with it; and the grid four across.
+  /// The header's search box, read by the grid below (design A).
+  final _search = TextEditingController();
+
+  /// The grid's options sheet, opened from the header.
+  final _options = GalleryOptions();
+
+  /// The header is showing the search box instead of the title.
+  bool _searching = false;
+
+  void _closeSearch() {
+    _search.clear();
+    FocusScope.of(context).unfocus();
+    setState(() => _searching = false);
+  }
+
+  List<GalleryTool> get _tools => [
+    GalleryTool(
+      Icons.cloud_upload_outlined,
+      'Back up',
+      kModuleColours['gallery']!,
+      _openBackup,
+    ),
+    GalleryTool(
+      Icons.people_alt_outlined,
+      'People',
+      const Color(0xFFDB2777),
+      _openPeople,
+    ),
+    GalleryTool(
+      Icons.auto_delete_outlined,
+      'Free up space',
+      kOk,
+      () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const CleanupScreen())),
+    ),
+    GalleryTool(
+      Icons.delete_outline,
+      'Recently deleted',
+      const Color(0xFF64748B),
+      () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const TrashScreen())),
+    ),
+  ];
+
+  /// ⋮ on the Collections tab: there is no grid there to filter, so only the
+  /// tools.
+  Future<void> _toolsSheet() => showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: GalleryToolRow(
+          tools: _tools,
+          onBefore: () => Navigator.of(ctx).pop(),
+        ),
+      ),
+    ),
+  );
+
+  /// PHOTOS IN BOLD+, DESIGN A (chosen 2 Dec 2026): a calm header and the
+  /// photos straight after it.
+  ///
+  /// It was seven layers before the first photo — three header buttons and a
+  /// ⋮ menu, the switch, a backup card, Memories, a search box and a row of
+  /// four small round buttons. Now: the title with ONE line saying how many
+  /// and whether they are backed up (a thin bar while a backup runs), one
+  /// search bar with one options button, the switch, and the photos. Every
+  /// option is still there, in the one sheet the options button opens.
   Widget _buildBold(BuildContext context) {
     final c = context.skin.module('gallery');
     final top = MediaQuery.of(context).padding.top;
@@ -242,7 +311,7 @@ class _PhotosHomeState extends State<PhotosHome> {
                 );
               }
               return Container(
-                padding: EdgeInsets.fromLTRB(20, top + 12, 12, 16),
+                padding: EdgeInsets.fromLTRB(20, top + 12, 12, 14),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
@@ -255,11 +324,24 @@ class _PhotosHomeState extends State<PhotosHome> {
                     stops: const [0, 0.6, 1],
                   ),
                   borderRadius: const BorderRadius.vertical(
-                    bottom: Radius.circular(30),
+                    bottom: Radius.circular(28),
                   ),
                 ),
                 child: Column(
                   children: [
+                    if (_searching && _tab == 0)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ListenableBuilder(
+                          listenable: _options,
+                          builder: (context, _) => PhotoSearchField(
+                            controller: _search,
+                            smart: _options.smart,
+                            onClose: _closeSearch,
+                          ),
+                        ),
+                      )
+                    else
                     Row(
                       children: [
                         Expanded(
@@ -275,81 +357,66 @@ class _PhotosHomeState extends State<PhotosHome> {
                                   letterSpacing: -0.5,
                                 ),
                               ),
-                              if (_total != null)
-                                Text(
-                                  _total == 1
-                                      ? '1 photo'
-                                      : '${_grouped(_total!)} photos and videos',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
+                              if (_backup != null)
+                                ListenableBuilder(
+                                  listenable: _backup!,
+                                  builder: (context, _) => BackupStatusLine(
+                                    total: _total,
+                                    progress: _backup!.progress,
+                                    lastRun: _lastRun,
+                                    onTap: _openBackup,
                                   ),
                                 ),
                             ],
                           ),
                         ),
-                        PhotoHeaderButton(
-                          tooltip: 'People',
-                          icon: Icons.people_alt_outlined,
-                          onTap: _openPeople,
-                        ),
-                        PhotoHeaderButton(
-                          tooltip: 'Back up this phone',
-                          icon: Icons.cloud_upload_outlined,
-                          onTap: _openBackup,
-                        ),
-                        PopupMenuButton<String>(
-                          tooltip: 'More',
-                          icon: const Icon(
-                            Icons.more_vert,
-                            color: Colors.white,
+                        // Two round buttons, as Google Photos has them: search
+                        // opens a box in place of the title; options opens the
+                        // one sheet with every choice and tool. On Collections
+                        // there is nothing to search or filter, so only ⋮.
+                        if (_tab == 0) ...[
+                          PhotoHeaderButton(
+                            key: const ValueKey('photo-search'),
+                            tooltip: 'Search',
+                            icon: Icons.search,
+                            onTap: () => setState(() => _searching = true),
                           ),
-                          onSelected: (v) => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => v == 'clean'
-                                  ? const CleanupScreen()
-                                  : const TrashScreen(),
+                          ListenableBuilder(
+                            listenable: _options,
+                            builder: (context, _) => PhotoHeaderButton(
+                              key: const ValueKey('photo-options'),
+                              tooltip: 'Options',
+                              icon: Icons.tune,
+                              badge: _options.active,
+                              onTap: () => _options.open?.call(),
                             ),
                           ),
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'clean',
-                              child: Text('Free up space'),
-                            ),
-                            PopupMenuItem(
-                              value: 'bin',
-                              child: Text('Recently deleted'),
-                            ),
-                          ],
-                        ),
+                        ] else
+                          PhotoHeaderButton(
+                            tooltip: 'More',
+                            icon: Icons.more_vert,
+                            onTap: _toolsSheet,
+                          ),
                       ],
                     ),
-                    const SizedBox(height: 14),
-                    PhotoHeaderSegments(
-                      labels: _labels,
-                      index: _tab,
-                      colour: c,
-                      onChanged: (i) {
-                        setState(() => _tab = i);
-                        if (i == 1) _collections.currentState?.load();
-                      },
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: PhotoHeaderSegments(
+                        labels: _labels,
+                        index: _tab,
+                        colour: c,
+                        onChanged: (i) {
+                          setState(() => _tab = i);
+                          if (i == 1) _collections.currentState?.load();
+                        },
+                      ),
                     ),
                   ],
                 ),
               );
             },
           ),
-          const BackupBlockedBanner(),
-          if (_backup != null)
-            ListenableBuilder(
-              listenable: _backup!,
-              builder: (context, _) => BoldBackupCard(
-                progress: _backup!.progress,
-                lastRun: _lastRun,
-                colour: c,
-                onTap: _openBackup,
-              ),
-            ),
           Expanded(
             child: IndexedStack(
               index: _tab,
@@ -357,6 +424,9 @@ class _PhotosHomeState extends State<PhotosHome> {
                 GalleryScreen(
                   embedded: true,
                   selection: _selection,
+                  searchController: _search,
+                  options: _options,
+                  tools: _tools,
                   header: _albums.isEmpty
                       ? null
                       : PhotoMemories(
@@ -423,7 +493,6 @@ class _PhotosHomeState extends State<PhotosHome> {
           // Where the photos are, which is where somebody notices that new
           // ones have stopped arriving. Renders nothing unless automatic
           // backup is on AND the phone is refusing to run it.
-          const BackupBlockedBanner(),
           Padding(
             // Room above and below, so the switcher is not jammed against the app
             // bar (it read as "no padding") and sits as a clear band of its own.
@@ -474,16 +543,6 @@ class _PhotosHomeState extends State<PhotosHome> {
         ],
       ),
     );
-  }
-
-  String _grouped(int v) {
-    final s = v.toString();
-    final b = StringBuffer();
-    for (var i = 0; i < s.length; i++) {
-      if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
-      b.write(s[i]);
-    }
-    return b.toString();
   }
 
   Widget _backupStrip(BuildContext context, BackupProgress p) {

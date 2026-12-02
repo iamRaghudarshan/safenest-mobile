@@ -139,24 +139,58 @@ class PhotoHeaderButton extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onTap,
+    this.badge = 0,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onTap;
 
+  /// A count in a white dot on the corner — how many filters are on, so a
+  /// filtered grid never looks like a library that has lost photos.
+  final int badge;
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 6),
-    child: Material(
-      color: Colors.white.withValues(alpha: 0.18),
-      shape: const CircleBorder(),
-      child: IconButton(
-        tooltip: tooltip,
-        color: Colors.white,
-        icon: Icon(icon),
-        onPressed: onTap,
-      ),
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Material(
+          color: Colors.white.withValues(alpha: 0.18),
+          shape: const CircleBorder(),
+          child: IconButton(
+            tooltip: tooltip,
+            color: Colors.white,
+            icon: Icon(icon),
+            onPressed: onTap,
+          ),
+        ),
+        if (badge > 0)
+          Positioned(
+            right: -2,
+            top: -2,
+            child: IgnorePointer(
+              child: Container(
+                width: 18,
+                height: 18,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '$badge',
+                  style: TextStyle(
+                    color: kModuleColours['gallery'],
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     ),
   );
 }
@@ -533,4 +567,193 @@ class PhotoMemories extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The one line under "Photos" in design A: how many, and whether they are
+/// backed up. Pure, so the wording has a test.
+String backupLineText(
+  int? total,
+  BackupProgress p,
+  DateTime? lastRun, {
+  DateTime? now,
+}) {
+  final count = total == null || total == 0
+      ? ''
+      : '${_thousands(total)} ${total == 1 ? 'photo' : 'photos'} · ';
+  final running =
+      p.state == BackupState.running || p.state == BackupState.scanning;
+  if (running) {
+    final left = (p.total - p.done - p.skipped).clamp(0, 1 << 30);
+    return p.total > 0
+        ? '${count}backing up · $left left'
+        : '${count}getting ready to back up';
+  }
+  if (p.state == BackupState.failed) return '${count}backup needs attention';
+  if (p.state == BackupState.paused) return '${count}backup paused';
+  if (lastRun == null) return '${count}not backed up yet';
+  return '${count}all backed up · ${_ago(lastRun, now ?? DateTime.now())}';
+}
+
+String _thousands(int n) {
+  final s = '$n';
+  final b = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+/// [backupLineText] on the blue header, with a tick, a sync or a warning in
+/// front and — while a backup runs — a thin white bar underneath. Replaces
+/// the backup card: the answer to "is it backed up?" is still always in view,
+/// in one line instead of a card.
+class BackupStatusLine extends StatelessWidget {
+  const BackupStatusLine({
+    super.key,
+    required this.total,
+    required this.progress,
+    required this.lastRun,
+    required this.onTap,
+  });
+
+  final int? total;
+  final BackupProgress progress;
+  final DateTime? lastRun;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = progress;
+    final running =
+        p.state == BackupState.running || p.state == BackupState.scanning;
+    final icon = running
+        ? Icons.sync
+        : p.state == BackupState.failed
+        ? Icons.error_outline
+        : lastRun == null || p.state == BackupState.paused
+        ? Icons.cloud_upload_outlined
+        : Icons.check;
+    final seen = p.done + p.skipped;
+    return InkWell(
+      key: const ValueKey('bold-backup-line'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 15, color: Colors.white),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    backupLineText(total, p, lastRun),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            if (running && p.total > 0) ...[
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: SizedBox(
+                  height: 4,
+                  width: 180,
+                  child: LinearProgressIndicator(
+                    value: (seen / p.total).clamp(0.0, 1.0),
+                    color: Colors.white,
+                    backgroundColor: Colors.white.withValues(alpha: 0.25),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The search box, shown IN PLACE OF the title once the search icon is tapped
+/// — as Google Photos does it. A full-width bar sat on the header all the
+/// time and cost a row of the screen on every visit to a page whose job is
+/// photographs; most visits never search.
+class PhotoSearchField extends StatelessWidget {
+  const PhotoSearchField({
+    super.key,
+    required this.controller,
+    required this.smart,
+    required this.onClose,
+  });
+
+  final TextEditingController controller;
+  final bool smart;
+
+  /// Leave search: the caller clears the text and puts the title back.
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      IconButton(
+        key: const ValueKey('photo-search-close'),
+        tooltip: 'Close search',
+        color: Colors.white,
+        icon: const Icon(Icons.arrow_back),
+        onPressed: onClose,
+      ),
+      Expanded(
+        child: SizedBox(
+          height: 46,
+          child: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, v, _) => TextField(
+              controller: controller,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              style: const TextStyle(color: Color(0xFF0F172A), fontSize: 15),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: EdgeInsets.zero,
+                hintText: smart
+                    ? 'Describe it — beach, cake, my dog'
+                    : 'Search photos, people, places',
+                hintStyle: const TextStyle(color: Color(0xFF64748B)),
+                prefixIcon: Icon(
+                  smart ? Icons.auto_awesome : Icons.search,
+                  color: const Color(0xFF64748B),
+                ),
+                suffixIcon: v.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close, color: Color(0xFF64748B)),
+                        onPressed: controller.clear,
+                      ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 }

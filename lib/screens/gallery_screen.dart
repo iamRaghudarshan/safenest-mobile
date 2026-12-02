@@ -42,6 +42,7 @@ import '../sharing.dart';
 import '../widgets/date_scrubber.dart';
 import '../widgets/selection_bar.dart';
 import '../widgets/photo_tile.dart';
+import '../widgets/brand_button.dart';
 import 'photo_viewer.dart';
 
 class Photo {
@@ -146,13 +147,114 @@ class GallerySelection extends ChangeNotifier {
   }
 }
 
+/// The Photos header's way into the grid's options (Bold+ design A).
+///
+/// The search bar and the options button live in PhotosHome's blue header,
+/// above the tab view, while the state they change — the query, the filters,
+/// the order, the size — belongs to the grid. Same arrangement as
+/// [GallerySelection]: the grid fills in [open] and reports what the button's
+/// badge and the search hint need.
+class GalleryOptions extends ChangeNotifier {
+  VoidCallback? open;
+  bool _smart = false;
+  int _active = 0;
+
+  /// Smart search is on — the header's hint and icon change with it.
+  bool get smart => _smart;
+
+  /// How many filters are narrowing the grid, for the button's badge.
+  int get active => _active;
+
+  void report({required bool smart, required int active}) {
+    if (smart == _smart && active == _active) return;
+    _smart = smart;
+    _active = active;
+    notifyListeners();
+  }
+}
+
+/// One of the big buttons at the foot of the options sheet.
+class GalleryTool {
+  const GalleryTool(this.icon, this.label, this.colour, this.onTap);
+  final IconData icon;
+  final String label;
+  final Color colour;
+  final VoidCallback onTap;
+}
+
+/// The tools as a row of big coloured buttons — the options sheet's footer,
+/// and the whole of the Collections tab's ⋮ sheet.
+class GalleryToolRow extends StatelessWidget {
+  const GalleryToolRow({super.key, required this.tools, this.onBefore});
+  final List<GalleryTool> tools;
+
+  /// Run before a tool's own action — closing the sheet it sits in.
+  final VoidCallback? onBefore;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (final t in tools)
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () {
+              onBefore?.call();
+              t.onTap();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      gradient: boldFill(t.colour),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Icon(t.icon, color: Colors.white),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    t.label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
 class GalleryScreen extends StatefulWidget {
   const GalleryScreen({
     super.key,
     this.embedded = false,
     this.selection,
     this.header,
+    this.searchController,
+    this.options,
+    this.tools = const [],
   });
+
+  /// When set, the search box is drawn by the PARENT (the Photos header) and
+  /// this grid only listens to it; the in-scroll search box and the row of
+  /// view/filter/sort buttons are not drawn — they are in [options] instead.
+  final TextEditingController? searchController;
+
+  /// Filled in with a way to open the options sheet. See [GalleryOptions].
+  final GalleryOptions? options;
+
+  /// The buttons along the bottom of the options sheet.
+  final List<GalleryTool> tools;
 
   /// Drawn at the top of the scroll, above the search box, and scrolled away
   /// with the photos — Bold+'s Memories row, which would otherwise hold a
@@ -177,7 +279,8 @@ class _GalleryScreenState extends State<GalleryScreen>
   static const _page = 150;
 
   final _scroll = ScrollController();
-  final _search = TextEditingController();
+  late final TextEditingController _search =
+      widget.searchController ?? TextEditingController();
   final List<Photo> _photos = [];
   int _total = 0;
   // How many of the library are videos — so the header can say "N photos · M
@@ -1367,7 +1470,191 @@ class _GalleryScreenState extends State<GalleryScreen>
     widget.selection
       ?..clear = _clearSelection
       ..selectAll = _selectAllLoaded;
+    widget.options?.open = _showOptions;
+    if (widget.searchController != null) {
+      _search.addListener(_externalTyped);
+    }
   }
+
+  String _lastExternal = '';
+
+  /// The header's search box changed. Cursor moves fire this too, so only a
+  /// change of TEXT goes on to the search.
+  void _externalTyped() {
+    if (_search.text == _lastExternal) return;
+    _lastExternal = _search.text;
+    _typed(_search.text);
+  }
+
+  int get _activeFilters =>
+      (_favesOnly ? 1 : 0) +
+      (_mediaKind.isNotEmpty ? 1 : 0) +
+      (_personIds.isNotEmpty ? 1 : 0);
+
+  /// After the frame, never during it: notifying the header while this grid
+  /// builds would rebuild an ancestor mid-build.
+  void _reportOptions() {
+    final o = widget.options;
+    if (o == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) o.report(smart: _smart, active: _activeFilters);
+    });
+  }
+
+  /// EVERY OPTION IN ONE SHEET — Bold+ design A.
+  ///
+  /// What to show, the order, the size, Smart search, and the page's tools.
+  /// They used to be four small round buttons and a ⋮ menu, each opening its
+  /// own menu, which is what made the page feel crowded. Every choice
+  /// applies the moment it is tapped; there is no Apply button.
+  Future<void> _showOptions() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final cs = Theme.of(ctx).colorScheme;
+          void apply(VoidCallback f, {bool reload = true}) {
+            setState(f);
+            setSheet(() {});
+            _reportOptions();
+            if (reload) _load(reset: true);
+          }
+
+          Widget label(String t) => Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              t.toUpperCase(),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.6,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          );
+
+          Widget chip(String t, bool on, VoidCallback tap) => FilterChip(
+            label: Text(t),
+            selected: on,
+            showCheckmark: false,
+            onSelected: (_) => tap(),
+          );
+
+          final everything =
+              !_favesOnly && _mediaKind.isEmpty && _personIds.isEmpty;
+          final size = _listView
+              ? 3
+              : _cols <= 2
+              ? 0
+              : _cols <= 4
+              ? 1
+              : 2;
+          final order = const ['newest', 'oldest', 'added'].indexOf(_sort);
+          const kinds = [
+            ('photos', 'Photos'),
+            ('videos', 'Videos'),
+            ('screenshots', 'Screenshots'),
+          ];
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  label('Show'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      chip(
+                        'Everything',
+                        everything,
+                        () => apply(() {
+                          _favesOnly = false;
+                          _mediaKind = '';
+                          _personIds.clear();
+                          _personNames.clear();
+                        }),
+                      ),
+                      for (final k in kinds)
+                        chip(
+                          k.$2,
+                          _mediaKind == k.$1,
+                          () => apply(
+                            () => _mediaKind = _mediaKind == k.$1 ? '' : k.$1,
+                          ),
+                        ),
+                      chip(
+                        'Favourites',
+                        _favesOnly,
+                        () => apply(() => _favesOnly = !_favesOnly),
+                      ),
+                      chip(
+                        _personIds.isEmpty
+                            ? 'People…'
+                            : '${_personIds.length} '
+                                  '${_personIds.length == 1 ? 'person' : 'people'}…',
+                        _personIds.isNotEmpty,
+                        () async {
+                          Navigator.of(ctx).pop();
+                          await _pickPeople();
+                          _reportOptions();
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  label('Order'),
+                  Segmented(
+                    labels: const ['Newest', 'Oldest', 'Recently added'],
+                    index: order < 0 ? 0 : order,
+                    onChanged: (i) {
+                      final v = const ['newest', 'oldest', 'added'][i];
+                      if (v != _sort) apply(() => _sort = v);
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  label('Size'),
+                  Segmented(
+                    labels: const ['Large', 'Medium', 'Small', 'List'],
+                    index: size,
+                    onChanged: (i) => apply(() {
+                      _listView = i == 3;
+                      if (i < 3) _cols = const [2, 4, 5][i];
+                    }, reload: false),
+                  ),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.auto_awesome),
+                    title: const Text('Smart search'),
+                    subtitle: const Text(
+                      'Search by what is in the photo — beach, cake, my dog',
+                    ),
+                    value: _smart,
+                    onChanged: (v) =>
+                        apply(() => _smart = v, reload: _query.isNotEmpty),
+                  ),
+                  if (widget.tools.isNotEmpty) ...[
+                    const Divider(height: 24),
+                    GalleryToolRow(
+                      tools: widget.tools,
+                      onBefore: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
 
   @override
   void dispose() {
@@ -1379,7 +1666,12 @@ class _GalleryScreenState extends State<GalleryScreen>
     // closure over the scroll controller — so leaving it running turns a
     // leave-mid-drag into a crash on a disposed object.
     _autoScroll?.dispose();
-    _search.dispose();
+    widget.options?.open = null;
+    if (widget.searchController == null) {
+      _search.dispose();
+    } else {
+      _search.removeListener(_externalTyped);
+    }
     _scroll.dispose();
     super.dispose();
   }
@@ -1597,6 +1889,7 @@ class _GalleryScreenState extends State<GalleryScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context); // required by AutomaticKeepAliveClientMixin
+    _reportOptions();
 
     // REPORTED FROM HERE, not from each place that changes the set. There are
     // eight of those — tap, day header, drag start, drag move, the auto-scroll
@@ -1735,6 +2028,7 @@ class _GalleryScreenState extends State<GalleryScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (widget.searchController == null)
                             TextField(
                               controller: _search,
                               onChanged: _typed,
@@ -1765,11 +2059,12 @@ class _GalleryScreenState extends State<GalleryScreen>
                             // line — rather than a full-width view rail and a filter row
                             // stacked before a single photo. Only when there is something
                             // to act on, so an empty gallery stays bare.
-                            if (_photos.isNotEmpty ||
+                            if (widget.searchController == null &&
+                                (_photos.isNotEmpty ||
                                 _favesOnly ||
                                 _mediaKind.isNotEmpty ||
                                 _sort != 'newest' ||
-                                _personIds.isNotEmpty) ...[
+                                _personIds.isNotEmpty)) ...[
                               const SizedBox(height: 8),
                               _toolbar(),
                             ],
@@ -1854,13 +2149,20 @@ class _GalleryScreenState extends State<GalleryScreen>
                         ),
                       )
                     else if (_photos.isEmpty)
-                      const SliverFillRemaining(
+                      SliverFillRemaining(
                         hasScrollBody: false,
                         child: _Message(
-                          text:
-                              'No photos here yet.\n\n'
-                              'Tap the cloud button to back up this phone — '
-                              'it takes the whole library, not a selection.',
+                          // A filtered grid that is empty is not an empty
+                          // library, and saying "no photos yet" there reads
+                          // as photos having been lost.
+                          text: _activeFilters > 0 || _query.isNotEmpty
+                              ? 'Nothing matches.\n\n'
+                                    'Change the search, or choose Everything '
+                                    'in the options.'
+                              : 'No photos here yet.\n\n'
+                                    'Tap “not backed up yet” above to back up '
+                                    'this phone — it takes the whole library, '
+                                    'not a selection.',
                         ),
                       )
                     else ...[

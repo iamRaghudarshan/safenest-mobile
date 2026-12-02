@@ -317,7 +317,16 @@ class _BackupScreenState extends State<BackupScreen> {
                   children: [
                     // Repeated here as well as on the gallery: this is the screen
                     // somebody opens when they have noticed nothing is happening.
+                    // THE ONLY PLACE the "auto backup paused — battery saver"
+                    // line appears since 2 Dec 2026: it was on the Photos page
+                    // too, and the owner asked for the photos page to carry
+                    // photos and nothing else.
                     const BackupBlockedBanner(),
+                    const SizedBox(height: 8),
+                    // NO LEADING GAP ANY MORE (2 Dec 2026). It centred the idle
+                    // screen, which left a band of empty page above the card —
+                    // reported as the screen not looking neat. The card now
+                    // sits at the top and the buttons at the bottom.
                     // CENTRED WHEN THERE IS LITTLE TO SAY.
                     //
                     // A finished run with nothing wrong is one block and one button,
@@ -330,7 +339,6 @@ class _BackupScreenState extends State<BackupScreen> {
                     // Only when it IS sparse. With a failures panel or a run in flight
                     // there is enough on the page to fill it, and a leading gap would
                     // just push the hero away from the top for no reason.
-                    if (!running && !_hasFailures(p)) const Spacer(),
                     // THE BADGE AND THE PITCH ARE THE IDLE STATE.
                     //
                     // While a run is going they are decoration above the only thing
@@ -345,32 +353,10 @@ class _BackupScreenState extends State<BackupScreen> {
                     // Left in, it pushed the finished state 57 pixels past the bottom
                     // of an iPhone — measured, because a screenshot at a generous
                     // height had made it look fine.
-                    if (!running && !done && !failed) ...[
-                      // No badge. The hero below is the coloured block now, and
-                      // two saturated slabs stacked in a column is a pile rather
-                      // than a hierarchy — the eye has nowhere to land first.
-                      const SizedBox(height: 20),
-                      Text(
-                        'Every photo on this phone, copied to your own computer.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.38,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'No choosing, no batches. Photos already there are skipped, so you '
-                        'can run this as often as you like.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          height: 1.55,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                    // The two-line pitch that stood here moved INTO the card
+                    // below as one sentence (2 Dec 2026): a heading, a
+                    // paragraph and then a card with no words in it read as
+                    // three things to look at instead of one.
 
                     // Two named devices with photos travelling between them. The bar says
                     // how far along it is; this says where the photos are going, which is
@@ -571,6 +557,29 @@ class _BackupScreenState extends State<BackupScreen> {
                                 ),
                               ),
                             ],
+                          ] else ...[
+                            // At rest: say what the button below does, in the
+                            // card, in one short sentence.
+                            const Text(
+                              'Ready to back up',
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Every photo on this phone goes to your own '
+                              'computer. Ones already there are skipped.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.45,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white70,
+                              ),
+                            ),
                           ],
                         ],
                       ),
