@@ -46,6 +46,7 @@ import 'doc_recent.dart';
 import 'doc_trash.dart';
 import 'doc_versions.dart';
 import 'scan_screen.dart';
+import 'sheet_editor_screen.dart';
 import '../masters.dart';
 import '../theme.dart';
 import '../widgets/brand_button.dart';
@@ -566,6 +567,29 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       doc['is_text'] == true ||
       _previewable.contains((doc['ext'] ?? '').toString().toLowerCase());
 
+  /// Can the spreadsheet editor open it? The server says, per row — an older
+  /// server sends no `sheet_editable` at all, and then the answer is no and
+  /// the file reads and downloads exactly as before.
+  bool _canEditSheet(Map<String, dynamic> doc) => doc['sheet_editable'] == true;
+
+  /// A tap: edit a spreadsheet, read anything else that can be read, open the rest.
+  void _tap(Map<String, dynamic> doc) => _canEditSheet(doc)
+      ? _editSheet(doc)
+      : (_canPreview(doc) ? _preview(doc) : _open(doc));
+
+  /// Into the spreadsheet editor; the list refreshes after, since a save
+  /// changes the size and the edited time.
+  Future<void> _editSheet(Map<String, dynamic> doc) async {
+    final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => SheetEditorScreen(
+        api: context.read<Session>().api,
+        id: (doc['id'] as num).toInt(),
+        title: '${doc['title'] ?? 'Spreadsheet'}',
+      ),
+    ));
+    if (changed == true && mounted) _load();
+  }
+
   /// Read it in the app. Falls back to downloading, which is what every
   /// non-image did before.
   void _preview(Map<String, dynamic> doc) {
@@ -618,6 +642,13 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
             subtitle: const Text('Sends the file itself, not a link'),
             onTap: () => Navigator.pop(ctx, 'share'),
           ),
+          if (_canEditSheet(doc))
+            ListTile(
+              leading: const Icon(Icons.table_chart_outlined),
+              title: const Text('Edit in Sheets'),
+              subtitle: const Text('Changes save as you type'),
+              onTap: () => Navigator.pop(ctx, 'sheet'),
+            ),
           if (_canPreview(doc))
             ListTile(
               leading: const Icon(Icons.article_outlined),
@@ -675,6 +706,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     );
     if (choice == null || !mounted) return;
     if (choice == 'open') return _open(doc);
+    if (choice == 'sheet') return _editSheet(doc);
     if (choice == 'preview') return _preview(doc);
     if (choice == 'star') return _star(doc);
     if (choice == 'replace') return _replace(doc);
@@ -1517,7 +1549,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           return InkWell(
             onTap: () => _selecting
                 ? _toggle((d['id'] as num).toInt())
-                : (_canPreview(d) ? _preview(d) : _open(d)),
+                : _tap(d),
             onLongPress: () => _toggle((d['id'] as num).toInt()),
             borderRadius: BorderRadius.circular(14),
             child: Column(
@@ -1585,7 +1617,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               // loses the lot by tapping the fifth.
               onTap: () => _selecting
                   ? _toggle((d['id'] as num).toInt())
-                  : (_canPreview(d) ? _preview(d) : _open(d)),
+                  : _tap(d),
               onLongPress: () => _selecting
                   ? _toggle((d['id'] as num).toInt())
                   : _actions(d),

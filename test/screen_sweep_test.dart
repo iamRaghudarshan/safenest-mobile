@@ -117,6 +117,10 @@ const _accountedFor = {
   'notifications_screen.dart', 'offline_screen.dart', 'person_faces.dart',
   'photos_home.dart', 'scan_screen.dart', 'storage_screen.dart',
   'sync_screen.dart', 'trash_screen.dart', 'two_factor_screen.dart',
+  // A web view onto the server's own editor; it draws nothing of its own
+  // until a server hands it a sign-in code. Its logic is tested in
+  // sheet_editor_test.dart.
+  'sheet_editor_screen.dart',
 
   // Not a screen: a shell, a tab host or a strip that only exists inside one.
   // The thing that contains it is what has a width.

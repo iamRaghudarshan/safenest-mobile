@@ -1,4 +1,4 @@
-﻿name: safenest
+name: safenest
 description: SafeNest for phones â€” your own records, on your own machine.
 publish_to: "none"
 # Kept in step with the VERSION file. CI overrides both with --build-name/-number,
@@ -151,6 +151,7 @@ dependencies:
   geolocator: ^13.0.2
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
+  webview_flutter: 4.14.1
 
 dev_dependencies:
   flutter_test:
