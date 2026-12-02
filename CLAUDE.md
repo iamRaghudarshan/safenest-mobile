@@ -297,18 +297,33 @@ happen by pushing a tag.
 
 ### Known release facts
 
-- **Latest Android: 1.91.0, build 201** (2 December 2026) — Sheets editing
-  from Drive. Published to `releases/SafeNest-android.apk`, served copy hashed
-  through `safenesthub.in/api/public/download?platform=android` (46,323,612
-  bytes). **Latest iOS: 1.91.0, build 200**, TestFlight.
-- **APK size, after 1.91.0** (not yet in a released build): native libraries
+- **Latest Android: 1.91.1, build 205** (2 December 2026) — the size release,
+  **20,631,675 bytes** (was 46,323,612). Published to
+  `releases/SafeNest-android.apk`, served copy hashed through
+  `safenesthub.in/api/public/download?platform=android`. Builds 202/203 of the
+  same tag failed on `android_config_test` because a local `flutter build`
+  had rewritten `minSdk = 23`; the tag was moved onto the fix.
+  **Effective minSdk is 24 in every shipped APK** (198, 201, 205 all read
+  `minSdkVersion:'24'` from aapt2) — the toolchain lifts the 23 in
+  build.gradle.kts, so "Android 6 and later" in that comment is not what ships.
+- **1.91.0, build 201 / iOS 200** — Sheets editing from Drive.
+- **APK size, from 1.91.1**: native libraries
   are now stored compressed (`useLegacyPackaging = true`), Dart is built with
   `--obfuscate --split-debug-info` (symbols are the `safenest-*-symbols` CI
   artifacts), and plugin x86 .so files are dropped from ARM-only builds.
   Measured on the same code: **46.2 MB → 19.7 MB**. 32-bit ARM is kept on
   purpose (Android Go phones). R8 is still off — ~1.5 MB is not worth a
-  reflection crash. An x64 copy with the same settings installed over 1.89.0
-  data on SafeNestPhone and opened signed in.
+  reflection crash. Tested on SafeNestPhone (x64 copy, same settings) over
+  1.89.0 data: every tab, Notes, Vault, and Sheets end to end — typed cells and
+  a formula landed in the .xlsx, and back saved the last edit.
+- **Emulator testing notes:** start SafeNestPhone with `-gpu host`;
+  `swiftshader_indirect` segfaulted the emulator twice on opening Drive. The
+  WebView is inspectable on this userdebug image:
+  `adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>` and talk
+  raw CDP (Playwright's connect_over_cdp refuses a WebView). That is how the
+  blank-editor bug was found: the server's CSP sent upgrade-insecure-requests
+  on plain-http LAN pages, so every /assets/ fetch went to https and failed —
+  fixed server-side (finmate-react f7fa5a6).
 - **Previous Android: 1.90.1, build 198** (20 November 2026) — published to
   `releases/SafeNest-android.apk` and verified through `safenesthub.in`
   (45,979,151 bytes). It makes the back button on a full photo visible: the
