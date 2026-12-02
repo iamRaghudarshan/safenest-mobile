@@ -15,7 +15,7 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';  // SystemUiOverlayStyle on the app bar
+import 'package:flutter/services.dart'; // SystemUiOverlayStyle on the app bar
 
 /// The brand pair. Buttons are a gradient of the two, not a flat fill.
 ///
@@ -26,14 +26,14 @@ const kBrand = Color(0xFF1D4ED8);
 const kBrand2 = Color(0xFF4F46E5);
 
 /// Light — :root
-const _lightBg = Color(0xFFF4F5FB);       // --bg
-const _lightElev = Color(0xFFFFFFFF);     // --bg-elev / --card
-const _lightInk = Color(0xFF12132A);      // --ink
+const _lightBg = Color(0xFFF4F5FB); // --bg
+const _lightElev = Color(0xFFFFFFFF); // --bg-elev / --card
+const _lightInk = Color(0xFF12132A); // --ink
 // Darkened so secondary text (dates, captions, hints) reads clearly instead of a
 // faint grey. Kept in step with the web --ink-soft / --ink-faint.
-const _lightInkSoft = Color(0xFF34364E);  // --ink-soft
+const _lightInkSoft = Color(0xFF34364E); // --ink-soft
 const _lightInkFaint = Color(0xFF5A5D78); // --ink-faint
-const _lightLine = Color(0xFFE7E8F2);     // --line
+const _lightLine = Color(0xFFE7E8F2); // --line
 
 /// Dark — :root[data-theme='dark']
 const _darkBg = Color(0xFF0D0E16);
@@ -106,8 +106,8 @@ const _vividDanger = Color(0xFFB3261E);
 /// skin they are used as FILLS and not only as dots. Classic's accents are
 /// lighter and were never asked to do that.
 const kModuleColoursVivid = <String, Color>{
-  'gallery': Color(0xFF1668DC),     // photos — the first of the two
-  'documents': Color(0xFF0A7350),   // files — the second
+  'gallery': Color(0xFF1668DC), // photos — the first of the two
+  'documents': Color(0xFF0A7350), // files — the second
   'expenses': Color(0xFF9A5B08),
   'reminders': Color(0xFFAE1250),
   'notes': Color(0xFF5B2FC4),
@@ -137,8 +137,8 @@ const kRadiusVividSm = 14.0;
 // them as FILLS: headers, buttons, icon tiles. The gradients only ever LIGHTEN
 // the far corner a little (`boldFill`), and text sits on the darker end.
 const kModuleColoursBold = <String, Color>{
-  'gallery': Color(0xFF2563EB),     // photos — blue, always
-  'documents': Color(0xFF15803D),   // files — green, always
+  'gallery': Color(0xFF2563EB), // photos — blue, always
+  'documents': Color(0xFF15803D), // files — green, always
   'sheets': Color(0xFF0F766E),
   'expenses': Color(0xFFC2410C),
   'reminders': Color(0xFF6D28D9),
@@ -161,10 +161,10 @@ const kModuleColoursBold = <String, Color>{
 
 /// A Bold+ fill: the colour, lightened a touch toward the top-left.
 LinearGradient boldFill(Color c) => LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color.lerp(c, Colors.white, 0.16)!, c],
-    );
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [Color.lerp(c, Colors.white, 0.16)!, c],
+);
 
 /// Which look the app is wearing.
 enum AppSkin { classic, vivid, bold }
@@ -244,10 +244,10 @@ class SkinTokens {
   );
 
   static SkinTokens of(AppSkin skin) => switch (skin) {
-        AppSkin.vivid => vivid,
-        AppSkin.bold => bold,
-        AppSkin.classic => classic,
-      };
+    AppSkin.vivid => vivid,
+    AppSkin.bold => bold,
+    AppSkin.classic => classic,
+  };
 }
 
 /// Paints everything under it in ONE module's colour — in Bold+ only.
@@ -288,12 +288,16 @@ class ModuleColours extends StatelessWidget {
       data: base.copyWith(
         colorScheme: scheme,
         appBarTheme: base.appBarTheme.copyWith(backgroundColor: c),
-        floatingActionButtonTheme:
-            base.floatingActionButtonTheme.copyWith(backgroundColor: c),
+        floatingActionButtonTheme: base.floatingActionButtonTheme.copyWith(
+          backgroundColor: c,
+        ),
         filledButtonTheme: FilledButtonThemeData(
           style: (base.filledButtonTheme.style ?? const ButtonStyle()).copyWith(
-            backgroundColor: WidgetStateProperty.resolveWith((s) =>
-                s.contains(WidgetState.disabled) ? c.withValues(alpha: 0.38) : c),
+            backgroundColor: WidgetStateProperty.resolveWith(
+              (s) => s.contains(WidgetState.disabled)
+                  ? c.withValues(alpha: 0.38)
+                  : c,
+            ),
           ),
         ),
         textButtonTheme: dark
@@ -312,8 +316,9 @@ class ModuleColours extends StatelessWidget {
                 ),
               ),
         chipTheme: base.chipTheme.copyWith(selectedColor: c),
-        progressIndicatorTheme:
-            base.progressIndicatorTheme.copyWith(color: dark ? null : c),
+        progressIndicatorTheme: base.progressIndicatorTheme.copyWith(
+          color: dark ? null : c,
+        ),
       ),
       child: child,
     );
@@ -367,14 +372,14 @@ const kModuleColours = kModuleColoursBold;
 
 /// --shadow, as a Flutter box shadow.
 List<BoxShadow> softShadow(bool dark) => [
-      BoxShadow(
-        color: dark
-            ? Colors.black.withValues(alpha: 0.40)
-            : const Color(0xFF18163C).withValues(alpha: 0.08),
-        blurRadius: 24,
-        offset: const Offset(0, 6),
-      ),
-    ];
+  BoxShadow(
+    color: dark
+        ? Colors.black.withValues(alpha: 0.40)
+        : const Color(0xFF18163C).withValues(alpha: 0.08),
+    blurRadius: 24,
+    offset: const Offset(0, 6),
+  ),
+];
 
 /// The glow under a filled button — rgba(91, 61, 245, 0.32).
 ///
@@ -382,12 +387,12 @@ List<BoxShadow> softShadow(bool dark) => [
 /// button matches the button. Defaults to classic's, which is what every
 /// existing caller meant.
 List<BoxShadow> brandGlow([Color colour = kBrand]) => [
-      BoxShadow(
-        color: colour.withValues(alpha: 0.32),
-        blurRadius: 20,
-        offset: const Offset(0, 8),
-      ),
-    ];
+  BoxShadow(
+    color: colour.withValues(alpha: 0.32),
+    blurRadius: 20,
+    offset: const Offset(0, 8),
+  ),
+];
 
 class Brand {
   const Brand({
@@ -406,11 +411,11 @@ class Brand {
   final String iconUrl;
 
   static Brand fromJson(Map<String, dynamic> j) => Brand(
-        name: (j['name'] ?? j['app_name'] ?? 'SafeNest') as String,
-        shortName: (j['short_name'] ?? j['name'] ?? 'SafeNest') as String,
-        tagline: (j['tagline'] ?? '') as String,
-        iconUrl: (j['icon_url'] ?? '/branding/icon-192.png') as String,
-      );
+    name: (j['name'] ?? j['app_name'] ?? 'SafeNest') as String,
+    shortName: (j['short_name'] ?? j['name'] ?? 'SafeNest') as String,
+    tagline: (j['tagline'] ?? '') as String,
+    iconUrl: (j['icon_url'] ?? '/branding/icon-192.png') as String,
+  );
 }
 
 /// [skin] defaults to classic so every existing caller — and every one of the
@@ -477,7 +482,8 @@ double readableVeil({required Color ink, required Color surface}) {
 }
 
 /// The same, as the percentage the settings screen shows.
-int readableVeilPercent(ThemeData theme) => (readableVeil(
+int readableVeilPercent(ThemeData theme) =>
+    (readableVeil(
               ink: theme.colorScheme.onSurface,
               surface: theme.colorScheme.surface,
             ) *
@@ -493,12 +499,14 @@ int readableVeilPercent(ThemeData theme) => (readableVeil(
 /// Use it for any FilledButton or OutlinedButton whose parent is a Row.
 final ButtonStyle compactButtonStyle = ButtonStyle(
   minimumSize: WidgetStateProperty.all(const Size(0, 38)),
-  padding:
-      WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 14)),
+  padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 14)),
 );
 
-ThemeData buildTheme(Brand brand, Brightness brightness,
-    {AppSkin skin = AppSkin.classic}) {
+ThemeData buildTheme(
+  Brand brand,
+  Brightness brightness, {
+  AppSkin skin = AppSkin.classic,
+}) {
   final dark = brightness == Brightness.dark;
   final t = SkinTokens.of(skin);
   final vivid = t.isVivid;
@@ -595,12 +603,11 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.3,
       ),
-      systemOverlayStyle:
-          vivid ? SystemUiOverlayStyle.light : null,
+      systemOverlayStyle: vivid ? SystemUiOverlayStyle.light : null,
       shape: vivid
           ? const RoundedRectangleBorder(
-              borderRadius:
-                  BorderRadius.vertical(bottom: Radius.circular(22)))
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
+            )
           : null,
     ),
 
@@ -613,9 +620,7 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
         // A hairline in Colourful, because its cards sit on a light cool
         // ground where a white card with no edge simply disappears. Classic's
         // ground is warmer and its cards carry a shadow instead.
-        side: vivid
-            ? BorderSide(color: line)
-            : BorderSide.none,
+        side: vivid ? BorderSide(color: line) : BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,
     ),
@@ -626,7 +631,11 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
       // .set-row: 52px min-height, 11px/14px padding, 15px type.
       minVerticalPadding: 11,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-      titleTextStyle: TextStyle(fontSize: 15, color: ink, fontWeight: FontWeight.w500),
+      titleTextStyle: TextStyle(
+        fontSize: 15,
+        color: ink,
+        fontWeight: FontWeight.w500,
+      ),
       subtitleTextStyle: TextStyle(fontSize: 13, color: inkSoft),
       iconColor: inkSoft,
     ),
@@ -661,7 +670,9 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
       hintStyle: TextStyle(color: inkFaint, fontSize: 15),
       labelStyle: TextStyle(color: inkSoft, fontSize: 14),
       contentPadding: EdgeInsets.symmetric(
-          horizontal: vivid ? 16 : 14, vertical: vivid ? 16 : 14),
+        horizontal: vivid ? 16 : 14,
+        vertical: vivid ? 16 : 14,
+      ),
     ),
 
     // .btn is a GRADIENT, which ThemeData cannot express — see BrandButton in
@@ -685,9 +696,12 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
         minimumSize: Size.fromHeight(vivid ? 54 : 48),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(vivid ? 16 : 14)),
-        textStyle:
-            TextStyle(fontSize: vivid ? 15.5 : 15, fontWeight: FontWeight.w700),
+          borderRadius: BorderRadius.circular(vivid ? 16 : 14),
+        ),
+        textStyle: TextStyle(
+          fontSize: vivid ? 15.5 : 15,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -697,7 +711,8 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
         minimumSize: Size.fromHeight(vivid ? 52 : 48),
         side: BorderSide(color: line, width: vivid ? 1.5 : 1),
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(vivid ? 16 : 14)),
+          borderRadius: BorderRadius.circular(vivid ? 16 : 14),
+        ),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
@@ -713,7 +728,10 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
       labelColor: t.brand,
       unselectedLabelColor: inkSoft,
       labelStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-      unselectedLabelStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+      unselectedLabelStyle: const TextStyle(
+        fontSize: 13.5,
+        fontWeight: FontWeight.w600,
+      ),
       indicatorSize: TabBarIndicatorSize.label,
       dividerColor: Colors.transparent,
       indicator: UnderlineTabIndicator(
@@ -729,15 +747,19 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
       elevation: 0,
       indicatorColor: t.brand.withValues(alpha: dark ? 0.26 : 0.12),
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: s.contains(WidgetState.selected) ? t.brand : inkFaint,
-          )),
-      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
-            size: 24,
-            color: s.contains(WidgetState.selected) ? t.brand : inkFaint,
-          )),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (s) => TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: s.contains(WidgetState.selected) ? t.brand : inkFaint,
+        ),
+      ),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (s) => IconThemeData(
+          size: 24,
+          color: s.contains(WidgetState.selected) ? t.brand : inkFaint,
+        ),
+      ),
     ),
 
     floatingActionButtonTheme: FloatingActionButtonThemeData(
@@ -750,11 +772,19 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
       backgroundColor: elev,
       selectedColor: t.brand,
       side: BorderSide(color: line),
-      labelStyle: TextStyle(fontSize: 13, color: ink, fontWeight: FontWeight.w600),
+      labelStyle: TextStyle(
+        fontSize: 13,
+        color: ink,
+        fontWeight: FontWeight.w600,
+      ),
       secondaryLabelStyle: const TextStyle(
-          fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600),
+        fontSize: 13,
+        color: Colors.white,
+        fontWeight: FontWeight.w600,
+      ),
       shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(vivid ? 999 : 10)),
+        borderRadius: BorderRadius.circular(vivid ? 999 : 10),
+      ),
       padding: vivid
           ? const EdgeInsets.symmetric(horizontal: 6, vertical: 8)
           : null,
@@ -767,14 +797,39 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: elev,
       shape: RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(vivid ? 26 : 20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(vivid ? 26 : 20),
+        ),
       ),
     ),
 
+    // Bold+'s "saved" message (design: Empty screen and saved toast): dark,
+    // floating above the page, rounded, with an amber action. Every
+    // ScaffoldMessenger message in the app takes this, so "Saved", "Deleted —
+    // Undo" and the rest all look like the design without touching a screen.
+    snackBarTheme: t.isBold
+        ? SnackBarThemeData(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: const Color(0xFF0F172A),
+            contentTextStyle: const TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+            actionTextColor: const Color(0xFFFCD34D),
+            elevation: 8,
+            insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          )
+        : null,
+
     dialogTheme: DialogThemeData(
       backgroundColor: elev,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.radius)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(t.radius),
+      ),
     ),
 
     // THE WHOLE SCALE, not six of fifteen.
@@ -796,35 +851,95 @@ ThemeData buildTheme(Brand brand, Brightness brightness,
     // and labels sit at 0 rather than Material's +0.5.
     textTheme: TextTheme(
       displayLarge: TextStyle(
-          color: ink, fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -0.8),
+        color: ink,
+        fontSize: 34,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.8,
+      ),
       displayMedium: TextStyle(
-          color: ink, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.7),
+        color: ink,
+        fontSize: 30,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.7,
+      ),
       displaySmall: TextStyle(
-          color: ink, fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5),
+        color: ink,
+        fontSize: 26,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.5,
+      ),
       headlineLarge: TextStyle(
-          color: ink, fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.5),
+        color: ink,
+        fontSize: 26,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
+      ),
       headlineMedium: TextStyle(
-          color: ink, fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.45),
+        color: ink,
+        fontSize: 24,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.45,
+      ),
       headlineSmall: TextStyle(
-          color: ink, fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4),
+        color: ink,
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.4,
+      ),
       titleLarge: TextStyle(
-          color: ink, fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+        color: ink,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.3,
+      ),
       titleMedium: TextStyle(
-          color: ink, fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: -0.2),
+        color: ink,
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
+      ),
       titleSmall: TextStyle(
-          color: ink, fontSize: 14.5, fontWeight: FontWeight.w600, letterSpacing: -0.1),
+        color: ink,
+        fontSize: 14.5,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.1,
+      ),
       bodyLarge: TextStyle(
-          color: ink, fontSize: 16, height: 1.45, letterSpacing: 0),
+        color: ink,
+        fontSize: 16,
+        height: 1.45,
+        letterSpacing: 0,
+      ),
       bodyMedium: TextStyle(
-          color: ink, fontSize: 15, height: 1.45, letterSpacing: 0),
+        color: ink,
+        fontSize: 15,
+        height: 1.45,
+        letterSpacing: 0,
+      ),
       bodySmall: TextStyle(
-          color: inkSoft, fontSize: 13, height: 1.45, letterSpacing: 0),
+        color: inkSoft,
+        fontSize: 13,
+        height: 1.45,
+        letterSpacing: 0,
+      ),
       labelLarge: TextStyle(
-          color: ink, fontSize: 15, fontWeight: FontWeight.w600, letterSpacing: 0),
+        color: ink,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0,
+      ),
       labelMedium: TextStyle(
-          color: inkSoft, fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0),
+        color: inkSoft,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0,
+      ),
       labelSmall: TextStyle(
-          color: inkFaint, fontSize: 12, fontWeight: FontWeight.w500, letterSpacing: 0),
+        color: inkFaint,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        letterSpacing: 0,
+      ),
     ),
   );
 }

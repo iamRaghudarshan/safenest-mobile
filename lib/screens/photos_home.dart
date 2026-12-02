@@ -25,6 +25,8 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets/backup_blocked_banner.dart';
 import '../widgets/brand_button.dart';
+import '../widgets/photo_tile.dart' show absoluteMedia;
+import '../widgets/photos_bold.dart';
 import 'backup_screen.dart';
 import 'collections_home.dart';
 import 'gallery_screen.dart';
@@ -63,9 +65,55 @@ class _PhotosHomeState extends State<PhotosHome> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _backup ??= (BackupService(context.read<Session>().api,
-        ledger: context.read<OfflineStore>())
-      ..load());
+    if (_backup == null) {
+      _backup = BackupService(
+        context.read<Session>().api,
+        ledger: context.read<OfflineStore>(),
+      )..load();
+      _loadBold();
+    }
+  }
+
+  // ── Bold+ ──────────────────────────────────────────────────────────────
+
+  /// The library's size for the header, the albums for Memories, and when
+  /// the phone last backed up. Each on its own: one failing blanks nothing.
+  int? _total;
+  List<({String name, int count, String? cover})> _albums = const [];
+  DateTime? _lastRun;
+
+  Future<void> _loadBold() async {
+    final session = context.read<Session>();
+    final api = session.api;
+    final base = session.baseUrl ?? '';
+    try {
+      final g = await api.get('/api/gallery', {'limit': '1'});
+      if (g is Map && mounted) {
+        setState(() => _total = (g['total'] as num?)?.toInt());
+      }
+    } catch (_) {
+      /* the header simply shows no count */
+    }
+    try {
+      final a = await api.get('/api/gallery/albums');
+      final list = (a is Map ? a['albums'] : null) as List? ?? const [];
+      final albums = [
+        for (final e in list)
+          if (e is Map)
+            (
+              name: '${e['name'] ?? ''}',
+              count: (e['count'] as num?)?.toInt() ?? 0,
+              cover: '${e['cover_url'] ?? ''}'.isEmpty
+                  ? null
+                  : absoluteMedia('${e['cover_url']}', base),
+            ),
+      ]..sort((x, y) => y.count.compareTo(x.count));
+      if (mounted) setState(() => _albums = albums.take(12).toList());
+    } catch (_) {
+      /* no Memories row */
+    }
+    final when = await BackupService.lastRunAt();
+    if (mounted) setState(() => _lastRun = when);
   }
 
   @override
@@ -79,56 +127,258 @@ class _PhotosHomeState extends State<PhotosHome> {
   void _openBackup() {
     final s = _backup;
     if (s == null) return;
-    Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => BackupScreen(service: s)));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => BackupScreen(service: s)));
   }
-
 
   /// The Gallery's usual bar, shown whenever nothing is selected.
   ///
   /// Built once and passed to ListenableBuilder as its `child`, so picking a
   /// fourth photo rebuilds the count and not these four buttons.
   AppBar _ordinaryBar(BuildContext context) => AppBar(
-        title: Text(moduleName('gallery')),
-        actions: [
-          // Search by people, up front — a person is the thing people most often
-          // look for in a gallery, and it used to be buried under Collections.
-          IconButton(
-            tooltip: 'People',
-            icon: const Icon(Icons.people_alt_outlined),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => Scaffold(
-                appBar: AppBar(title: const Text('People')),
-                body: const PeopleTab(),
+    title: Text(moduleName('gallery')),
+    actions: [
+      // Search by people, up front — a person is the thing people most often
+      // look for in a gallery, and it used to be buried under Collections.
+      IconButton(
+        tooltip: 'People',
+        icon: const Icon(Icons.people_alt_outlined),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: const Text('People')),
+              body: const PeopleTab(),
+            ),
+          ),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Back up this phone',
+        icon: const Icon(Icons.backup_outlined),
+        onPressed: _openBackup,
+      ),
+      IconButton(
+        tooltip: 'Free up space',
+        icon: const Icon(Icons.auto_delete_outlined),
+        onPressed: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const CleanupScreen())),
+      ),
+      // Delete is soft on the server, so without a way in the phone could
+      // put photos somewhere it could not then look. Also a tile in
+      // Collections; kept here because this is where you are standing when
+      // you have just deleted something.
+      IconButton(
+        tooltip: 'Recently deleted',
+        icon: const Icon(Icons.delete_outline),
+        onPressed: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const TrashScreen())),
+      ),
+    ],
+  );
+
+  void _openPeople() => Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('People')),
+        body: const PeopleTab(),
+      ),
+    ),
+  );
+
+  /// PHOTOS IN BOLD+, as designed: a blue gradient header carrying the count,
+  /// the buttons and the Photos | Collections switch; the backup card always
+  /// in view (it is the reason the app exists); Memories at the top of the
+  /// grid, scrolling away with it; and the grid four across.
+  Widget _buildBold(BuildContext context) {
+    final c = context.skin.module('gallery');
+    final top = MediaQuery.of(context).padding.top;
+    return Scaffold(
+      body: Column(
+        children: [
+          ListenableBuilder(
+            listenable: _selection,
+            builder: (context, _) {
+              if (_selection.active && _tab == 0) {
+                return Material(
+                  color: c,
+                  child: SafeArea(
+                    bottom: false,
+                    child: SizedBox(
+                      height: kToolbarHeight,
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: 'Leave selection',
+                            color: Colors.white,
+                            icon: const Icon(Icons.close),
+                            onPressed: _selection.clear,
+                          ),
+                          Expanded(
+                            child: Text(
+                              _selection.count < 0
+                                  ? 'Select photos'
+                                  : '${_selection.count} selected',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: _selection.selectAll,
+                            child: const Text('All'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+              return Container(
+                padding: EdgeInsets.fromLTRB(20, top + 12, 12, 16),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color.lerp(c, Colors.white, 0.12)!,
+                      c,
+                      const Color(0xFF4338CA),
+                    ],
+                    stops: const [0, 0.6, 1],
+                  ),
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(30),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                moduleName('gallery'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 27,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                              if (_total != null)
+                                Text(
+                                  _total == 1
+                                      ? '1 photo'
+                                      : '${_grouped(_total!)} photos and videos',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        PhotoHeaderButton(
+                          tooltip: 'People',
+                          icon: Icons.people_alt_outlined,
+                          onTap: _openPeople,
+                        ),
+                        PhotoHeaderButton(
+                          tooltip: 'Back up this phone',
+                          icon: Icons.cloud_upload_outlined,
+                          onTap: _openBackup,
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'More',
+                          icon: const Icon(
+                            Icons.more_vert,
+                            color: Colors.white,
+                          ),
+                          onSelected: (v) => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => v == 'clean'
+                                  ? const CleanupScreen()
+                                  : const TrashScreen(),
+                            ),
+                          ),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'clean',
+                              child: Text('Free up space'),
+                            ),
+                            PopupMenuItem(
+                              value: 'bin',
+                              child: Text('Recently deleted'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    PhotoHeaderSegments(
+                      labels: _labels,
+                      index: _tab,
+                      colour: c,
+                      onChanged: (i) {
+                        setState(() => _tab = i);
+                        if (i == 1) _collections.currentState?.load();
+                      },
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const BackupBlockedBanner(),
+          if (_backup != null)
+            ListenableBuilder(
+              listenable: _backup!,
+              builder: (context, _) => BoldBackupCard(
+                progress: _backup!.progress,
+                lastRun: _lastRun,
+                colour: c,
+                onTap: _openBackup,
               ),
-            )),
-          ),
-          IconButton(
-            tooltip: 'Back up this phone',
-            icon: const Icon(Icons.backup_outlined),
-            onPressed: _openBackup,
-          ),
-          IconButton(
-            tooltip: 'Free up space',
-            icon: const Icon(Icons.auto_delete_outlined),
-            onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const CleanupScreen())),
-          ),
-          // Delete is soft on the server, so without a way in the phone could
-          // put photos somewhere it could not then look. Also a tile in
-          // Collections; kept here because this is where you are standing when
-          // you have just deleted something.
-          IconButton(
-            tooltip: 'Recently deleted',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const TrashScreen())),
+            ),
+          Expanded(
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                GalleryScreen(
+                  embedded: true,
+                  selection: _selection,
+                  header: _albums.isEmpty
+                      ? null
+                      : PhotoMemories(
+                          albums: _albums,
+                          onOpen: () {
+                            setState(() => _tab = 1);
+                            _collections.currentState?.load();
+                          },
+                        ),
+                ),
+                CollectionsHome(key: _collections),
+              ],
+            ),
           ),
         ],
-      );
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (context.skin.isBold) return _buildBold(context);
     return Scaffold(
       // PreferredSize, because an AppBar slot needs a height before its child
       // is built and ListenableBuilder cannot promise one. Both bars are
@@ -136,90 +386,104 @@ class _PhotosHomeState extends State<PhotosHome> {
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(kToolbarHeight),
         child: ListenableBuilder(
-        listenable: _selection,
-        builder: (context, ordinary) {
-          // ONLY ON THE PHOTOS TAB. The selection belongs to the grid, and the
-          // grid is kept alive in the IndexedStack — so without this check,
-          // switching to Collections mid-selection leaves a "3 selected" bar
-          // over a screen with nothing selected on it.
-          if (!_selection.active || _tab != 0) return ordinary!;
-          return AppBar(
-            leading: IconButton(
-              tooltip: 'Leave selection',
-              icon: const Icon(Icons.close),
-              onPressed: _selection.clear,
-            ),
-            // -1 is "selecting, nothing picked yet". "0 selected" reads as a
-            // failure — as though a tap had missed — where naming the mode
-            // says what to do next.
-            title: Text(_selection.count < 0
-                ? 'Select photos'
-                : '${_selection.count} selected'),
-            actions: [
-              TextButton(
-                onPressed: _selection.selectAll,
-                child: const Text('All'),
+          listenable: _selection,
+          builder: (context, ordinary) {
+            // ONLY ON THE PHOTOS TAB. The selection belongs to the grid, and the
+            // grid is kept alive in the IndexedStack — so without this check,
+            // switching to Collections mid-selection leaves a "3 selected" bar
+            // over a screen with nothing selected on it.
+            if (!_selection.active || _tab != 0) return ordinary!;
+            return AppBar(
+              leading: IconButton(
+                tooltip: 'Leave selection',
+                icon: const Icon(Icons.close),
+                onPressed: _selection.clear,
               ),
-            ],
-          );
-        },
-        child: _ordinaryBar(context),
-      ),
-      ),
-      body: Column(children: [
-        // Where the photos are, which is where somebody notices that new
-        // ones have stopped arriving. Renders nothing unless automatic
-        // backup is on AND the phone is refusing to run it.
-        const BackupBlockedBanner(),
-        Padding(
-          // Room above and below, so the switcher is not jammed against the app
-          // bar (it read as "no padding") and sits as a clear band of its own.
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-          child: Segmented(
-            labels: _labels,
-            index: _tab,
-            onChanged: (i) {
-              setState(() => _tab = i);
-              if (i == 1) _collections.currentState?.load();
-            },
-          ),
+              // -1 is "selecting, nothing picked yet". "0 selected" reads as a
+              // failure — as though a tap had missed — where naming the mode
+              // says what to do next.
+              title: Text(
+                _selection.count < 0
+                    ? 'Select photos'
+                    : '${_selection.count} selected',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: _selection.selectAll,
+                  child: const Text('All'),
+                ),
+              ],
+            );
+          },
+          child: _ordinaryBar(context),
         ),
-        // A live backup status, but ONLY when it has something to report — a run
-        // in progress or one that needs attention. "Back up this phone" and
-        // "everything is backed up" are the idle common case, and a full-width
-        // banner for them just pushes every photo down the screen; the cloud icon
-        // in the bar (and the empty-gallery prompt) already start a backup.
-        //
-        // Shown on BOTH tabs, not just Photos: the whole point is that the backup
-        // keeps running while you browse anywhere, so its progress has to follow
-        // you off the grid too.
-        if (_backup != null)
-          ListenableBuilder(
-            listenable: _backup!,
-            builder: (context, _) {
-              final st = _backup!.progress.state;
-              if (st != BackupState.running &&
-                  st != BackupState.scanning &&
-                  st != BackupState.failed) {
-                return const SizedBox.shrink();
-              }
-              return _backupStrip(context, _backup!.progress);
-            },
+      ),
+      body: Column(
+        children: [
+          // Where the photos are, which is where somebody notices that new
+          // ones have stopped arriving. Renders nothing unless automatic
+          // backup is on AND the phone is refusing to run it.
+          const BackupBlockedBanner(),
+          Padding(
+            // Room above and below, so the switcher is not jammed against the app
+            // bar (it read as "no padding") and sits as a clear band of its own.
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+            child: Segmented(
+              labels: _labels,
+              index: _tab,
+              onChanged: (i) {
+                setState(() => _tab = i);
+                if (i == 1) _collections.currentState?.load();
+              },
+            ),
           ),
-        Expanded(
-          // IndexedStack, so the grid keeps its scroll position and its paging
-          // while the other views are looked at. Rebuilding it would mean
-          // scrolling back through several thousand photos to get where you were.
-          child: IndexedStack(
-            index: _tab,
-            children: [
-              GalleryScreen(embedded: true, selection: _selection),
-              CollectionsHome(key: _collections),
-            ],
+          // A live backup status, but ONLY when it has something to report — a run
+          // in progress or one that needs attention. "Back up this phone" and
+          // "everything is backed up" are the idle common case, and a full-width
+          // banner for them just pushes every photo down the screen; the cloud icon
+          // in the bar (and the empty-gallery prompt) already start a backup.
+          //
+          // Shown on BOTH tabs, not just Photos: the whole point is that the backup
+          // keeps running while you browse anywhere, so its progress has to follow
+          // you off the grid too.
+          if (_backup != null)
+            ListenableBuilder(
+              listenable: _backup!,
+              builder: (context, _) {
+                final st = _backup!.progress.state;
+                if (st != BackupState.running &&
+                    st != BackupState.scanning &&
+                    st != BackupState.failed) {
+                  return const SizedBox.shrink();
+                }
+                return _backupStrip(context, _backup!.progress);
+              },
+            ),
+          Expanded(
+            // IndexedStack, so the grid keeps its scroll position and its paging
+            // while the other views are looked at. Rebuilding it would mean
+            // scrolling back through several thousand photos to get where you were.
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                GalleryScreen(embedded: true, selection: _selection),
+                CollectionsHome(key: _collections),
+              ],
+            ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
+  }
+
+  String _grouped(int v) {
+    final s = v.toString();
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+      b.write(s[i]);
+    }
+    return b.toString();
   }
 
   Widget _backupStrip(BuildContext context, BackupProgress p) {
@@ -234,21 +498,25 @@ class _PhotosHomeState extends State<PhotosHome> {
     final String text;
     if (running) {
       final pct = p.total > 0 ? ((seen / p.total) * 100).round() : 0;
-      text = p.total > 0 ? 'Backing up… $seen of ${p.total} ($pct%)' : 'Backing up…';
+      text = p.total > 0
+          ? 'Backing up… $seen of ${p.total} ($pct%)'
+          : 'Backing up…';
     } else if (failed) {
       text = 'Backup needs attention';
     } else if (done) {
-      text = p.done > 0 ? 'Backed up · ${p.done} new' : 'Everything is backed up';
+      text = p.done > 0
+          ? 'Backed up · ${p.done} new'
+          : 'Everything is backed up';
     } else {
       text = 'Back up this phone';
     }
     final icon = running
         ? Icons.cloud_sync_outlined
         : failed
-            ? Icons.cloud_off_outlined
-            : done
-                ? Icons.cloud_done_outlined
-                : Icons.backup_outlined;
+        ? Icons.cloud_off_outlined
+        : done
+        ? Icons.cloud_done_outlined
+        : Icons.backup_outlined;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
@@ -260,34 +528,39 @@ class _PhotosHomeState extends State<PhotosHome> {
           onTap: _openBackup,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(children: [
-              Icon(icon, color: failed ? kDanger : accent, size: 22),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(text,
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(fontWeight: FontWeight.w600)),
-                    if (running && p.total > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: (seen / p.total).clamp(0.0, 1.0),
-                            minHeight: 4,
-                            color: accent,
-                            backgroundColor: accent.withValues(alpha: 0.20),
-                          ),
+            child: Row(
+              children: [
+                Icon(icon, color: failed ? kDanger : accent, size: 22),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        text,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                  ],
+                      if (running && p.total > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: (seen / p.total).clamp(0.0, 1.0),
+                              minHeight: 4,
+                              color: accent,
+                              backgroundColor: accent.withValues(alpha: 0.20),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              const Icon(Icons.chevron_right, size: 20),
-            ]),
+                const Icon(Icons.chevron_right, size: 20),
+              ],
+            ),
           ),
         ),
       ),

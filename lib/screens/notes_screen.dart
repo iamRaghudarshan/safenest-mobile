@@ -13,6 +13,7 @@ import '../api.dart';
 import '../memory/reminders.dart' show noteAlarmId;
 import '../offline/records.dart';
 import '../theme.dart';
+import '../widgets/bold_empty.dart';
 import '../session.dart';
 
 // Keep's pastels; text on a coloured card is forced dark to suit them.
@@ -99,9 +100,7 @@ class _NotesScreenState extends State<NotesScreen> {
       // rather than showing the wrong notes.
       final plain = _bucket == 'notes' && _label.isEmpty && _query.isEmpty;
       if (plain) {
-        final loaded = await context
-            .read<OfflineRecords>()
-            .list(_api, 'notes');
+        final loaded = await context.read<OfflineRecords>().list(_api, 'notes');
         if (!mounted) return;
         setState(() {
           _notes = loaded.rows;
@@ -120,7 +119,7 @@ class _NotesScreenState extends State<NotesScreen> {
       setState(() {
         _notes = [
           for (final e in ((d as Map)['items'] as List? ?? const []))
-            Map<String, dynamic>.from(e as Map)
+            Map<String, dynamic>.from(e as Map),
         ];
         _labels = [for (final l in (d['labels'] as List? ?? const [])) '$l'];
         _fromCache = false;
@@ -147,22 +146,28 @@ class _NotesScreenState extends State<NotesScreen> {
       // Pinning is left without one: it does not hide anything, and the control
       // that did it is still right there to tap again.
       if (path != 'archive' && path != 'trash') return;
-      messenger.showSnackBar(SnackBar(
-        content: Text(path == 'archive' ? 'Archived' : 'Moved to the bin'),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 5),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () async {
-            try {
-              // Both are toggles on the server, so the same call puts it back.
-              await records.act(_api, 'notes', id, path);
-              await _load();
-            } catch (_) {/* the list still shows what is true */}
-          },
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(path == 'archive' ? 'Archived' : 'Moved to the bin'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 5),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              try {
+                // Both are toggles on the server, so the same call puts it back.
+                await records.act(_api, 'notes', id, path);
+                await _load();
+              } catch (_) {
+                /* the list still shows what is true */
+              }
+            },
+          ),
         ),
-      ));
-    } catch (_) {/* a failed toggle just leaves the note as it was */}
+      );
+    } catch (_) {
+      /* a failed toggle just leaves the note as it was */
+    }
   }
 
   Future<void> _delete(int id) async {
@@ -178,8 +183,12 @@ class _NotesScreenState extends State<NotesScreen> {
   /// own, so a flaky connection leaves some archived and some not with no way
   /// to tell which. The server answers with the ids it changed, which is what
   /// lets Undo name exactly those.
-  Future<void> _bulk(String action,
-      {Object? value, String? colour, List<String>? labels}) async {
+  Future<void> _bulk(
+    String action, {
+    Object? value,
+    String? colour,
+    List<String>? labels,
+  }) async {
     final ids = _picked.toList();
     if (ids.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -188,13 +197,15 @@ class _NotesScreenState extends State<NotesScreen> {
     if (watcher != null) {
       watcher(action, ids);
       if (widget.debugNotes != null) {
-        messenger.showSnackBar(SnackBar(
-          content: Text(_said(action, ids.length)),
-          behavior: SnackBarBehavior.floating,
-          action: {'archive', 'trash', 'pin'}.contains(action)
-              ? SnackBarAction(label: 'Undo', onPressed: () {})
-              : null,
-        ));
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(_said(action, ids.length)),
+            behavior: SnackBarBehavior.floating,
+            action: {'archive', 'trash', 'pin'}.contains(action)
+                ? SnackBarAction(label: 'Undo', onPressed: () {})
+                : null,
+          ),
+        );
         return;
       }
     }
@@ -213,30 +224,37 @@ class _NotesScreenState extends State<NotesScreen> {
       // back: a mis-tap that archives eleven notes cannot be unpicked by hand
       // afterwards — you no longer know which eleven.
       final undoable = {'archive', 'trash', 'pin'}.contains(action);
-      messenger.showSnackBar(SnackBar(
-        content: Text(_said(action, ids.length)),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 5),
-        action: !undoable
-            ? null
-            : SnackBarAction(
-                label: 'Undo',
-                onPressed: () async {
-                  try {
-                    await _api.post('/api/notes/bulk', {
-                      'action': action,
-                      'ids': ids,
-                      'value': !(value == null ? true : value == true),
-                    });
-                    await _load();
-                  } catch (_) {/* the list still says what is true */}
-                },
-              ),
-      ));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(_said(action, ids.length)),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 5),
+          action: !undoable
+              ? null
+              : SnackBarAction(
+                  label: 'Undo',
+                  onPressed: () async {
+                    try {
+                      await _api.post('/api/notes/bulk', {
+                        'action': action,
+                        'ids': ids,
+                        'value': !(value == null ? true : value == true),
+                      });
+                      await _load();
+                    } catch (_) {
+                      /* the list still says what is true */
+                    }
+                  },
+                ),
+        ),
+      );
     } catch (_) {
       if (mounted) {
-        messenger.showSnackBar(const SnackBar(
-            content: Text('Could not reach your SafeNest — nothing changed.')));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Could not reach your SafeNest — nothing changed.'),
+          ),
+        );
       }
     }
   }
@@ -268,31 +286,42 @@ class _NotesScreenState extends State<NotesScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Add a label'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
-            controller: c,
-            autofocus: true,
-            decoration: const InputDecoration(hintText: 'Trip, Recipes, Work…'),
-            onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-          ),
-          if (_labels.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final l in _labels)
-                  ActionChip(label: Text(l), onPressed: () => Navigator.pop(ctx, l)),
-              ],
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: c,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Trip, Recipes, Work…',
+              ),
+              onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
             ),
+            if (_labels.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final l in _labels)
+                    ActionChip(
+                      label: Text(l),
+                      onPressed: () => Navigator.pop(ctx, l),
+                    ),
+                ],
+              ),
+            ],
           ],
-        ]),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, c.text.trim()),
-              child: const Text('Add')),
+            onPressed: () => Navigator.pop(ctx, c.text.trim()),
+            child: const Text('Add'),
+          ),
         ],
       ),
     );
@@ -308,21 +337,32 @@ class _NotesScreenState extends State<NotesScreen> {
       await _api.post('/api/notes/$id/copy');
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Copied'), behavior: SnackBarBehavior.floating));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Copied'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Could not copy that — the computer did not answer.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not copy that — the computer did not answer.'),
+        ),
+      );
     }
   }
 
-  Future<void> _openEditor([Map<String, dynamic>? note, bool checklist = false]) async {
+  Future<void> _openEditor([
+    Map<String, dynamic>? note,
+    bool checklist = false,
+  ]) async {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _NoteEditor(note: note, api: _api, startChecklist: checklist),
+      builder: (_) =>
+          _NoteEditor(note: note, api: _api, startChecklist: checklist),
     );
     if (saved == true) _load();
   }
@@ -361,9 +401,11 @@ class _NotesScreenState extends State<NotesScreen> {
                   onPressed: _labelSelection,
                 ),
                 IconButton(
-                  icon: Icon(_bucket == 'archived'
-                      ? Icons.unarchive_outlined
-                      : Icons.archive_outlined),
+                  icon: Icon(
+                    _bucket == 'archived'
+                        ? Icons.unarchive_outlined
+                        : Icons.archive_outlined,
+                  ),
                   tooltip: _bucket == 'archived' ? 'Unarchive' : 'Archive',
                   onPressed: () =>
                       _bulk('archive', value: _bucket != 'archived'),
@@ -380,174 +422,212 @@ class _NotesScreenState extends State<NotesScreen> {
           ? FloatingActionButton.extended(
               onPressed: () => _openEditor(),
               icon: const Icon(Icons.add),
-              label: const Text('New note'))
+              label: const Text('New note'),
+            )
           : null,
-      body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-          child: TextField(
-            controller: _search,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (v) { setState(() => _query = v.trim()); _load(); },
-            decoration: InputDecoration(
-              hintText: 'Search notes — including words inside them',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        _search.clear();
-                        setState(() => _query = '');
-                        _load();
-                      }),
-            ),
-          ),
-        ),
-        // The "Take a note…" bar, the way Google Keep opens — a tap starts a
-        // note, the icon starts a checklist.
-        if (_bucket == 'active')
+      body: Column(
+        children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
-            child: Material(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(12),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => _openEditor(),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
-                  child: Row(children: [
-                    Expanded(
-                      child: Text('Take a note…',
-                          style: TextStyle(
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
-                              fontSize: 15)),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.check_box_outlined),
-                      tooltip: 'New checklist',
-                      onPressed: () => _openEditor(null, true),
-                    ),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-        SizedBox(
-          height: 46,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-            children: [
-              for (final b in const [
-                ('active', 'Notes'),
-                ('archived', 'Archive'),
-                ('trashed', 'Bin')
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(b.$2),
-                    selected: _bucket == b.$1,
-                    onSelected: (_) {
-                      setState(() { _bucket = b.$1; _label = ''; });
-                      _load();
-                    },
-                  ),
-                ),
-              if (_labels.isNotEmpty)
-                const VerticalDivider(width: 16, indent: 8, endIndent: 8),
-              if (_labels.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: const Text('All'),
-                    selected: _label.isEmpty,
-                    onSelected: (_) { setState(() => _label = ''); _load(); },
-                  ),
-                ),
-              for (final l in _labels)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    avatar: const Icon(Icons.label_outline, size: 16),
-                    label: Text(l),
-                    selected: _label == l,
-                    onSelected: (_) { setState(() => _label = l); _load(); },
-                  ),
-                ),
-            ],
+            child: TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (v) {
+                setState(() => _query = v.trim());
+                _load();
+              },
+              decoration: InputDecoration(
+                hintText: 'Search notes — including words inside them',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _query = '');
+                          _load();
+                        },
+                      ),
+              ),
+            ),
           ),
-        ),
-        if (_fromCache && !_loading)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-            child: Row(children: [
-              const Icon(Icons.cloud_off, size: 15, color: kWarn),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'From this phone — not checked with your computer',
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant),
+          // The "Take a note…" bar, the way Google Keep opens — a tap starts a
+          // note, the icon starts a checklist.
+          if (_bucket == 'active')
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
+              child: Material(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _openEditor(),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Take a note…',
+                            style: TextStyle(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.check_box_outlined),
+                          tooltip: 'New checklist',
+                          onPressed: () => _openEditor(null, true),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ]),
+            ),
+          SizedBox(
+            height: 46,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+              children: [
+                for (final b in const [
+                  ('active', 'Notes'),
+                  ('archived', 'Archive'),
+                  ('trashed', 'Bin'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(b.$2),
+                      selected: _bucket == b.$1,
+                      onSelected: (_) {
+                        setState(() {
+                          _bucket = b.$1;
+                          _label = '';
+                        });
+                        _load();
+                      },
+                    ),
+                  ),
+                if (_labels.isNotEmpty)
+                  const VerticalDivider(width: 16, indent: 8, endIndent: 8),
+                if (_labels.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: const Text('All'),
+                      selected: _label.isEmpty,
+                      onSelected: (_) {
+                        setState(() => _label = '');
+                        _load();
+                      },
+                    ),
+                  ),
+                for (final l in _labels)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      avatar: const Icon(Icons.label_outline, size: 16),
+                      label: Text(l),
+                      selected: _label == l,
+                      onSelected: (_) {
+                        setState(() => _label = l);
+                        _load();
+                      },
+                    ),
+                  ),
+              ],
+            ),
           ),
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _notes.isEmpty
-                  ? _empty()
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 96),
-                        children: [
-                          if (pinned.isNotEmpty && _bucket == 'active') ...[
-                            _sectionTitle('Pinned'),
-                            _masonry(pinned),
-                            if (others.isNotEmpty) _sectionTitle('Others'),
-                            _masonry(others),
-                          ] else
-                            _masonry(_notes),
-                        ],
+          if (_fromCache && !_loading)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.cloud_off, size: 15, color: kWarn),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'From this phone — not checked with your computer',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
-        ),
-      ]),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _notes.isEmpty
+                ? _empty()
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 96),
+                      children: [
+                        if (pinned.isNotEmpty && _bucket == 'active') ...[
+                          _sectionTitle('Pinned'),
+                          _masonry(pinned),
+                          if (others.isNotEmpty) _sectionTitle('Others'),
+                          _masonry(others),
+                        ] else
+                          _masonry(_notes),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _empty() => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(40),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+    child: Padding(
+      padding: const EdgeInsets.all(40),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (context.skin.isBold && _bucket == 'active')
+            BoldEmptyArt(
+              colour: kModuleColours['notes']!,
+              icon: Icons.lightbulb_outline,
+            )
+          else
             const Text('💡', style: TextStyle(fontSize: 40)),
-            const SizedBox(height: 12),
-            Text(
-              _bucket == 'active'
-                  ? 'No notes yet — tap New to jot one down or start a checklist.'
-                  : _bucket == 'archived'
-                      ? 'Nothing archived.'
-                      : 'The bin is empty.',
-              textAlign: TextAlign.center,
-            ),
-          ]),
-        ),
-      );
+          const SizedBox(height: 12),
+          Text(
+            _bucket == 'active'
+                ? 'No notes yet — tap New to jot one down or start a checklist.'
+                : _bucket == 'archived'
+                ? 'Nothing archived.'
+                : 'The bin is empty.',
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _sectionTitle(String t) => Padding(
-        padding: const EdgeInsets.fromLTRB(6, 8, 6, 4),
-        child: Text(t.toUpperCase(),
-            style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.6,
-                color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      );
+    padding: const EdgeInsets.fromLTRB(6, 8, 6, 4),
+    child: Text(
+      t.toUpperCase(),
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.6,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
 
   /// Two-column masonry: split by index so uneven heights interleave like Keep.
   Widget _masonry(List<Map<String, dynamic>> notes) {
@@ -555,23 +635,29 @@ class _NotesScreenState extends State<NotesScreen> {
     for (var i = 0; i < notes.length; i++) {
       (i.isEven ? left : right).add(_card(notes[i]));
     }
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(child: Column(children: left)),
-      Expanded(child: Column(children: right)),
-    ]);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Column(children: left)),
+        Expanded(child: Column(children: right)),
+      ],
+    );
   }
 
   Widget _card(Map<String, dynamic> n) {
     final bg = _colors[n['color'] ?? 'default'];
     final items = [
       for (final it in (n['items'] as List? ?? const []))
-        Map<String, dynamic>.from(it as Map)
+        Map<String, dynamic>.from(it as Map),
     ];
     final labels = [for (final l in (n['labels'] as List? ?? const [])) '$l'];
     final title = '${n['title'] ?? ''}';
     final body = '${n['body'] ?? ''}';
     final isChecklist = n['kind'] == 'checklist';
-    final todo = [for (final i in items) if (i['checked'] != true) i];
+    final todo = [
+      for (final i in items)
+        if (i['checked'] != true) i,
+    ];
     final done = items.length - todo.length;
     final id = (n['id'] as num?)?.toInt() ?? 0;
     final remindAt = DateTime.tryParse('${n['reminder_at'] ?? ''}');
@@ -591,16 +677,17 @@ class _NotesScreenState extends State<NotesScreen> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(
-              // A SELECTED CARD IS OUTLINED, not tinted: these cards already
-              // carry a colour the person chose, and shading them to show
-              // selection would fight it — on a dark note it would not be
-              // visible at all.
-              color: chosen
-                  ? kBrand
-                  : bg == null
-                      ? Theme.of(context).colorScheme.outlineVariant
-                      : Colors.transparent,
-              width: chosen ? 2 : 1),
+            // A SELECTED CARD IS OUTLINED, not tinted: these cards already
+            // carry a colour the person chose, and shading them to show
+            // selection would fight it — on a dark note it would not be
+            // visible at all.
+            color: chosen
+                ? kBrand
+                : bg == null
+                ? Theme.of(context).colorScheme.outlineVariant
+                : Colors.transparent,
+            width: chosen ? 2 : 1,
+          ),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -615,104 +702,126 @@ class _NotesScreenState extends State<NotesScreen> {
           onLongPress: _bucket == 'trashed'
               ? null
               : () => setState(() {
-                    if (!_picked.remove(id)) _picked.add(id);
-                  }),
+                  if (!_picked.remove(id)) _picked.add(id);
+                }),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 11, 12, 6),
             child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (title.isNotEmpty)
-                    Text(title,
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: bg != null ? const Color(0xFF202124) : null)),
-                  if (isChecklist) ...[
-                    if (title.isNotEmpty) const SizedBox(height: 4),
-                    // KEEP'S SIGNATURE BEHAVIOUR, and the one most missed: what
-                    // is still to do comes first, and what is done is counted
-                    // rather than listed. A twelve-line shopping list with nine
-                    // crossed out showed eight struck-through lines and hid the
-                    // three that mattered — the card was spent on the part of
-                    // the list already finished.
-                    for (final it in todo.take(8))
-                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (title.isNotEmpty)
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: bg != null ? const Color(0xFF202124) : null,
+                    ),
+                  ),
+                if (isChecklist) ...[
+                  if (title.isNotEmpty) const SizedBox(height: 4),
+                  // KEEP'S SIGNATURE BEHAVIOUR, and the one most missed: what
+                  // is still to do comes first, and what is done is counted
+                  // rather than listed. A twelve-line shopping list with nine
+                  // crossed out showed eight struck-through lines and hid the
+                  // three that mattered — the card was spent on the part of
+                  // the list already finished.
+                  for (final it in todo.take(8))
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Icon(
-                            it['checked'] == true
-                                ? Icons.check_box_outlined
-                                : Icons.check_box_outline_blank,
-                            size: 16,
-                            color: bg != null ? const Color(0xFF202124) : null),
+                          it['checked'] == true
+                              ? Icons.check_box_outlined
+                              : Icons.check_box_outline_blank,
+                          size: 16,
+                          color: bg != null ? const Color(0xFF202124) : null,
+                        ),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: Text('${it['text'] ?? ''}',
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  color:
-                                      bg != null ? const Color(0xFF202124) : null,
-                                  decoration: it['checked'] == true
-                                      ? TextDecoration.lineThrough
-                                      : null)),
-                        ),
-                      ]),
-                    if (todo.length > 8)
-                      Text('+${todo.length - 8} more',
-                          style: const TextStyle(fontSize: 12)),
-                    if (done > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Text(
-                            '$done ticked item${done == 1 ? '' : 's'}',
+                          child: Text(
+                            '${it['text'] ?? ''}',
                             style: TextStyle(
-                                fontSize: 11,
-                                color: bg != null
-                                    ? const Color(0xFF5f6368)
-                                    : Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant)),
-                      ),
-                    if (todo.isEmpty && items.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Text('All done',
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: bg != null
-                                    ? const Color(0xFF5f6368)
-                                    : Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant)),
-                      ),
-                  ] else if (body.isNotEmpty) ...[
-                    if (title.isNotEmpty) const SizedBox(height: 4),
-                    Text(body,
-                        maxLines: 12,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 13,
-                            color: bg != null ? const Color(0xFF202124) : null)),
-                  ],
-                  // THE REMINDER, ON THE CARD. A note that is going to
-                  // interrupt you at nine on Tuesday should say so where you
-                  // can see it, not only inside the editor — Keep puts it right
-                  // here, under the text, for the same reason.
-                  if (remindAt != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(999)),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(Icons.notifications_outlined,
-                              size: 12,
+                              fontSize: 13,
                               color: bg != null
                                   ? const Color(0xFF202124)
-                                  : null),
+                                  : null,
+                              decoration: it['checked'] == true
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (todo.length > 8)
+                    Text(
+                      '+${todo.length - 8} more',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  if (done > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        '$done ticked item${done == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: bg != null
+                              ? const Color(0xFF5f6368)
+                              : Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  if (todo.isEmpty && items.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        'All done',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: bg != null
+                              ? const Color(0xFF5f6368)
+                              : Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ] else if (body.isNotEmpty) ...[
+                  if (title.isNotEmpty) const SizedBox(height: 4),
+                  Text(
+                    body,
+                    maxLines: 12,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: bg != null ? const Color(0xFF202124) : null,
+                    ),
+                  ),
+                ],
+                // THE REMINDER, ON THE CARD. A note that is going to
+                // interrupt you at nine on Tuesday should say so where you
+                // can see it, not only inside the editor — Keep puts it right
+                // here, under the text, for the same reason.
+                if (remindAt != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.notifications_outlined,
+                            size: 12,
+                            color: bg != null ? const Color(0xFF202124) : null,
+                          ),
                           const SizedBox(width: 4),
                           // Flexible, not bare. A card is half the width of the
                           // phone, and on a 320pt one "Tomorrow 09:00" with a
@@ -721,101 +830,130 @@ class _NotesScreenState extends State<NotesScreen> {
                           // overflows, which is the yellow-and-black stripe
                           // people report as a broken layout.
                           Flexible(
-                            child: Text(_whenShort(remindAt),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    fontSize: 10.5,
-                                    color: bg != null
-                                        ? const Color(0xFF202124)
-                                        : null)),
-                          ),
-                        ]),
-                      ),
-                    ),
-                  if (labels.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: [
-                          for (final l in labels)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.06),
-                                  borderRadius: BorderRadius.circular(999)),
-                              child: Text(l,
-                                  style: TextStyle(
-                                      fontSize: 10.5,
-                                      color: bg != null
-                                          ? const Color(0xFF202124)
-                                          : null)),
+                            child: Text(
+                              _whenShort(remindAt),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: bg != null
+                                    ? const Color(0xFF202124)
+                                    : null,
+                              ),
                             ),
+                          ),
                         ],
                       ),
                     ),
-                  // Actions
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: _bucket == 'trashed'
-                            ? [
-                                _iconBtn(Icons.restore, 'Restore',
-                                    () => _act(n['id'] as int, 'restore'), bg),
-                                _iconBtn(Icons.delete_forever, 'Delete for good',
-                                    () => _delete(n['id'] as int), bg),
-                              ]
-                            : [
-                                // PIN STAYS INLINE — it is the one people use
-                                // most and the one worth a single tap. The rest
-                                // went behind an overflow, as Keep has them,
-                                // because four icon buttons do not fit a card
-                                // half the width of a 320pt phone: adding a
-                                // fourth overflowed by 42 pixels, which the
-                                // layout sweep caught the moment it was given a
-                                // screen with cards on it.
-                                _iconBtn(
-                                    n['pinned'] == true
-                                        ? Icons.push_pin
-                                        : Icons.push_pin_outlined,
-                                    'Pin',
-                                    () => _act(n['id'] as int, 'pin'),
-                                    bg),
-                                PopupMenuButton<String>(
-                                  tooltip: 'More',
-                                  icon: Icon(Icons.more_vert,
-                                      size: 18,
-                                      color: bg != null
-                                          ? const Color(0xFF5f6368)
-                                          : null),
-                                  onSelected: (v) {
-                                    final id = n['id'] as int;
-                                    if (v == 'copy') {
-                                      _copy(id);
-                                    } else {
-                                      _act(id, v);
-                                    }
-                                  },
-                                  itemBuilder: (_) => [
-                                    PopupMenuItem(
-                                        value: 'archive',
-                                        child: Text(_bucket == 'archived'
-                                            ? 'Unarchive'
-                                            : 'Archive')),
-                                    const PopupMenuItem(
-                                        value: 'copy',
-                                        child: Text('Make a copy')),
-                                    const PopupMenuItem(
-                                        value: 'trash', child: Text('Bin')),
-                                  ],
-                                ),
-                              ]),
                   ),
-                ]),
+                if (labels.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        for (final l in labels)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              l,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: bg != null
+                                    ? const Color(0xFF202124)
+                                    : null,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                // Actions
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: _bucket == 'trashed'
+                        ? [
+                            _iconBtn(
+                              Icons.restore,
+                              'Restore',
+                              () => _act(n['id'] as int, 'restore'),
+                              bg,
+                            ),
+                            _iconBtn(
+                              Icons.delete_forever,
+                              'Delete for good',
+                              () => _delete(n['id'] as int),
+                              bg,
+                            ),
+                          ]
+                        : [
+                            // PIN STAYS INLINE — it is the one people use
+                            // most and the one worth a single tap. The rest
+                            // went behind an overflow, as Keep has them,
+                            // because four icon buttons do not fit a card
+                            // half the width of a 320pt phone: adding a
+                            // fourth overflowed by 42 pixels, which the
+                            // layout sweep caught the moment it was given a
+                            // screen with cards on it.
+                            _iconBtn(
+                              n['pinned'] == true
+                                  ? Icons.push_pin
+                                  : Icons.push_pin_outlined,
+                              'Pin',
+                              () => _act(n['id'] as int, 'pin'),
+                              bg,
+                            ),
+                            PopupMenuButton<String>(
+                              tooltip: 'More',
+                              icon: Icon(
+                                Icons.more_vert,
+                                size: 18,
+                                color: bg != null
+                                    ? const Color(0xFF5f6368)
+                                    : null,
+                              ),
+                              onSelected: (v) {
+                                final id = n['id'] as int;
+                                if (v == 'copy') {
+                                  _copy(id);
+                                } else {
+                                  _act(id, v);
+                                }
+                              },
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: 'archive',
+                                  child: Text(
+                                    _bucket == 'archived'
+                                        ? 'Unarchive'
+                                        : 'Archive',
+                                  ),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'copy',
+                                  child: Text('Make a copy'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'trash',
+                                  child: Text('Bin'),
+                                ),
+                              ],
+                            ),
+                          ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -839,8 +977,18 @@ class _NotesScreenState extends State<NotesScreen> {
       return '${names[d.weekday - 1]} $clock';
     }
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     // A reminder in the PAST is worth saying so about: it has already gone off,
     // and a date with no qualifier reads as one still to come.
@@ -850,8 +998,11 @@ class _NotesScreenState extends State<NotesScreen> {
 
   Widget _iconBtn(IconData icon, String tip, VoidCallback onTap, Color? bg) =>
       IconButton(
-        icon: Icon(icon,
-            size: 18, color: bg != null ? const Color(0xFF5f6368) : null),
+        icon: Icon(
+          icon,
+          size: 18,
+          color: bg != null ? const Color(0xFF5f6368) : null,
+        ),
         tooltip: tip,
         visualDensity: VisualDensity.compact,
         onPressed: onTap,
@@ -860,7 +1011,11 @@ class _NotesScreenState extends State<NotesScreen> {
 
 // ---------------------------------------------------------------- the editor
 class _NoteEditor extends StatefulWidget {
-  const _NoteEditor({required this.note, required this.api, this.startChecklist = false});
+  const _NoteEditor({
+    required this.note,
+    required this.api,
+    this.startChecklist = false,
+  });
   final Map<String, dynamic>? note;
   final Api api;
   final bool startChecklist;
@@ -901,9 +1056,16 @@ class _NoteEditorState extends State<_NoteEditor> {
     _remindAt = DateTime.tryParse('${n?['reminder_at'] ?? ''}');
     _items = [
       for (final it in (n?['items'] as List? ?? const []))
-        {'text': '${(it as Map)['text'] ?? ''}', 'checked': it['checked'] == true}
+        {
+          'text': '${(it as Map)['text'] ?? ''}',
+          'checked': it['checked'] == true,
+        },
     ];
-    if (_items.isEmpty) _items = [{'text': '', 'checked': false}];
+    if (_items.isEmpty) {
+      _items = [
+        {'text': '', 'checked': false},
+      ];
+    }
     _pinned = n?['pinned'] == true;
   }
 
@@ -934,8 +1096,8 @@ class _NoteEditorState extends State<_NoteEditor> {
         body: _kind == 'checklist'
             ? '${_items.where((i) => i['checked'] != true).length} still to do'
             : _body.text.trim().isEmpty
-                ? 'You asked to be reminded about this.'
-                : _body.text.trim(),
+            ? 'You asked to be reminded about this.'
+            : _body.text.trim(),
         when: at,
       );
     } catch (e) {
@@ -957,24 +1119,34 @@ class _NoteEditorState extends State<_NoteEditor> {
       // remove.
       'reminder_at': _remindAt == null
           ? ''
-          : _remindAt!.toIso8601String().substring(0, 19).replaceFirst('T', ' '),
+          : _remindAt!
+                .toIso8601String()
+                .substring(0, 19)
+                .replaceFirst('T', ' '),
       'body': _kind == 'note' ? _body.text : '',
       'items': _kind == 'checklist'
           ? [
               for (final it in _items)
                 if ('${it['text']}'.trim().isNotEmpty)
-                  {'text': it['text'], 'checked': it['checked']}
+                  {'text': it['text'], 'checked': it['checked']},
             ]
           : [],
     };
     try {
       final id = widget.note?['id'];
       if (id != null) {
-        await context
-            .read<OfflineRecords>()
-            .save(widget.api, 'notes', id: id, body: body);
+        await context.read<OfflineRecords>().save(
+          widget.api,
+          'notes',
+          id: id,
+          body: body,
+        );
       } else {
-        await context.read<OfflineRecords>().save(widget.api, 'notes', body: body);
+        await context.read<OfflineRecords>().save(
+          widget.api,
+          'notes',
+          body: body,
+        );
       }
       // THE ALARM IS SET HERE, and this is the only moment it can be: the note
       // list does not know the id of something just created, and a reminder
@@ -986,8 +1158,9 @@ class _NoteEditorState extends State<_NoteEditor> {
     } catch (_) {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Could not save the note')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save the note')),
+        );
       }
     }
   }
@@ -998,145 +1171,187 @@ class _NoteEditorState extends State<_NoteEditor> {
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 4, 16, 16 + bottom),
       child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
-            controller: _title,
-            autofocus: widget.note == null,
-            decoration: const InputDecoration(hintText: 'Title', border: InputBorder.none),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          // Note ⇄ Checklist
-          Row(children: [
-            ChoiceChip(
-                label: const Text('Note'),
-                selected: _kind == 'note',
-                onSelected: (_) => setState(() => _kind = 'note')),
-            const SizedBox(width: 8),
-            ChoiceChip(
-                label: const Text('Checklist'),
-                selected: _kind == 'checklist',
-                onSelected: (_) => setState(() => _kind = 'checklist')),
-          ]),
-          const SizedBox(height: 8),
-          if (_kind == 'note')
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
             TextField(
-              controller: _body,
-              maxLines: null,
-              minLines: 4,
-              decoration: const InputDecoration(hintText: 'Write something…'),
-            )
-          else
-            Column(children: [
-              for (var i = 0; i < _items.length; i++)
-                Row(children: [
-                  Checkbox(
-                      value: _items[i]['checked'] == true,
-                      onChanged: (v) =>
-                          setState(() => _items[i]['checked'] = v ?? false)),
-                  Expanded(
-                    child: TextField(
-                      controller:
-                          TextEditingController(text: '${_items[i]['text']}')
-                            ..selection = TextSelection.collapsed(
-                                offset: '${_items[i]['text']}'.length),
-                      onChanged: (v) => _items[i]['text'] = v,
-                      decoration:
-                          const InputDecoration(hintText: 'List item', isDense: true),
+              controller: _title,
+              autofocus: widget.note == null,
+              decoration: const InputDecoration(
+                hintText: 'Title',
+                border: InputBorder.none,
+              ),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            // Note ⇄ Checklist
+            Row(
+              children: [
+                ChoiceChip(
+                  label: const Text('Note'),
+                  selected: _kind == 'note',
+                  onSelected: (_) => setState(() => _kind = 'note'),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: const Text('Checklist'),
+                  selected: _kind == 'checklist',
+                  onSelected: (_) => setState(() => _kind = 'checklist'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_kind == 'note')
+              TextField(
+                controller: _body,
+                maxLines: null,
+                minLines: 4,
+                decoration: const InputDecoration(hintText: 'Write something…'),
+              )
+            else
+              Column(
+                children: [
+                  for (var i = 0; i < _items.length; i++)
+                    Row(
+                      children: [
+                        Checkbox(
+                          value: _items[i]['checked'] == true,
+                          onChanged: (v) =>
+                              setState(() => _items[i]['checked'] = v ?? false),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller:
+                                TextEditingController(
+                                    text: '${_items[i]['text']}',
+                                  )
+                                  ..selection = TextSelection.collapsed(
+                                    offset: '${_items[i]['text']}'.length,
+                                  ),
+                            onChanged: (v) => _items[i]['text'] = v,
+                            decoration: const InputDecoration(
+                              hintText: 'List item',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () => setState(() => _items.removeAt(i)),
+                        ),
+                      ],
+                    ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => setState(
+                        () => _items.add({'text': '', 'checked': false}),
+                      ),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add item'),
                     ),
                   ),
-                  IconButton(
-                      icon: const Icon(Icons.close, size: 18),
-                      onPressed: () => setState(() => _items.removeAt(i))),
-                ]),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                    onPressed: () =>
-                        setState(() => _items.add({'text': '', 'checked': false})),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add item')),
+                ],
               ),
-            ]),
-          const SizedBox(height: 8),
-          // Colours
-          SizedBox(
-            height: 40,
-            child: ListView(scrollDirection: Axis.horizontal, children: [
-              for (final e in _colors.entries)
-                GestureDetector(
-                  onTap: () => setState(() => _color = e.key),
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    margin: const EdgeInsets.only(right: 8),
-                    decoration: BoxDecoration(
-                      color: e.value ?? Theme.of(context).colorScheme.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                          color: _color == e.key
-                              ? Theme.of(context).colorScheme.primary
-                              : Theme.of(context).colorScheme.outlineVariant,
-                          width: _color == e.key ? 2.5 : 1),
+            const SizedBox(height: 8),
+            // Colours
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final e in _colors.entries)
+                    GestureDetector(
+                      onTap: () => setState(() => _color = e.key),
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          color:
+                              e.value ?? Theme.of(context).colorScheme.surface,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _color == e.key
+                                ? Theme.of(context).colorScheme.primary
+                                : Theme.of(context).colorScheme.outlineVariant,
+                            width: _color == e.key ? 2.5 : 1,
+                          ),
+                        ),
+                      ),
                     ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            // Labels
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final l in _labels)
+                  InputChip(
+                    label: Text(l),
+                    onDeleted: () => setState(() => _labels.remove(l)),
+                  ),
+              ],
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _labelInput,
+                    decoration: const InputDecoration(
+                      hintText: 'Add a label',
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) => _addLabel(),
                   ),
                 ),
-            ]),
-          ),
-          const SizedBox(height: 8),
-          // Labels
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final l in _labels)
-              InputChip(
-                  label: Text(l),
-                  onDeleted: () => setState(() => _labels.remove(l))),
-          ]),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _labelInput,
-                decoration: const InputDecoration(hintText: 'Add a label', isDense: true),
-                onSubmitted: (_) => _addLabel(),
+                TextButton(onPressed: _addLabel, child: const Text('Add')),
+              ],
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Pin to top'),
+              value: _pinned,
+              onChanged: (v) => setState(() => _pinned = v),
+            ),
+            // REMIND ME. The last of the dead controls on this form: the column
+            // existed, the form showed nothing, and nothing ever rang.
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                _remindAt == null
+                    ? Icons.notifications_none
+                    : Icons.notifications_active_outlined,
+              ),
+              title: Text(
+                _remindAt == null ? 'Remind me' : _niceWhen(_remindAt!),
+              ),
+              subtitle: _remindAt == null
+                  ? const Text('Rings on this phone, with or without a signal')
+                  : null,
+              trailing: _remindAt == null
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close),
+                      tooltip: 'No reminder',
+                      onPressed: () => setState(() => _remindAt = null),
+                    ),
+              onTap: _pickReminder,
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(
+                  widget.note == null ? 'Create note' : 'Save changes',
+                ),
               ),
             ),
-            TextButton(onPressed: _addLabel, child: const Text('Add')),
-          ]),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Pin to top'),
-            value: _pinned,
-            onChanged: (v) => setState(() => _pinned = v),
-          ),
-          // REMIND ME. The last of the dead controls on this form: the column
-          // existed, the form showed nothing, and nothing ever rang.
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(_remindAt == null
-                ? Icons.notifications_none
-                : Icons.notifications_active_outlined),
-            title: Text(_remindAt == null
-                ? 'Remind me'
-                : _niceWhen(_remindAt!)),
-            subtitle: _remindAt == null
-                ? const Text('Rings on this phone, with or without a signal')
-                : null,
-            trailing: _remindAt == null
-                ? null
-                : IconButton(
-                    icon: const Icon(Icons.close),
-                    tooltip: 'No reminder',
-                    onPressed: () => setState(() => _remindAt = null),
-                  ),
-            onTap: _pickReminder,
-          ),
-          const SizedBox(height: 4),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _saving ? null : _save,
-              child: Text(widget.note == null ? 'Create note' : 'Save changes'),
-            ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -1157,17 +1372,35 @@ class _NoteEditorState extends State<_NoteEditor> {
     final at = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(
-          _remindAt ?? DateTime(now.year, now.month, now.day, 9)),
+        _remindAt ?? DateTime(now.year, now.month, now.day, 9),
+      ),
     );
     if (at == null || !mounted) return;
-    setState(() =>
-        _remindAt = DateTime(day.year, day.month, day.day, at.hour, at.minute));
+    setState(
+      () => _remindAt = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        at.hour,
+        at.minute,
+      ),
+    );
   }
 
   String _niceWhen(DateTime d) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     final clock =
         '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -1195,43 +1428,54 @@ class _ColourSheet extends StatelessWidget {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 22),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text('Colour',
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w800)),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 14,
-            runSpacing: 14,
-            children: [
-              for (final name in names)
-                InkWell(
-                  onTap: () => Navigator.pop(context, name),
-                  borderRadius: BorderRadius.circular(22),
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: _colors[name] ?? theme.colorScheme.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                          color: theme.colorScheme.outlineVariant, width: 1.4),
-                    ),
-                    // The "no colour" swatch needs to say so: an empty white
-                    // circle beside eleven coloured ones reads as a missing
-                    // image, not as a choice.
-                    child: name == 'default'
-                        ? Icon(Icons.format_color_reset_outlined,
-                            size: 18, color: theme.colorScheme.onSurfaceVariant)
-                        : null,
-                  ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Colour',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
                 ),
-            ],
-          ),
-        ]),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 14,
+              runSpacing: 14,
+              children: [
+                for (final name in names)
+                  InkWell(
+                    onTap: () => Navigator.pop(context, name),
+                    borderRadius: BorderRadius.circular(22),
+                    child: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: _colors[name] ?? theme.colorScheme.surface,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: theme.colorScheme.outlineVariant,
+                          width: 1.4,
+                        ),
+                      ),
+                      // The "no colour" swatch needs to say so: an empty white
+                      // circle beside eleven coloured ones reads as a missing
+                      // image, not as a choice.
+                      child: name == 'default'
+                          ? Icon(
+                              Icons.format_color_reset_outlined,
+                              size: 18,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            )
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

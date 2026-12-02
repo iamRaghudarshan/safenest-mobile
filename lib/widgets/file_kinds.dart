@@ -34,6 +34,16 @@ const kFileKinds = <({String key, String label})>[
 /// The colour for a kind, from the skin, so Files agrees with everywhere else
 /// a file of that kind is drawn.
 Color fileKindColour(String key, SkinTokens t) {
+  if (t.isBold) {
+    // Bold+: the same colours the file rows use — PDF red, scans blue,
+    // spreadsheets Sheets' teal, the rest slate.
+    return switch (key) {
+      'pdf' => t.danger,
+      'image' => t.module('gallery'),
+      'sheet' => t.module('sheets'),
+      _ => t.module('profile'),
+    };
+  }
   switch (key) {
     case 'pdf':
       return t.danger;
@@ -67,23 +77,26 @@ class FileKindBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.skin;
-    return Row(children: [
-      for (var i = 0; i < kFileKinds.length; i++) ...[
-        if (i > 0) const SizedBox(width: 9),
-        Expanded(
-          child: _KindTile(
-            label: kFileKinds[i].label,
-            count: counts[kFileKinds[i].key],
-            colour: fileKindColour(kFileKinds[i].key, t),
-            on: selected == kFileKinds[i].key,
-            // Tapping the one already chosen clears it, so the row is its own
-            // way back. A filter you can turn on and not off is a trap.
-            onTap: () => onPick(
-                selected == kFileKinds[i].key ? '' : kFileKinds[i].key),
+    return Row(
+      children: [
+        for (var i = 0; i < kFileKinds.length; i++) ...[
+          if (i > 0) const SizedBox(width: 9),
+          Expanded(
+            child: _KindTile(
+              label: kFileKinds[i].label,
+              count: counts[kFileKinds[i].key],
+              colour: fileKindColour(kFileKinds[i].key, t),
+              on: selected == kFileKinds[i].key,
+              // Tapping the one already chosen clears it, so the row is its own
+              // way back. A filter you can turn on and not off is a trap.
+              onTap: () => onPick(
+                selected == kFileKinds[i].key ? '' : kFileKinds[i].key,
+              ),
+            ),
           ),
-        ),
+        ],
       ],
-    ]);
+    );
   }
 }
 
@@ -109,50 +122,82 @@ class _KindTile extends StatelessWidget {
     // A tint of the kind's colour, not the colour itself: four saturated
     // blocks across the top would out-shout the documents underneath, which
     // are the point of the screen. The selected one fills in.
-    final fill = on
+    // Bold+: solid gradient cards like the design's folder cards, white
+    // words on them; the chosen one gets a ring.
+    final bold = t.isBold;
+    final fill = bold
+        ? colour
+        : on
         ? colour
         : colour.withValues(alpha: dark ? 0.22 : 0.11);
-    final ink = on ? Colors.white : (dark ? Colors.white : colour);
+    final ink = bold || on ? Colors.white : (dark ? Colors.white : colour);
 
     return Semantics(
       selected: on,
       button: true,
       label: '$label, ${count ?? 'not counted yet'}',
       child: Material(
-        color: fill,
+        color: bold ? Colors.transparent : fill,
         borderRadius: BorderRadius.circular(t.radiusSm + 2),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(t.radiusSm + 2),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 58),
-            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
-            child: Column(
-              // Sized by its content. A Column defaults to taking every pixel
-              // its parent will give, which inside a Row with loose vertical
-              // constraints is the whole screen — four colour bars down the
-              // page instead of a row across the top. The same default caught
-              // the theme picker an hour earlier; it is the most expensive
-              // default in Flutter.
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  count == null ? '—' : '$count',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: ink,
-                      fontFeatures: const [FontFeature.tabularFigures()]),
-                ),
-                Text(label,
+        child: Ink(
+          decoration: bold
+              ? BoxDecoration(
+                  gradient: boldFill(colour),
+                  borderRadius: BorderRadius.circular(t.radiusSm + 2),
+                  border: on
+                      ? Border.all(
+                          color: Theme.of(context).colorScheme.onSurface,
+                          width: 2.5,
+                        )
+                      : null,
+                  boxShadow: [
+                    BoxShadow(
+                      color: colour.withValues(alpha: 0.25),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                )
+              : null,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(t.radiusSm + 2),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 58),
+              padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+              child: Column(
+                // Sized by its content. A Column defaults to taking every pixel
+                // its parent will give, which inside a Row with loose vertical
+                // constraints is the whole screen — four colour bars down the
+                // page instead of a row across the top. The same default caught
+                // the theme picker an hour earlier; it is the most expensive
+                // default in Flutter.
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    count == null ? '—' : '$count',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 10.5, fontWeight: FontWeight.w700, color: ink)),
-              ],
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: ink,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

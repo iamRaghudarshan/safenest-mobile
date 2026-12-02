@@ -1,4 +1,4 @@
-﻿/// One list and one sheet, for all seven record modules.
+/// One list and one sheet, for all seven record modules.
 ///
 /// WHAT WAS MISSING, and it was most of the screen: you could add a record and
 /// long-press to delete one, and that was all. There was no way to EDIT
@@ -28,6 +28,8 @@ import '../offline/records.dart';
 import '../offline/sync.dart';
 import '../session.dart';
 import '../theme.dart';
+import '../widgets/bold_empty.dart';
+import '../widgets/bold_summary.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/card_face.dart';
 import '../widgets/expense_calendar.dart';
@@ -36,8 +38,12 @@ import '../widgets/pill.dart';
 import '../widgets/skeleton.dart';
 
 class ModuleListScreen extends StatefulWidget {
-  const ModuleListScreen(
-      {super.key, required this.spec, this.embedded = false, this.initialRows});
+  const ModuleListScreen({
+    super.key,
+    required this.spec,
+    this.embedded = false,
+    this.initialRows,
+  });
   final ModuleSpec spec;
 
   /// True when this IS a tab rather than a screen pushed on top of one — a tab
@@ -82,8 +88,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   bool get _hasCalendar => widget.spec.key == 'expenses';
 
   /// Cards and loans can be marked paid; the others have no such idea.
-  bool get _payable =>
-      widget.spec.key == 'cards' || widget.spec.key == 'loans';
+  bool get _payable => widget.spec.key == 'cards' || widget.spec.key == 'loans';
 
   /// Reminders and to-dos can be ticked off, and could not be from this app at
   /// all. Both have had a /toggle endpoint since the beginning; nothing here
@@ -121,9 +126,10 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
       // Through the offline layer: it fetches when the computer is reachable
       // and falls back to what this phone last saw when it is not, with
       // anything typed offline already applied on top.
-      final loaded = await context
-          .read<OfflineRecords>()
-          .list(context.read<Session>().api, widget.spec.key);
+      final loaded = await context.read<OfflineRecords>().list(
+        context.read<Session>().api,
+        widget.spec.key,
+      );
       // GONE BY THE TIME IT ANSWERED. The fetch is slow by design — it waits on
       // the computer being reachable before falling back to the cache — so
       // leaving the list before it lands is ordinary, not an edge case. Without
@@ -164,7 +170,9 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
               await Alarms.instance.requestPermission();
             }
             await Alarms.instance.syncFrom(_rows);
-          } catch (_) {/* best effort; the in-app bell still lists it */}
+          } catch (_) {
+            /* best effort; the in-app bell still lists it */
+          }
         }());
       }
     } on ApiError catch (e) {
@@ -215,8 +223,11 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   String _money(dynamic v) {
     final n = v is num ? v : num.tryParse('${v ?? ''}');
     if (n == null) return '';
-    return NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0)
-        .format(n);
+    return NumberFormat.currency(
+      locale: 'en_IN',
+      symbol: '₹',
+      decimalDigits: 0,
+    ).format(n);
   }
 
   Future<void> _openSheet([Map<String, dynamic>? existing]) async {
@@ -239,15 +250,19 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
     if (!mounted) return;
     // Two different promises, and they must not read the same. "Saved" when the
     // computer has it; something that mentions this phone when it does not.
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(queued
-          ? 'Saved on this phone — send it with Sync'
-          : existing == null
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          queued
+              ? 'Saved on this phone — send it with Sync'
+              : existing == null
               ? 'Added'
-              : 'Saved'),
-      behavior: SnackBarBehavior.floating,
-      duration: Duration(seconds: queued ? 4 : 2),
-    ));
+              : 'Saved',
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: queued ? 4 : 2),
+      ),
+    );
     if (queued) {
       // The badge and the Home banner both read this, so refresh it now rather
       // than leaving them a count behind until something else happens to look.
@@ -265,25 +280,43 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   /// for exactly the same job — same wording, same thresholds, same tones, so a
   /// reminder reading "2d overdue" in red on the laptop reads the same here.
   List<Widget> _badges(
-      Map<String, dynamic> r, int? days, bool late, bool done) {
+    Map<String, dynamic> r,
+    int? days,
+    bool late,
+    bool done,
+  ) {
     final out = <Widget>[];
 
     if (_payable) {
       final paid = r['paid_this_month'] == true;
-      out.add(Pill(paid ? 'Paid this month' : 'Not paid',
+      out.add(
+        Pill(
+          paid ? 'Paid this month' : 'Not paid',
           tone: paid ? PillTone.ok : PillTone.warn,
-          icon: paid ? Icons.check_circle_outline : Icons.schedule));
+          icon: paid ? Icons.check_circle_outline : Icons.schedule,
+        ),
+      );
     }
 
     // A finished thing needs no urgency badge; saying "3d overdue" next to
     // something already ticked off is just wrong.
     if (!done && days != null) {
       if (days < 0) {
-        out.add(Pill('${days.abs()}d overdue',
-            tone: PillTone.danger, icon: Icons.priority_high));
+        out.add(
+          Pill(
+            '${days.abs()}d overdue',
+            tone: PillTone.danger,
+            icon: Icons.priority_high,
+          ),
+        );
       } else if (days == 0) {
-        out.add(const Pill('Due today',
-            tone: PillTone.danger, icon: Icons.today_outlined));
+        out.add(
+          const Pill(
+            'Due today',
+            tone: PillTone.danger,
+            icon: Icons.today_outlined,
+          ),
+        );
       } else if (days == 1) {
         out.add(const Pill('Due tomorrow', tone: PillTone.warn));
       } else if (days <= 7) {
@@ -294,8 +327,13 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
     }
 
     if (!done && '${r['time_fmt'] ?? ''}'.isNotEmpty) {
-      out.add(Pill('${r['time_fmt']}',
-          tone: PillTone.brand, icon: Icons.notifications_active_outlined));
+      out.add(
+        Pill(
+          '${r['time_fmt']}',
+          tone: PillTone.brand,
+          icon: Icons.notifications_active_outlined,
+        ),
+      );
     }
 
     if (widget.spec.key == 'todos' && !done) {
@@ -311,8 +349,9 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
 
     final rec = '${r['recurrence'] ?? 'none'}';
     if (rec != 'none' && rec.isNotEmpty && rec != 'null') {
-      out.add(Pill(prettyChoice(rec),
-          tone: PillTone.muted, icon: Icons.repeat));
+      out.add(
+        Pill(prettyChoice(rec), tone: PillTone.muted, icon: Icons.repeat),
+      );
     }
 
     return out;
@@ -321,10 +360,10 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   Future<void> _pay(Map<String, dynamic> row, {required bool paid}) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await context
-          .read<Session>()
-          .api
-          .post('/api/${widget.spec.key}/${row['id']}/${paid ? 'pay' : 'unpay'}', {});
+      await context.read<Session>().api.post(
+        '/api/${widget.spec.key}/${row['id']}/${paid ? 'pay' : 'unpay'}',
+        {},
+      );
       _load();
     } on ApiError catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -334,10 +373,10 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   Future<void> _toggle(Map<String, dynamic> row) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await context
-          .read<Session>()
-          .api
-          .post('/api/${widget.spec.key}/${row['id']}/toggle', {});
+      await context.read<Session>().api.post(
+        '/api/${widget.spec.key}/${row['id']}/toggle',
+        {},
+      );
       _load();
     } on ApiError catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -346,85 +385,120 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.spec;
-    final theme = Theme.of(context);
-    final rows = _shown;
-
+    final bold = context.skin.isBold;
+    final body = _body(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(s.label),
+        title: Text(widget.spec.label),
         automaticallyImplyLeading: !widget.embedded,
+        // Square-bottomed in Bold+: the summary panel below carries the
+        // module colour on and rounds off instead.
+        shape: bold ? const RoundedRectangleBorder() : null,
         actions: [
           if (_hasCalendar)
             IconButton(
               tooltip: _calendar ? 'List' : 'Calendar',
-              icon: Icon(_calendar
-                  ? Icons.view_list_outlined
-                  : Icons.calendar_month_outlined),
+              icon: Icon(
+                _calendar
+                    ? Icons.view_list_outlined
+                    : Icons.calendar_month_outlined,
+              ),
               onPressed: () => setState(() => _calendar = !_calendar),
             ),
         ],
       ),
-      // .fab — 58px, radius 20, the 135° brand gradient and its glow. Material's
-      // default is a flat circle in one colour, which is the one control on the
-      // screen that should look like the app rather than like Android.
-      floatingActionButton: Container(
-        width: 58,
-        height: 58,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          // In the MODULE's colour (Bold+): the Add button on Expenses is
-          // orange like its header, not the app's blue.
-          gradient: boldFill(context.skin.module(widget.spec.key)),
-          boxShadow: [
-            BoxShadow(
-              color: context.skin
-                  .module(widget.spec.key)
-                  .withValues(alpha: 0.40),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          // A Container with an InkWell is not a button as far as a screen
-          // reader is concerned — it announces nothing and has no role. The
-          // widget this replaced carried both for free, so they have to be put
-          // back by hand rather than lost to a nicer gradient.
-          child: Semantics(
-            button: true,
-            label: 'Add to ${s.label}',
-            child: Tooltip(
-              message: 'Add to ${s.label}',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => _openSheet(),
-                child: const Icon(Icons.add, size: 30, color: Colors.white),
-              ),
+      floatingActionButton: _fab(context),
+      // BOLD+: the coloured summary scrolls away with the list rather than
+      // holding a third of a small phone's height for ever.
+      body: bold && !_loading && _err == null
+          ? NestedScrollView(
+              headerSliverBuilder: (_, _) => [
+                SliverToBoxAdapter(
+                  child: BoldSummary(
+                    key: const ValueKey('bold-summary'),
+                    moduleKey: widget.spec.key,
+                    rows: _rows,
+                    dateField: widget.spec.dateField,
+                    amountField: widget.spec.amountField,
+                    isDone: _tickable ? _isDone : null,
+                  ),
+                ),
+              ],
+              body: body,
+            )
+          : body,
+    );
+  }
+
+  Widget _fab(BuildContext context) {
+    final s = widget.spec;
+    return Container(
+      width: 58,
+      height: 58,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        // In the MODULE's colour (Bold+): the Add button on Expenses is
+        // orange like its header, not the app's blue.
+        gradient: boldFill(context.skin.module(widget.spec.key)),
+        boxShadow: [
+          BoxShadow(
+            color: context.skin.module(widget.spec.key).withValues(alpha: 0.40),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: Semantics(
+          button: true,
+          label: 'Add to ${s.label}',
+          child: Tooltip(
+            message: 'Add to ${s.label}',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => _openSheet(),
+              child: const Icon(Icons.add, size: 30, color: Colors.white),
             ),
           ),
         ),
       ),
-      body: Column(children: [
+    );
+  }
+
+  /// The list, its filters and its states — everything under the app bar.
+  Widget _body(BuildContext context) {
+    final s = widget.spec;
+    final theme = Theme.of(context);
+    final rows = _shown;
+    return Column(
+      children: [
         // Pending / Completed — two separate lists, defaulting to Pending. Only
         // for the tickable modules (reminders, to-dos); the others have no
         // "done" idea.
         if (_tickable && !_calendar && _rows.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
-            child: Wrap(spacing: 8, runSpacing: 6, children: [
-              ChoiceChip(
-                label: Text('Pending${_pendingCount > 0 ? ' ($_pendingCount)' : ''}'),
-                selected: !_showCompleted,
-                onSelected: (_) => setState(() => _showCompleted = false),
-              ),
-              ChoiceChip(
-                label: Text('Completed${_doneCount > 0 ? ' ($_doneCount)' : ''}'),
-                selected: _showCompleted,
-                onSelected: (_) => setState(() => _showCompleted = true),
-              ),
-            ]),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  label: Text(
+                    'Pending${_pendingCount > 0 ? ' ($_pendingCount)' : ''}',
+                  ),
+                  selected: !_showCompleted,
+                  onSelected: (_) => setState(() => _showCompleted = false),
+                ),
+                ChoiceChip(
+                  label: Text(
+                    'Completed${_doneCount > 0 ? ' ($_doneCount)' : ''}',
+                  ),
+                  selected: _showCompleted,
+                  onSelected: (_) => setState(() => _showCompleted = true),
+                ),
+              ],
+            ),
           ),
         if (!_calendar && _rows.length > 5)
           Padding(
@@ -444,19 +518,23 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
         if (_fromCache && !_loading)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-            child: Row(children: [
-              const Icon(Icons.cloud_off, size: 15, color: kWarn),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  _asOf == null
-                      ? 'Shown from this phone — not checked with your computer'
-                      : 'From this phone · last checked ${fmtDateTime(_asOf!)}',
-                  style: TextStyle(
-                      fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
+            child: Row(
+              children: [
+                const Icon(Icons.cloud_off, size: 15, color: kWarn),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _asOf == null
+                        ? 'Shown from this phone — not checked with your computer'
+                        : 'From this phone · last checked ${fmtDateTime(_asOf!)}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
-              ),
-            ]),
+              ],
+            ),
           ),
         Expanded(
           child: _loading
@@ -466,246 +544,266 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
               // matter.
               ? const SkeletonList()
               : _err != null
-                  ? _LoadError(message: _err!.message, onRetry: _load)
-                  : _calendar
-                      ? RefreshIndicator(
-                          onRefresh: _load,
-                          child: ExpenseCalendar(
-                            rows: _rows,
-                            dateField: s.dateField!,
-                            amountField: s.amountField!,
-                            titleField: s.titleField,
-                            subtitleField: s.subtitleField,
-                            onTapRow: (r) => _openSheet(r),
+              ? _LoadError(message: _err!.message, onRetry: _load)
+              : _calendar
+              ? RefreshIndicator(
+                  onRefresh: _load,
+                  child: ExpenseCalendar(
+                    rows: _rows,
+                    dateField: s.dateField!,
+                    amountField: s.amountField!,
+                    titleField: s.titleField,
+                    subtitleField: s.subtitleField,
+                    onTapRow: (r) => _openSheet(r),
+                  ),
+                )
+              : rows.isEmpty
+              ? _Empty(
+                  spec: s,
+                  filtered: _filter.isNotEmpty,
+                  onAdd: () => _openSheet(),
+                )
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  // Cards with air between them, not flat rows divided
+                  // by hairlines. A divided list is a desktop table; on a
+                  // phone each record should be a thing you can tap,
+                  // which means it needs edges.
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 96),
+                    itemCount: rows.length,
+                    itemBuilder: (ctx, i) {
+                      final r = rows[i];
+                      final amount = s.amountField == null
+                          ? ''
+                          : _money(r[s.amountField]);
+                      // Read dates as dd-mm-yyyy, not the ISO the server
+                      // stores (yyyy-mm-dd) — the raw value put the
+                      // database's spelling on the card. Done defensively:
+                      // most modules point dateField at a raw ISO date,
+                      // but some (Cards) point it at a pre-formatted
+                      // "*_fmt" value, so format only when it parses as a
+                      // date and otherwise show what the server sent.
+                      final rawDate = s.dateField == null
+                          ? ''
+                          : '${r[s.dateField] ?? ''}';
+                      final parsedDate = parseDate(rawDate);
+                      final date = parsedDate != null
+                          ? fmtDate(parsedDate)
+                          : rawDate;
+                      final sub = [
+                        if (s.subtitleField != null &&
+                            '${r[s.subtitleField] ?? ''}'.isNotEmpty)
+                          '${r[s.subtitleField]}',
+                        if (date.isNotEmpty) date,
+                        // An hour is the thing you scan a reminder list
+                        // for, so it goes on the line rather than being
+                        // reachable only by opening the record.
+                        if ('${r['time_fmt'] ?? ''}'.isNotEmpty)
+                          '${r['time_fmt']}',
+                        if ('${r['recurrence'] ?? 'none'}' != 'none' &&
+                            '${r['recurrence'] ?? ''}'.isNotEmpty)
+                          prettyChoice('${r['recurrence']}'),
+                      ].join(' · ');
+                      // paid_this_month is what the endpoint actually
+                      // returns. is_paid and paid are not fields of
+                      // anything, so this tick was stuck on "unpaid" for
+                      // every card and every loan however often it was
+                      // pressed.
+                      final paid = r['paid_this_month'] == true;
+                      final done = _isDone(r);
+                      // days is negative once something is late. The web
+                      // app colours these; the phone showed a late
+                      // reminder exactly like one due next month.
+                      final days = r['days'] is num
+                          ? (r['days'] as num).toInt()
+                          : null;
+                      final late = !done && days != null && days < 0;
+                      final accent = rowAccent(s, r);
+                      // Built once. It was called twice per row — once
+                      // to ask whether it was empty and once to render —
+                      // which is a list-length multiplier on work that
+                      // allocates widgets.
+                      final badges = _badges(r, days, late, done);
+
+                      // CARDS DO NOT LOOK LIKE LIST ROWS. The web app
+                      // draws an actual credit card — bank gradient,
+                      // gold chip, masked number, due date and limit —
+                      // and the phone was rendering the same generic
+                      // row it uses for an expense.
+                      if (s.key == 'cards') {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: CardFace(
+                            card: r,
+                            onTap: () => _openSheet(r),
+                            onPay: () => _pay(r, paid: !paid),
                           ),
-                        )
-                      : rows.isEmpty
-                      ? _Empty(
-                          spec: s,
-                          filtered: _filter.isNotEmpty,
-                          onAdd: () => _openSheet())
-                      : RefreshIndicator(
-                          onRefresh: _load,
-                          // Cards with air between them, not flat rows divided
-                          // by hairlines. A divided list is a desktop table; on a
-                          // phone each record should be a thing you can tap,
-                          // which means it needs edges.
-                          child: ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 96),
-                            itemCount: rows.length,
-                            itemBuilder: (ctx, i) {
-                              final r = rows[i];
-                              final amount = s.amountField == null
-                                  ? ''
-                                  : _money(r[s.amountField]);
-                              // Read dates as dd-mm-yyyy, not the ISO the server
-                              // stores (yyyy-mm-dd) — the raw value put the
-                              // database's spelling on the card. Done defensively:
-                              // most modules point dateField at a raw ISO date,
-                              // but some (Cards) point it at a pre-formatted
-                              // "*_fmt" value, so format only when it parses as a
-                              // date and otherwise show what the server sent.
-                              final rawDate =
-                                  s.dateField == null ? '' : '${r[s.dateField] ?? ''}';
-                              final parsedDate = parseDate(rawDate);
-                              final date =
-                                  parsedDate != null ? fmtDate(parsedDate) : rawDate;
-                              final sub = [
-                                if (s.subtitleField != null &&
-                                    '${r[s.subtitleField] ?? ''}'.isNotEmpty)
-                                  '${r[s.subtitleField]}',
-                                if (date.isNotEmpty) date,
-                                // An hour is the thing you scan a reminder list
-                                // for, so it goes on the line rather than being
-                                // reachable only by opening the record.
-                                if ('${r['time_fmt'] ?? ''}'.isNotEmpty)
-                                  '${r['time_fmt']}',
-                                if ('${r['recurrence'] ?? 'none'}' != 'none' &&
-                                    '${r['recurrence'] ?? ''}'.isNotEmpty)
-                                  prettyChoice('${r['recurrence']}'),
-                              ].join(' · ');
-                              // paid_this_month is what the endpoint actually
-                              // returns. is_paid and paid are not fields of
-                              // anything, so this tick was stuck on "unpaid" for
-                              // every card and every loan however often it was
-                              // pressed.
-                              final paid = r['paid_this_month'] == true;
-                              final done = _isDone(r);
-                              // days is negative once something is late. The web
-                              // app colours these; the phone showed a late
-                              // reminder exactly like one due next month.
-                              final days = r['days'] is num
-                                  ? (r['days'] as num).toInt()
-                                  : null;
-                              final late = !done && days != null && days < 0;
-                              final accent = rowAccent(s, r);
-                              // Built once. It was called twice per row — once
-                              // to ask whether it was empty and once to render —
-                              // which is a list-length multiplier on work that
-                              // allocates widgets.
-                              final badges = _badges(r, days, late, done);
+                        );
+                      }
 
-                              // CARDS DO NOT LOOK LIKE LIST ROWS. The web app
-                              // draws an actual credit card — bank gradient,
-                              // gold chip, masked number, due date and limit —
-                              // and the phone was rendering the same generic
-                              // row it uses for an expense.
-                              if (s.key == 'cards') {
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 14),
-                                  child: CardFace(
-                                    card: r,
-                                    onTap: () => _openSheet(r),
-                                    onPay: () => _pay(r, paid: !paid),
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: BrandCard(
+                          onTap: () => _openSheet(r),
+                          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                          // Badges sit UNDER the row, across the whole
+                          // card, rather than inside the title column.
+                          // Beside the amount and the pay button they
+                          // were squeezed into 41 logical pixels and
+                          // every pill overflowed its own text — a
+                          // horizontal row is the wrong place for
+                          // something that needs to wrap.
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  // .rowitem .grip — 44px, radius 13, SOLID
+                                  // colour, white 22px glyph. A 4px bar was
+                                  // here before: technically the accent, but
+                                  // so thin that every list read as grey.
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: accent.colour,
+                                      borderRadius: BorderRadius.circular(13),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: accent.colour.withValues(
+                                            alpha: 0.32,
+                                          ),
+                                          blurRadius: 10,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Icon(
+                                      accent.icon,
+                                      size: 22,
+                                      color: Colors.white,
+                                    ),
                                   ),
-                                );
-                              }
-
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: BrandCard(
-                                  onTap: () => _openSheet(r),
-                                  padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-                                  // Badges sit UNDER the row, across the whole
-                                  // card, rather than inside the title column.
-                                  // Beside the amount and the pay button they
-                                  // were squeezed into 41 logical pixels and
-                                  // every pill overflowed its own text — a
-                                  // horizontal row is the wrong place for
-                                  // something that needs to wrap.
-                                  child: Column(
+                                  const SizedBox(width: 12),
+                                  if (_tickable)
+                                    // The tick is the primary action on these
+                                    // two modules, so it sits first and at
+                                    // full touch size rather than being an
+                                    // afterthought at the end of the row.
+                                    IconButton(
+                                      tooltip: done ? 'Not done yet' : 'Done',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        done
+                                            ? Icons.check_circle
+                                            : Icons.radio_button_unchecked,
+                                        color: done
+                                            ? kOk
+                                            : theme.colorScheme.outline,
+                                      ),
+                                      onPressed: () => _toggle(r),
+                                    ),
+                                  Expanded(
+                                    child: Column(
                                       mainAxisSize: MainAxisSize.min,
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                  Row(children: [
-                                    // .rowitem .grip — 44px, radius 13, SOLID
-                                    // colour, white 22px glyph. A 4px bar was
-                                    // here before: technically the accent, but
-                                    // so thin that every list read as grey.
-                                    Container(
-                                      width: 44,
-                                      height: 44,
-                                      decoration: BoxDecoration(
-                                        color: accent.colour,
-                                        borderRadius: BorderRadius.circular(13),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: accent.colour
-                                                .withValues(alpha: 0.32),
-                                            blurRadius: 10,
-                                            offset: const Offset(0, 4),
-                                          ),
-                                        ],
-                                      ),
-                                      child: Icon(accent.icon,
-                                          size: 22, color: Colors.white),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    if (_tickable)
-                                      // The tick is the primary action on these
-                                      // two modules, so it sits first and at
-                                      // full touch size rather than being an
-                                      // afterthought at the end of the row.
-                                      IconButton(
-                                        tooltip: done ? 'Not done yet' : 'Done',
-                                        visualDensity: VisualDensity.compact,
-                                        icon: Icon(
-                                          done
-                                              ? Icons.check_circle
-                                              : Icons.radio_button_unchecked,
-                                          color: done
-                                              ? kOk
-                                              : theme.colorScheme.outline,
-                                        ),
-                                        onPressed: () => _toggle(r),
-                                      ),
-                                    Expanded(
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text('${r[s.titleField] ?? '—'}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.titleSmall
-                                                  ?.copyWith(
+                                        Text(
+                                          '${r[s.titleField] ?? '—'}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
                                                 decoration: done
                                                     ? TextDecoration.lineThrough
                                                     : null,
                                                 color: done
-                                                    ? theme.colorScheme
-                                                        .onSurfaceVariant
+                                                    ? theme
+                                                          .colorScheme
+                                                          .onSurfaceVariant
                                                     : null,
-                                              )),
-                                          if (sub.isNotEmpty) ...[
-                                            const SizedBox(height: 2),
-                                            Text(sub,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme.textTheme.bodySmall
-                                                    ?.copyWith(
-                                                        color: late
-                                                            ? kDanger
-                                                            : null)),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                    if (amount.isNotEmpty)
-                                      Text(amount,
-                                          style: TextStyle(
-                                              fontSize: 15.5,
-                                              fontWeight: FontWeight.w800,
-                                              // Tabular figures, so a column of
-                                              // amounts lines up on the decimal
-                                              // instead of jittering per row.
-                                              fontFeatures: const [
-                                                FontFeature.tabularFigures()
-                                              ],
-                                              // The row's accent, not the
-                                              // module's: money coming IN reads
-                                              // green and an investment that is
-                                              // down reads red.
-                                              color: accent.colour)),
-                                    if (_payable)
-                                      IconButton(
-                                        tooltip:
-                                            paid ? 'Mark not paid' : 'Mark paid',
-                                        icon: Icon(
-                                          paid
-                                              ? Icons.check_circle
-                                              : Icons.radio_button_unchecked,
-                                          color: paid
-                                              ? kOk
-                                              : theme.colorScheme.outline,
+                                              ),
                                         ),
-                                        onPressed: () => _pay(r, paid: !paid),
-                                      ),
-                                  ]),
-                                  if (badges.isNotEmpty) ...[
-                                    const SizedBox(height: 10),
-                                    // Indented to the title, not to the card, so
-                                    // the badges read as belonging to the record
-                                    // rather than floating under it.
-                                    Padding(
-                                      padding:
-                                          const EdgeInsets.only(left: 56, right: 4),
-                                      child: Wrap(
-                                          spacing: 6,
-                                          runSpacing: 6,
-                                          children: badges),
+                                        if (sub.isNotEmpty) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            sub,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: late ? kDanger : null,
+                                                ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
-                                  ],
-                                ]),
+                                  ),
+                                  if (amount.isNotEmpty)
+                                    Text(
+                                      amount,
+                                      style: TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w800,
+                                        // Tabular figures, so a column of
+                                        // amounts lines up on the decimal
+                                        // instead of jittering per row.
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                        // The row's accent, not the
+                                        // module's: money coming IN reads
+                                        // green and an investment that is
+                                        // down reads red.
+                                        color: accent.colour,
+                                      ),
+                                    ),
+                                  if (_payable)
+                                    IconButton(
+                                      tooltip: paid
+                                          ? 'Mark not paid'
+                                          : 'Mark paid',
+                                      icon: Icon(
+                                        paid
+                                            ? Icons.check_circle
+                                            : Icons.radio_button_unchecked,
+                                        color: paid
+                                            ? kOk
+                                            : theme.colorScheme.outline,
+                                      ),
+                                      onPressed: () => _pay(r, paid: !paid),
+                                    ),
+                                ],
+                              ),
+                              if (badges.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                // Indented to the title, not to the card, so
+                                // the badges read as belonging to the record
+                                // rather than floating under it.
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 56,
+                                    right: 4,
+                                  ),
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: badges,
+                                  ),
                                 ),
-                              );
-                            },
+                              ],
+                            ],
                           ),
                         ),
+                      );
+                    },
+                  ),
+                ),
         ),
-      ]),
+      ],
     );
   }
 }
@@ -736,26 +834,32 @@ class _RecordSheetState extends State<_RecordSheet> {
       final current = e?[f.key];
       switch (f.kind) {
         case FieldKind.choice:
-          _values[f.key] = current?.toString() ??
+          _values[f.key] =
+              current?.toString() ??
               (f.choices.isNotEmpty ? f.choices.first : null);
         case FieldKind.master:
           // Never defaulted to the first item. Pre-selecting a category means
           // every expense saved without touching the field is filed under
           // whatever happens to sort first, which is worse than being asked.
-          _values[f.key] =
-              (current == null || '$current'.isEmpty) ? null : '$current';
+          _values[f.key] = (current == null || '$current'.isEmpty)
+              ? null
+              : '$current';
         case FieldKind.toggle:
           _values[f.key] = current == 1 || current == true;
         case FieldKind.date:
-          _values[f.key] = current?.toString() ??
+          _values[f.key] =
+              current?.toString() ??
               (f.required ? wireDate(DateTime.now()) : null);
         case FieldKind.time:
           // Never defaulted, even on a required-looking field. A time nobody
           // chose is an alarm nobody asked for, and it would go off.
-          _values[f.key] = (current == null || '$current'.isEmpty) ? null : '$current';
+          _values[f.key] = (current == null || '$current'.isEmpty)
+              ? null
+              : '$current';
         default:
-          _controllers[f.key] =
-              TextEditingController(text: current == null ? '' : '$current');
+          _controllers[f.key] = TextEditingController(
+            text: current == null ? '' : '$current',
+          );
       }
       _controllers.putIfAbsent(f.key, () => TextEditingController());
     }
@@ -801,14 +905,14 @@ class _RecordSheetState extends State<_RecordSheet> {
     final api = context.read<Session>().api;
     try {
       final where = await context.read<OfflineRecords>().save(
-            api,
-            widget.spec.key,
-            id: _editing ? (widget.existing!['id'] as num).toInt() : null,
-            body: body,
-            baseUpdatedAt: '${widget.existing?['updated_at'] ?? ''}'.isEmpty
-                ? null
-                : '${widget.existing!['updated_at']}',
-          );
+        api,
+        widget.spec.key,
+        id: _editing ? (widget.existing!['id'] as num).toInt() : null,
+        body: body,
+        baseUpdatedAt: '${widget.existing?['updated_at'] ?? ''}'.isEmpty
+            ? null
+            : '${widget.existing!['updated_at']}',
+      );
       // 'queued' rather than true, so the list can say "saved on this phone"
       // instead of "saved" -- those are different promises.
       if (mounted) {
@@ -830,20 +934,23 @@ class _RecordSheetState extends State<_RecordSheet> {
         content: const Text('It is removed from your computer as well.'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
     if (ok != true || !mounted) return;
     try {
       final where = await context.read<OfflineRecords>().remove(
-            context.read<Session>().api,
-            widget.spec.key,
-            (widget.existing!['id'] as num).toInt(),
-          );
+        context.read<Session>().api,
+        widget.spec.key,
+        (widget.existing!['id'] as num).toInt(),
+      );
       if (mounted) {
         Navigator.pop(context, where == Saved.queued ? 'queued' : true);
       }
@@ -857,78 +964,102 @@ class _RecordSheetState extends State<_RecordSheet> {
     final s = widget.spec;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-          20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 24),
+        20,
+        0,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
       child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Row(children: [
-            // The same solid tile the rows and the empty state use. A 14% wash
-            // was the odd one out, and the sheet is the screen you look at
-            // longest.
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: s.colour,
-                borderRadius: BorderRadius.circular(13),
-                boxShadow: [
-                  BoxShadow(
-                    color: s.colour.withValues(alpha: 0.34),
-                    blurRadius: 12,
-                    offset: const Offset(0, 5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                // The same solid tile the rows and the empty state use. A 14% wash
+                // was the odd one out, and the sheet is the screen you look at
+                // longest.
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: s.colour,
+                    borderRadius: BorderRadius.circular(13),
+                    boxShadow: [
+                      BoxShadow(
+                        color: s.colour.withValues(alpha: 0.34),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              child: Icon(s.icon, size: 20, color: Colors.white),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(_editing ? 'Edit' : 'Add to ${s.label}',
-                  style: Theme.of(context).textTheme.titleMedium),
-            ),
-            if (_editing)
-              IconButton(
-                icon: const Icon(Icons.delete_outline, color: kDanger),
-                onPressed: _delete,
-              ),
-          ]),
-          const SizedBox(height: 14),
-          for (final f in s.fields) ...[
-            _field(f),
-            const SizedBox(height: 12),
-          ],
-          if (_error != null) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.error.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(kRadiusSm),
-                border: Border.all(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .error
-                        .withValues(alpha: 0.4)),
-              ),
-              child: Row(children: [
-                Icon(Icons.error_outline,
-                    color: Theme.of(context).colorScheme.error, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(_error!,
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                          fontWeight: FontWeight.w600)),
+                  child: Icon(s.icon, size: 20, color: Colors.white),
                 ),
-              ]),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _editing ? 'Edit' : 'Add to ${s.label}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (_editing)
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, color: kDanger),
+                    onPressed: _delete,
+                  ),
+              ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 14),
+            for (final f in s.fields) ...[
+              _field(f),
+              const SizedBox(height: 12),
+            ],
+            if (_error != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.error.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(kRadiusSm),
+                  border: Border.all(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.error.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      color: Theme.of(context).colorScheme.error,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            BrandButton(
+              label: _editing ? 'Save changes' : 'Add it',
+              busy: _busy,
+              onPressed: _busy ? null : _save,
+            ),
           ],
-          BrandButton(
-            label: _editing ? 'Save changes' : 'Add it',
-            busy: _busy,
-            onPressed: _busy ? null : _save,
-          ),
-        ]),
+        ),
       ),
     );
   }
@@ -953,7 +1084,7 @@ class _RecordSheetState extends State<_RecordSheet> {
             // tidied. Showing 'half_yearly' raw was the giveaway that these were
             // database strings leaking onto the screen.
             for (final c in f.choices)
-              DropdownMenuItem(value: c, child: Text(prettyChoice(c)))
+              DropdownMenuItem(value: c, child: Text(prettyChoice(c))),
           ],
           onChanged: (v) => setState(() => _values[f.key] = v),
         );
@@ -977,22 +1108,26 @@ class _RecordSheetState extends State<_RecordSheet> {
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(13),
-              side: BorderSide(color: Theme.of(context).dividerColor)),
+            borderRadius: BorderRadius.circular(13),
+            side: BorderSide(color: Theme.of(context).dividerColor),
+          ),
           title: Text(f.label, style: const TextStyle(fontSize: 14)),
           subtitle: Text(tv == null ? (f.hint ?? 'Not set') : _readTime(tv)),
           // A set time can be taken back off. Without this the only way to undo
           // one is to delete the reminder and write it again — and an alarm you
           // cannot cancel is worse than one you never set.
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (tv != null)
-              IconButton(
-                tooltip: 'Clear the time',
-                icon: const Icon(Icons.close, size: 18),
-                onPressed: () => setState(() => _values[f.key] = null),
-              ),
-            const Icon(Icons.schedule, size: 18),
-          ]),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (tv != null)
+                IconButton(
+                  tooltip: 'Clear the time',
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () => setState(() => _values[f.key] = null),
+                ),
+              const Icon(Icons.schedule, size: 18),
+            ],
+          ),
           onTap: () async {
             final parts = (tv ?? '').split(':');
             final picked = await showTimePicker(
@@ -1000,13 +1135,15 @@ class _RecordSheetState extends State<_RecordSheet> {
               initialTime: parts.length >= 2
                   ? TimeOfDay(
                       hour: int.tryParse(parts[0]) ?? 9,
-                      minute: int.tryParse(parts[1]) ?? 0)
+                      minute: int.tryParse(parts[1]) ?? 0,
+                    )
                   : const TimeOfDay(hour: 9, minute: 0),
               // Always the 12-hour AM/PM dial, even on a phone set to 24-hour —
               // the app reads times as AM/PM everywhere, so the picker should too.
               builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(alwaysUse24HourFormat: false),
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(alwaysUse24HourFormat: false),
                 child: child!,
               ),
             );
@@ -1014,9 +1151,11 @@ class _RecordSheetState extends State<_RecordSheet> {
               // Sent as 24-hour "HH:MM" whatever the phone's clock is set to —
               // the server stores that form and the picker's own am/pm is only
               // how this device happens to show it.
-              setState(() => _values[f.key] =
-                  '${picked.hour.toString().padLeft(2, '0')}:'
-                  '${picked.minute.toString().padLeft(2, '0')}');
+              setState(
+                () => _values[f.key] =
+                    '${picked.hour.toString().padLeft(2, '0')}:'
+                    '${picked.minute.toString().padLeft(2, '0')}',
+              );
             }
           },
         );
@@ -1025,14 +1164,16 @@ class _RecordSheetState extends State<_RecordSheet> {
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(13),
-              side: BorderSide(color: Theme.of(context).dividerColor)),
+            borderRadius: BorderRadius.circular(13),
+            side: BorderSide(color: Theme.of(context).dividerColor),
+          ),
           title: Text(f.label, style: const TextStyle(fontSize: 14)),
           // Shown as dd-mm-yyyy; STORED as yyyy-MM-dd below. The field used to
           // print its own wire value, so a form asked people to read the date
           // in the database's spelling rather than their own.
           subtitle: Text(
-              (v ?? '').isEmpty ? 'Not set' : (fmtDate(parseDate(v)) ) ),
+            (v ?? '').isEmpty ? 'Not set' : (fmtDate(parseDate(v))),
+          ),
           trailing: const Icon(Icons.calendar_today, size: 18),
           onTap: () async {
             final picked = await showDatePicker(
@@ -1079,45 +1220,58 @@ class _Empty extends StatelessWidget {
   final VoidCallback? onAdd;
 
   @override
-  Widget build(BuildContext context) => ListView(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 34, 22, 20),
-          child: Column(children: [
-            Container(
-              width: 66,
-              height: 66,
-              decoration: BoxDecoration(
-                color: spec.colour,
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: [
-                  BoxShadow(
-                    color: spec.colour.withValues(alpha: 0.38),
-                    blurRadius: 28,
-                    offset: const Offset(0, 12),
-                  ),
-                ],
+  Widget build(BuildContext context) => ListView(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 34, 22, 20),
+        child: Column(
+          children: [
+            if (context.skin.isBold && !filtered)
+              BoldEmptyArt(
+                colour: context.skin.module(spec.key),
+                icon: spec.icon,
+              )
+            else
+              Container(
+                width: 66,
+                height: 66,
+                decoration: BoxDecoration(
+                  color: spec.colour,
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: [
+                    BoxShadow(
+                      color: spec.colour.withValues(alpha: 0.38),
+                      blurRadius: 28,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: Icon(spec.icon, size: 30, color: Colors.white),
               ),
-              child: Icon(spec.icon, size: 30, color: Colors.white),
-            ),
             const SizedBox(height: 16),
             Text(
-                filtered
-                    ? 'Nothing matches'
-                    : 'No ${spec.label.toLowerCase()} yet',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.38)),
+              filtered
+                  ? 'Nothing matches'
+                  : 'No ${spec.label.toLowerCase()} yet',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.38,
+              ),
+            ),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 300),
-              child: Text(filtered ? 'Try a different search' : spec.blurb,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.55,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              child: Text(
+                filtered ? 'Try a different search' : spec.blurb,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.55,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
             if (!filtered && onAdd != null) ...[
               const SizedBox(height: 20),
@@ -1129,9 +1283,11 @@ class _Empty extends StatelessWidget {
                 child: BrandButton(label: 'Add your first', onPressed: onAdd),
               ),
             ],
-          ]),
-        )
-      ]);
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
 /// NOT the empty state, and that distinction is the whole point.
@@ -1147,60 +1303,76 @@ class _LoadError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final offline =
-        RegExp(r'offline|reach|connection|refused|timed out', caseSensitive: false)
-            .hasMatch(message);
-    return ListView(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(22, 34, 22, 20),
-        child: Column(children: [
-          Container(
-            width: 66,
-            height: 66,
-            decoration: BoxDecoration(
-              color: kWarn.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Center(
-                child: Text(offline ? '📡' : '⚠️',
-                    style: const TextStyle(fontSize: 30))),
-          ),
-          const SizedBox(height: 16),
-          Text(offline ? 'Can’t load right now' : 'Something went wrong',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
+    final offline = RegExp(
+      r'offline|reach|connection|refused|timed out',
+      caseSensitive: false,
+    ).hasMatch(message);
+    return ListView(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 34, 22, 20),
+          child: Column(
+            children: [
+              Container(
+                width: 66,
+                height: 66,
+                decoration: BoxDecoration(
+                  color: kWarn.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Center(
+                  child: Text(
+                    offline ? '📡' : '⚠️',
+                    style: const TextStyle(fontSize: 30),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                offline ? 'Can’t load right now' : 'Something went wrong',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: -0.38)),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 300),
-            child: Text(message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
+                  letterSpacing: -0.38,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 300),
+                child: Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
                     fontSize: 13.5,
                     height: 1.55,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ),
-          const SizedBox(height: 10),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 300),
-            child: Text(
-                'Your records are safe on your computer — they just cannot be '
-                'fetched at the moment.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 300),
+                child: Text(
+                  'Your records are safe on your computer — they just cannot be '
+                  'fetched at the moment.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
                     fontSize: 12.5,
                     height: 1.5,
-                    color: Theme.of(context).colorScheme.outline)),
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 190),
+                child: BrandButton(label: 'Try again', onPressed: onRetry),
+              ),
+            ],
           ),
-          const SizedBox(height: 20),
-          ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 190),
-              child: BrandButton(label: 'Try again', onPressed: onRetry)),
-        ]),
-      )
-    ]);
+        ),
+      ],
+    );
   }
 }
-

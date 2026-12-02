@@ -1,4 +1,4 @@
-﻿/// The full-screen photo, the way Google Photos does it.
+/// The full-screen photo, the way Google Photos does it.
 ///
 /// This was the most-felt absence in the grid: tapping a photo did nothing at
 /// all, which reads as the app being broken rather than unfinished.
@@ -96,8 +96,9 @@ class _PhotoViewerState extends State<PhotoViewer> {
     } on ApiError catch (e) {
       if (!mounted) return;
       setState(() => _photos[_index] = p);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -108,14 +109,18 @@ class _PhotoViewerState extends State<PhotoViewer> {
       builder: (ctx) => AlertDialog(
         title: const Text('Move to trash?'),
         content: const Text(
-            'It stays in the trash on your computer until you empty it, and it '
-            'is still on this phone either way.'),
+          'It stays in the trash on your computer until you empty it, and it '
+          'is still on this phone either way.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Move to trash')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Move to trash'),
+          ),
         ],
       ),
     );
@@ -131,8 +136,9 @@ class _PhotoViewerState extends State<PhotoViewer> {
       if (_photos.isEmpty && mounted) Navigator.pop(context);
     } on ApiError catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -147,8 +153,10 @@ class _PhotoViewerState extends State<PhotoViewer> {
     final p = _photos[_index];
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await context.read<Session>().api
-          .post('/api/gallery/${p.id}/archive', const {});
+      await context.read<Session>().api.post(
+        '/api/gallery/${p.id}/archive',
+        const {},
+      );
       widget.onChanged?.call();
       if (!mounted) return;
       // Removed from THIS viewer as well as from the grid behind: the photo
@@ -158,16 +166,23 @@ class _PhotoViewerState extends State<PhotoViewer> {
         _photos.removeAt(_index);
         if (_index >= _photos.length) _index = _photos.length - 1;
       });
-      messenger.showSnackBar(const SnackBar(
-          content: Text('Archived — find it under Collections › Archive')));
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Archived — find it under Collections › Archive'),
+        ),
+      );
       if (_photos.isEmpty && mounted) Navigator.pop(context);
     } on ApiError catch (e) {
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(
-        content: Text(e.status == 404
-            ? 'Your computer needs its SafeNest updated for this.'
-            : e.message),
-      ));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e.status == 404
+                ? 'Your computer needs its SafeNest updated for this.'
+                : e.message,
+          ),
+        ),
+      );
     }
   }
 
@@ -217,8 +232,10 @@ class _PhotoViewerState extends State<PhotoViewer> {
     final messenger = ScaffoldMessenger.of(context);
     final api = context.read<Session>().api;
     messenger.showSnackBar(const SnackBar(content: Text('Preparing…')));
-    final problem = await shareFromServer(api,
-        items: [(path: p.url, name: 'photo.jpg')]);
+    final problem = await shareFromServer(
+      api,
+      items: [(path: p.url, name: 'photo.jpg')],
+    );
     if (problem != null && mounted) {
       messenger.showSnackBar(SnackBar(content: Text(problem)));
     }
@@ -228,7 +245,9 @@ class _PhotoViewerState extends State<PhotoViewer> {
     final p = _photos[_index];
     Map<String, dynamic>? d;
     try {
-      final r = await context.read<Session>().api.get('/api/gallery/${p.id}/info');
+      final r = await context.read<Session>().api.get(
+        '/api/gallery/${p.id}/info',
+      );
       if (r is Map) d = Map<String, dynamic>.from(r);
     } on ApiError {
       // A details sheet that cannot load is not worth an error over the photo.
@@ -237,8 +256,8 @@ class _PhotoViewerState extends State<PhotoViewer> {
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => _InfoSheet(
-          detail: d, photo: p, api: context.read<Session>().api),
+      builder: (ctx) =>
+          _InfoSheet(detail: d, photo: p, api: context.read<Session>().api),
     );
   }
 
@@ -297,7 +316,8 @@ class _PhotoViewerState extends State<PhotoViewer> {
               // photograph that would clip two notches out of the scrim, so
               // this bar opts out rather than inheriting it.
               shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.zero),
+                borderRadius: BorderRadius.zero,
+              ),
 
               title: Text(fmtDate(p.takenAt)),
             )
@@ -320,8 +340,9 @@ class _PhotoViewerState extends State<PhotoViewer> {
               if (_photos[i].isVideo) {
                 return PhotoViewGalleryPageOptions.customChild(
                   child: VideoPage(
-                      url: _full(_photos[i]),
-                      poster: _fullThumb(_photos[i])),
+                    url: _full(_photos[i]),
+                    poster: _fullThumb(_photos[i]),
+                  ),
                   // Zoom off: the pinch belongs to the player's own frame, and
                   // a scaled video surface is where playback stutters.
                   minScale: PhotoViewComputedScale.contained,
@@ -376,7 +397,115 @@ class _PhotoViewerState extends State<PhotoViewer> {
                 ),
               ),
             ),
-          if (_chrome)
+          // BOLD+: a white panel with the date and six coloured action tiles,
+          // as on the canvas's Photo viewer. Same six actions, same handlers.
+          if (_chrome && context.skin.isBold)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                key: const ValueKey('bold-viewer-panel'),
+                padding: EdgeInsets.fromLTRB(
+                  14,
+                  10,
+                  14,
+                  MediaQuery.of(context).padding.bottom + 12,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(26),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (p.takenAt != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12, left: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                fmtDateTime(p.takenAt!),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.cloud_done_outlined,
+                              size: 18,
+                              color: kModuleColours['documents'],
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Backed up',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: kModuleColours['documents'],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Row(
+                      children: [
+                        _BoldAction(
+                          icon: p.isFavourite ? Icons.star : Icons.star_border,
+                          label: 'Favourite',
+                          colour: kWarn,
+                          onTap: _toggleFavourite,
+                        ),
+                        _BoldAction(
+                          icon: Icons.ios_share,
+                          label: 'Share',
+                          colour: kModuleColours['gallery']!,
+                          onTap: _share,
+                        ),
+                        _BoldAction(
+                          icon: p.isVideo ? Icons.content_cut : Icons.tune,
+                          label: p.isVideo ? 'Trim' : 'Edit',
+                          colour: kModuleColours['reminders']!,
+                          onTap: _edit,
+                        ),
+                        _BoldAction(
+                          icon: Icons.info_outline,
+                          label: 'Details',
+                          colour: kModuleColours['vault']!,
+                          onTap: _info,
+                        ),
+                        _BoldAction(
+                          icon: Icons.archive_outlined,
+                          label: 'Archive',
+                          colour: kModuleColours['todos']!,
+                          onTap: _archive,
+                        ),
+                        _BoldAction(
+                          icon: Icons.delete_outline,
+                          label: 'Delete',
+                          colour: kDanger,
+                          onTap: _trash,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (_chrome)
             Positioned(
               left: 0,
               right: 0,
@@ -384,7 +513,9 @@ class _PhotoViewerState extends State<PhotoViewer> {
               child: Container(
                 color: Colors.black38,
                 padding: EdgeInsets.only(
-                    bottom: MediaQuery.of(context).padding.bottom + 6, top: 6),
+                  bottom: MediaQuery.of(context).padding.bottom + 6,
+                  top: 6,
+                ),
                 // SIX ACTIONS, ONE PHONE. Laid out with spaceEvenly and their
                 // natural widths, these came to 623pt against a 390pt screen
                 // and overflowed by 233 — a yellow-and-black stripe across the
@@ -403,33 +534,38 @@ class _PhotoViewerState extends State<PhotoViewer> {
                     ),
                     Expanded(
                       child: _Action(
-                          icon: Icons.ios_share,
-                          label: 'Share',
-                          onTap: _share),
+                        icon: Icons.ios_share,
+                        label: 'Share',
+                        onTap: _share,
+                      ),
                     ),
                     Expanded(
                       child: _Action(
-                          icon: p.isVideo ? Icons.content_cut : Icons.tune,
-                          label: p.isVideo ? 'Trim' : 'Edit',
-                          onTap: _edit),
+                        icon: p.isVideo ? Icons.content_cut : Icons.tune,
+                        label: p.isVideo ? 'Trim' : 'Edit',
+                        onTap: _edit,
+                      ),
                     ),
                     Expanded(
                       child: _Action(
-                          icon: Icons.archive_outlined,
-                          label: 'Archive',
-                          onTap: _archive),
+                        icon: Icons.archive_outlined,
+                        label: 'Archive',
+                        onTap: _archive,
+                      ),
                     ),
                     Expanded(
                       child: _Action(
-                          icon: Icons.info_outline,
-                          label: 'Details',
-                          onTap: _info),
+                        icon: Icons.info_outline,
+                        label: 'Details',
+                        onTap: _info,
+                      ),
                     ),
                     Expanded(
                       child: _Action(
-                          icon: Icons.delete_outline,
-                          label: 'Trash',
-                          onTap: _trash),
+                        icon: Icons.delete_outline,
+                        label: 'Trash',
+                        onTap: _trash,
+                      ),
                     ),
                   ],
                 ),
@@ -441,12 +577,62 @@ class _PhotoViewerState extends State<PhotoViewer> {
   }
 }
 
+/// One coloured action tile in the Bold+ viewer panel.
+class _BoldAction extends StatelessWidget {
+  const _BoldAction({
+    required this.icon,
+    required this.label,
+    required this.colour,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color colour;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: colour.withValues(alpha: 0.13),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: Icon(icon, color: colour, size: 22),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.fade,
+              textScaler: TextScaler.noScaling,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _Action extends StatelessWidget {
-  const _Action(
-      {required this.icon,
-      required this.label,
-      required this.onTap,
-      this.active = false});
+  const _Action({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+  });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
@@ -459,19 +645,24 @@ class _Action extends StatelessWidget {
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, color: colour),
-          const SizedBox(height: 4),
-          // An equal share of a 320pt screen is 53pt, and "Favourite" does
-          // not fit that at 11pt. Shrunk rather than ellipsised: "Favour…"
-          // under a star tells you less than a smaller word that is whole.
-          Text(label,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: colour),
+            const SizedBox(height: 4),
+            // An equal share of a 320pt screen is 53pt, and "Favourite" does
+            // not fit that at 11pt. Shrunk rather than ellipsised: "Favour…"
+            // under a star tells you less than a smaller word that is whole.
+            Text(
+              label,
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.fade,
               textScaler: TextScaler.noScaling,
-              style: TextStyle(color: colour, fontSize: 10)),
-        ]),
+              style: TextStyle(color: colour, fontSize: 10),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -488,8 +679,11 @@ class _Action extends StatelessWidget {
 /// It also threw away the two things the endpoint returns that nothing else in
 /// the app can tell you: which albums a photo is in, and who is in it.
 class _InfoSheet extends StatefulWidget {
-  const _InfoSheet(
-      {required this.detail, required this.photo, required this.api});
+  const _InfoSheet({
+    required this.detail,
+    required this.photo,
+    required this.api,
+  });
   final Map<String, dynamic>? detail;
   final Photo photo;
   final Api api;
@@ -516,7 +710,7 @@ class _InfoSheetState extends State<_InfoSheet> {
     final root = detail ?? const <String, dynamic>{};
     return _people = [
       for (final e in ((root['people'] as List?) ?? const []))
-        Map<String, dynamic>.from(e as Map)
+        Map<String, dynamic>.from(e as Map),
     ];
   }
 
@@ -535,7 +729,7 @@ class _InfoSheetState extends State<_InfoSheet> {
       final r = await widget.api.get('/api/people');
       known = [
         for (final e in ((r as Map)['people'] as List? ?? const []))
-          Map<String, dynamic>.from(e as Map)
+          Map<String, dynamic>.from(e as Map),
       ];
     } on ApiError {
       // An empty list still lets a NEW name be typed, which is the case that
@@ -551,7 +745,7 @@ class _InfoSheetState extends State<_InfoSheet> {
       builder: (ctx) => _PersonPicker(
         people: [
           for (final p in known)
-            if (!taken.contains((p['id'] as num?)?.toInt())) p
+            if (!taken.contains((p['id'] as num?)?.toInt())) p,
         ],
       ),
     );
@@ -561,15 +755,22 @@ class _InfoSheetState extends State<_InfoSheet> {
       final r = await widget.api.post('/api/gallery/${photo.id}/tag', choice);
       final m = r is Map ? r : const {};
       if (!mounted) return;
-      setState(() => people.add({
-            'id': (m['person_id'] as num?)?.toInt(),
-            'name': '${m['name'] ?? choice['name'] ?? 'Someone'}',
-          }));
+      setState(
+        () => people.add({
+          'id': (m['person_id'] as num?)?.toInt(),
+          'name': '${m['name'] ?? choice['name'] ?? 'Someone'}',
+        }),
+      );
     } on ApiError catch (e) {
-      messenger.showSnackBar(SnackBar(
-          content: Text(e.status == 404
-              ? 'Your computer needs its SafeNest updated for this.'
-              : e.message)));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e.status == 404
+                ? 'Your computer needs its SafeNest updated for this.'
+                : e.message,
+          ),
+        ),
+      );
     }
   }
 
@@ -587,25 +788,30 @@ class _InfoSheetState extends State<_InfoSheet> {
       builder: (ctx) => AlertDialog(
         title: Text('Remove ${person['name'] ?? 'them'} from this photo?'),
         content: const Text(
-            'Only this photo stops being theirs. They stay in People, and '
-            'every other photo of them is untouched.'),
+          'Only this photo stops being theirs. They stay in People, and '
+          'every other photo of them is untouched.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Remove')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
         ],
       ),
     );
     if (ok != true || !mounted) return;
     try {
-      await widget.api
-          .post('/api/gallery/${photo.id}/untag', {'person_id': id});
+      await widget.api.post('/api/gallery/${photo.id}/untag', {
+        'person_id': id,
+      });
       if (!mounted) return;
-      setState(() =>
-          people.removeWhere((p) => (p['id'] as num?)?.toInt() == id));
+      setState(
+        () => people.removeWhere((p) => (p['id'] as num?)?.toInt() == id),
+      );
     } on ApiError catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     }
@@ -648,9 +854,10 @@ class _InfoSheetState extends State<_InfoSheet> {
         [
           'Dimensions',
           '${d['width']} × ${d['height']}'
-              '${d['megapixels'] != null ? '  (${d['megapixels']} MP)' : ''}'
+              '${d['megapixels'] != null ? '  (${d['megapixels']} MP)' : ''}',
         ],
-      if (_size(d['size_bytes']).isNotEmpty) ['On disk', _size(d['size_bytes'])],
+      if (_size(d['size_bytes']).isNotEmpty)
+        ['On disk', _size(d['size_bytes'])],
       if (d['camera'] != null) ['Camera', '${d['camera']}'],
       if (d['lens'] != null) ['Lens', '${d['lens']}'],
       if (where.isNotEmpty) ['Where', where],
@@ -676,8 +883,9 @@ class _InfoSheetState extends State<_InfoSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
-                      width: 96,
-                      child: Text(r[0], style: theme.textTheme.bodySmall)),
+                    width: 96,
+                    child: Text(r[0], style: theme.textTheme.bodySmall),
+                  ),
                   Expanded(child: Text(r[1])),
                 ],
               ),
@@ -689,12 +897,18 @@ class _InfoSheetState extends State<_InfoSheet> {
           const SizedBox(height: 16),
           Text('In albums', style: theme.textTheme.bodySmall),
           const SizedBox(height: 8),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final a in albums)
-              Pill('${(a as Map)['name'] ?? 'Album'}',
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final a in albums)
+                Pill(
+                  '${(a as Map)['name'] ?? 'Album'}',
                   colour: kModuleColours['gallery'],
-                  icon: Icons.photo_album_outlined),
-          ]),
+                  icon: Icons.photo_album_outlined,
+                ),
+            ],
+          ),
         ],
 
         // ALWAYS shown, even with nobody in it — this is the only way to say
@@ -704,21 +918,25 @@ class _InfoSheetState extends State<_InfoSheet> {
         const SizedBox(height: 16),
         Text('People', style: theme.textTheme.bodySmall),
         const SizedBox(height: 8),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          for (final pr in people)
-            InputChip(
-              avatar: const Icon(Icons.person_outline, size: 17),
-              label: Text('${pr['name'] ?? 'Someone'}'),
-              onDeleted: () => _untag(pr),
-              deleteIcon: const Icon(Icons.close, size: 16),
-              tooltip: 'Remove from this photo',
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final pr in people)
+              InputChip(
+                avatar: const Icon(Icons.person_outline, size: 17),
+                label: Text('${pr['name'] ?? 'Someone'}'),
+                onDeleted: () => _untag(pr),
+                deleteIcon: const Icon(Icons.close, size: 16),
+                tooltip: 'Remove from this photo',
+              ),
+            ActionChip(
+              avatar: const Icon(Icons.person_add_alt, size: 17),
+              label: const Text('Add someone'),
+              onPressed: _tag,
             ),
-          ActionChip(
-            avatar: const Icon(Icons.person_add_alt, size: 17),
-            label: const Text('Add someone'),
-            onPressed: _tag,
-          ),
-        ]),
+          ],
+        ),
 
         const SizedBox(height: 16),
         Text(
@@ -729,8 +947,6 @@ class _InfoSheetState extends State<_InfoSheet> {
     );
   }
 }
-
-
 
 /// Choose who is in a photo: somebody already known, or a new name.
 ///
@@ -771,74 +987,88 @@ class _PersonPickerState extends State<_PersonPicker> {
     final q = _filter.trim().toLowerCase();
     final shown = [
       for (final p in widget.people)
-        if (q.isEmpty || '${p['name'] ?? ''}'.toLowerCase().contains(q)) p
+        if (q.isEmpty || '${p['name'] ?? ''}'.toLowerCase().contains(q)) p,
     ];
     final typed = _name.text.trim();
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-          20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 20),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text('Who is in this photo?',
-              style: theme.textTheme.titleMedium),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _name,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Name',
-            hintText: 'Type a name, or pick somebody below',
-            prefixIcon: Icon(Icons.search),
-          ),
-          onChanged: (v) => setState(() => _filter = v),
-          onSubmitted: (v) {
-            if (v.trim().isNotEmpty) {
-              Navigator.pop(context, {'name': v.trim()});
-            }
-          },
-        ),
-        if (typed.isNotEmpty &&
-            !shown.any((p) =>
-                '${p['name'] ?? ''}'.toLowerCase() == typed.toLowerCase()))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const CircleAvatar(child: Icon(Icons.person_add_alt)),
-            title: Text('Add “$typed”',
-                style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Somebody new'),
-            onTap: () => Navigator.pop(context, {'name': typed}),
-          ),
-        if (shown.isNotEmpty) ...[
-          const Divider(),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 280),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: shown.length,
-              itemBuilder: (ctx, i) {
-                final p = shown[i];
-                final name = '${p['name'] ?? ''}'.trim();
-                final placeholder = name.isEmpty || _isPlaceholder(name);
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const CircleAvatar(child: Icon(Icons.person)),
-                  // An unnamed cluster is still worth offering — tagging a
-                  // photo to it is a perfectly good way to say "this is that
-                  // one" before deciding what to call them.
-                  title: Text(placeholder ? 'Unnamed person' : name),
-                  subtitle: Text('${p['count'] ?? 0} photos'),
-                  onTap: () => Navigator.pop(
-                      ctx, {'person_id': (p['id'] as num?)?.toInt()}),
-                );
-              },
+        20,
+        0,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Who is in this photo?',
+              style: theme.textTheme.titleMedium,
             ),
           ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Name',
+              hintText: 'Type a name, or pick somebody below',
+              prefixIcon: Icon(Icons.search),
+            ),
+            onChanged: (v) => setState(() => _filter = v),
+            onSubmitted: (v) {
+              if (v.trim().isNotEmpty) {
+                Navigator.pop(context, {'name': v.trim()});
+              }
+            },
+          ),
+          if (typed.isNotEmpty &&
+              !shown.any(
+                (p) =>
+                    '${p['name'] ?? ''}'.toLowerCase() == typed.toLowerCase(),
+              ))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(child: Icon(Icons.person_add_alt)),
+              title: Text(
+                'Add “$typed”',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text('Somebody new'),
+              onTap: () => Navigator.pop(context, {'name': typed}),
+            ),
+          if (shown.isNotEmpty) ...[
+            const Divider(),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: shown.length,
+                itemBuilder: (ctx, i) {
+                  final p = shown[i];
+                  final name = '${p['name'] ?? ''}'.trim();
+                  final placeholder = name.isEmpty || _isPlaceholder(name);
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(child: Icon(Icons.person)),
+                    // An unnamed cluster is still worth offering — tagging a
+                    // photo to it is a perfectly good way to say "this is that
+                    // one" before deciding what to call them.
+                    title: Text(placeholder ? 'Unnamed person' : name),
+                    subtitle: Text('${p['count'] ?? 0} photos'),
+                    onTap: () => Navigator.pop(ctx, {
+                      'person_id': (p['id'] as num?)?.toInt(),
+                    }),
+                  );
+                },
+              ),
+            ),
+          ],
         ],
-      ]),
+      ),
     );
   }
 }

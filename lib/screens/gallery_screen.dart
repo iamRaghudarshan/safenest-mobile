@@ -27,7 +27,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';   // HapticFeedback on selection
+import 'package:flutter/services.dart'; // HapticFeedback on selection
 // BoxHitTestResult and RenderMetaData, for finding which tile a drag is over.
 import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
@@ -45,9 +45,18 @@ import '../widgets/photo_tile.dart';
 import 'photo_viewer.dart';
 
 class Photo {
-  Photo(this.id, this.url, this.thumbUrl, this.takenAt, this.isFavourite,
-      {this.isVideo = false, this.durationMs, this.edit});
+  Photo(
+    this.id,
+    this.url,
+    this.thumbUrl,
+    this.takenAt,
+    this.isFavourite, {
+    this.isVideo = false,
+    this.durationMs,
+    this.edit,
+  });
   final int id;
+
   /// Full size — for the viewer only. The grid must never load these.
   final String url;
   final String thumbUrl;
@@ -78,22 +87,27 @@ class Photo {
     return '$m:${sec.toString().padLeft(2, '0')}';
   }
 
-  Photo copyWith({bool? isFavourite}) =>
-      Photo(id, url, thumbUrl, takenAt, isFavourite ?? this.isFavourite,
-          isVideo: isVideo, durationMs: durationMs, edit: edit);
+  Photo copyWith({bool? isFavourite}) => Photo(
+    id,
+    url,
+    thumbUrl,
+    takenAt,
+    isFavourite ?? this.isFavourite,
+    isVideo: isVideo,
+    durationMs: durationMs,
+    edit: edit,
+  );
 
   static Photo fromJson(Map<String, dynamic> j) => Photo(
-        j['id'] as int,
-        (j['url'] ?? '') as String,
-        (j['thumb_url'] ?? '') as String,
-        DateTime.tryParse((j['taken_at'] ?? '') as String),
-        (j['is_favourite'] ?? j['is_favorite'] ?? 0) == 1,
-        isVideo: '${j['kind'] ?? 'photo'}' == 'video',
-        durationMs: j['duration_ms'] is int ? j['duration_ms'] as int : null,
-        edit: j['edit'] is Map
-            ? (j['edit'] as Map).cast<String, dynamic>()
-            : null,
-      );
+    j['id'] as int,
+    (j['url'] ?? '') as String,
+    (j['thumb_url'] ?? '') as String,
+    DateTime.tryParse((j['taken_at'] ?? '') as String),
+    (j['is_favourite'] ?? j['is_favorite'] ?? 0) == 1,
+    isVideo: '${j['kind'] ?? 'photo'}' == 'video',
+    durationMs: j['duration_ms'] is int ? j['duration_ms'] as int : null,
+    edit: j['edit'] is Map ? (j['edit'] as Map).cast<String, dynamic>() : null,
+  );
 }
 
 /// One day's photos, which is the unit the grid is built from.
@@ -133,7 +147,17 @@ class GallerySelection extends ChangeNotifier {
 }
 
 class GalleryScreen extends StatefulWidget {
-  const GalleryScreen({super.key, this.embedded = false, this.selection});
+  const GalleryScreen({
+    super.key,
+    this.embedded = false,
+    this.selection,
+    this.header,
+  });
+
+  /// Drawn at the top of the scroll, above the search box, and scrolled away
+  /// with the photos — Bold+'s Memories row, which would otherwise hold a
+  /// third of a small phone's height above a shrunken grid.
+  final Widget? header;
 
   /// Inside PhotosHome's tab view the section already has an AppBar and tabs, so
   /// the grid must not draw a second one on top of them.
@@ -222,8 +246,10 @@ class _GalleryScreenState extends State<GalleryScreen>
   /// Only people somebody has actually named. "Person 12" is the clustering's
   /// own placeholder, and matching it would mean typing "person" produced a
   /// row of every unnamed face in the library — noise, dressed as an answer.
-  static final _placeholderName =
-      RegExp(r'^Person\s*\d+$', caseSensitive: false);
+  static final _placeholderName = RegExp(
+    r'^Person\s*\d+$',
+    caseSensitive: false,
+  );
 
   List<Map<String, dynamic>> get _namedMatches {
     final q = _query.trim().toLowerCase();
@@ -254,8 +280,11 @@ class _GalleryScreenState extends State<GalleryScreen>
   /// Google Photos opens on, where more of the library is on screen at once. Two
   /// is for looking at pictures, three is the roomier phone-gallery look, and
   /// seven turns a year into a few flicks. Pinch changes it at any time.
-  static const _colChoices = [2, 3, 5, 7];
-  int _cols = 5;
+  ///
+  /// FOUR since Bold+ (2 Dec 2026): the design's grid, roomy enough to see
+  /// each photo and dense enough to cover a day at a glance.
+  static const _colChoices = [2, 3, 4, 5, 7];
+  int _cols = 4;
 
   /// A one-per-row list instead of the grid — the "List" view. Pinch still works
   /// on the grid; this is the explicit alternative the view switcher offers.
@@ -281,8 +310,18 @@ class _GalleryScreenState extends State<GalleryScreen>
     final d = _photos[i].takenAt;
     if (d == null) return 'Undated';
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     // The year is what people are aiming for over a long library, so it is
     // always there — "Aug" alone is ambiguous across ten years of photos.
@@ -294,8 +333,10 @@ class _GalleryScreenState extends State<GalleryScreen>
     if (from == null || d.pointerCount < 2) return;
     // Spreading (scale > 1) means fewer, bigger tiles.
     final steps = (math.log(d.scale) / math.ln2 * 1.6).round();
-    final i = (_colChoices.indexOf(from) - steps)
-        .clamp(0, _colChoices.length - 1);
+    final i = (_colChoices.indexOf(from) - steps).clamp(
+      0,
+      _colChoices.length - 1,
+    );
     if (_colChoices[i] != _cols) {
       setState(() => _cols = _colChoices[i]);
     }
@@ -312,181 +353,241 @@ class _GalleryScreenState extends State<GalleryScreen>
     final active = (_favesOnly ? 1 : 0) + (_mediaKind.isNotEmpty ? 1 : 0);
 
     Widget pill(Widget child, {Color? bg}) => Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: bg ?? cs.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: child,
-        );
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: bg ?? cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: child,
+    );
 
     final viewIcon = _listView
         ? Icons.view_list
         : _cols >= 5
-            ? Icons.grid_on
-            : _cols == 2
-                ? Icons.crop_square
-                : Icons.grid_view;
+        ? Icons.grid_on
+        : _cols == 2
+        ? Icons.crop_square
+        : Icons.grid_view;
 
-    return Row(children: [
-      // View density — options behind a tap rather than a four-button rail.
-      PopupMenuButton<String>(
-        tooltip: 'View',
-        position: PopupMenuPosition.under,
-        onSelected: (v) => setState(() {
-          switch (v) {
-            case 'list':
-              _listView = true;
-            case 'small':
-              _listView = false;
-              _cols = 5;
-            case 'medium':
-              _listView = false;
-              _cols = 3;
-            case 'large':
-              _listView = false;
-              _cols = 2;
-          }
-        }),
-        itemBuilder: (_) => [
-          CheckedPopupMenuItem(value: 'list', checked: _listView, child: const Text('List')),
-          CheckedPopupMenuItem(value: 'small', checked: !_listView && _cols >= 5, child: const Text('Small grid')),
-          CheckedPopupMenuItem(value: 'medium', checked: !_listView && _cols == 3, child: const Text('Medium grid')),
-          CheckedPopupMenuItem(value: 'large', checked: !_listView && _cols == 2, child: const Text('Large grid')),
-        ],
-        child: pill(Icon(viewIcon, size: 18, color: cs.onSurfaceVariant)),
-      ),
-      const SizedBox(width: 8),
-      // Filters — one menu; the pill carries the count when any are on.
-      PopupMenuButton<String>(
-        tooltip: 'Filter',
-        position: PopupMenuPosition.under,
-        onSelected: (v) {
-          // People opens a picker rather than toggling, so it must not fall
-          // through to the reload below — the sheet reloads when it closes.
-          if (v == 'people') {
-            _pickPeople();
-            return;
-          }
-          setState(() {
+    return Row(
+      children: [
+        // View density — options behind a tap rather than a four-button rail.
+        PopupMenuButton<String>(
+          tooltip: 'View',
+          position: PopupMenuPosition.under,
+          onSelected: (v) => setState(() {
             switch (v) {
-              case 'fav':
-                _favesOnly = !_favesOnly;
-              case 'photos':
-                _mediaKind = _mediaKind == 'photos' ? '' : 'photos';
-              case 'videos':
-                _mediaKind = _mediaKind == 'videos' ? '' : 'videos';
-              case 'screenshots':
-                _mediaKind = _mediaKind == 'screenshots' ? '' : 'screenshots';
-              case 'clear':
-                _favesOnly = false;
-                _mediaKind = '';
-                // "Clear filters" has to clear the faces too. Leaving a face
-                // on after it is exactly the kind of thing that reads as the
-                // gallery having lost photos.
-                _personIds.clear();
-                _personNames.clear();
+              case 'list':
+                _listView = true;
+              case 'small':
+                _listView = false;
+                _cols = 5;
+              case 'medium':
+                _listView = false;
+                _cols = 3;
+              case 'large':
+                _listView = false;
+                _cols = 2;
             }
-          });
-          _load(reset: true);
-        },
-        itemBuilder: (_) => [
-          CheckedPopupMenuItem(value: 'fav', checked: _favesOnly, child: const Text('Favourites')),
-          CheckedPopupMenuItem(value: 'photos', checked: _mediaKind == 'photos', child: const Text('Photos only')),
-          CheckedPopupMenuItem(value: 'videos', checked: _mediaKind == 'videos', child: const Text('Videos only')),
-          CheckedPopupMenuItem(value: 'screenshots', checked: _mediaKind == 'screenshots', child: const Text('Screenshots')),
-          const PopupMenuDivider(),
-          PopupMenuItem(
-            value: 'people',
-            child: Text(_personIds.isEmpty
-                ? 'People\u2026'
-                : '${_personIds.length} '
-                    '${_personIds.length == 1 ? 'person' : 'people'}\u2026'),
-          ),
-          if (active > 0) const PopupMenuDivider(),
-          if (active > 0) const PopupMenuItem(value: 'clear', child: Text('Clear filters')),
-        ],
-        child: pill(
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.tune,
-                size: 18, color: active > 0 ? Colors.white : cs.onSurfaceVariant),
-            if (active > 0) ...[
-              const SizedBox(width: 5),
-              Text('$active',
-                  style: const TextStyle(
+          }),
+          itemBuilder: (_) => [
+            CheckedPopupMenuItem(
+              value: 'list',
+              checked: _listView,
+              child: const Text('List'),
+            ),
+            CheckedPopupMenuItem(
+              value: 'small',
+              checked: !_listView && _cols >= 5,
+              child: const Text('Small grid'),
+            ),
+            CheckedPopupMenuItem(
+              value: 'medium',
+              checked: !_listView && _cols == 3,
+              child: const Text('Medium grid'),
+            ),
+            CheckedPopupMenuItem(
+              value: 'large',
+              checked: !_listView && _cols == 2,
+              child: const Text('Large grid'),
+            ),
+          ],
+          child: pill(Icon(viewIcon, size: 18, color: cs.onSurfaceVariant)),
+        ),
+        const SizedBox(width: 8),
+        // Filters — one menu; the pill carries the count when any are on.
+        PopupMenuButton<String>(
+          tooltip: 'Filter',
+          position: PopupMenuPosition.under,
+          onSelected: (v) {
+            // People opens a picker rather than toggling, so it must not fall
+            // through to the reload below — the sheet reloads when it closes.
+            if (v == 'people') {
+              _pickPeople();
+              return;
+            }
+            setState(() {
+              switch (v) {
+                case 'fav':
+                  _favesOnly = !_favesOnly;
+                case 'photos':
+                  _mediaKind = _mediaKind == 'photos' ? '' : 'photos';
+                case 'videos':
+                  _mediaKind = _mediaKind == 'videos' ? '' : 'videos';
+                case 'screenshots':
+                  _mediaKind = _mediaKind == 'screenshots' ? '' : 'screenshots';
+                case 'clear':
+                  _favesOnly = false;
+                  _mediaKind = '';
+                  // "Clear filters" has to clear the faces too. Leaving a face
+                  // on after it is exactly the kind of thing that reads as the
+                  // gallery having lost photos.
+                  _personIds.clear();
+                  _personNames.clear();
+              }
+            });
+            _load(reset: true);
+          },
+          itemBuilder: (_) => [
+            CheckedPopupMenuItem(
+              value: 'fav',
+              checked: _favesOnly,
+              child: const Text('Favourites'),
+            ),
+            CheckedPopupMenuItem(
+              value: 'photos',
+              checked: _mediaKind == 'photos',
+              child: const Text('Photos only'),
+            ),
+            CheckedPopupMenuItem(
+              value: 'videos',
+              checked: _mediaKind == 'videos',
+              child: const Text('Videos only'),
+            ),
+            CheckedPopupMenuItem(
+              value: 'screenshots',
+              checked: _mediaKind == 'screenshots',
+              child: const Text('Screenshots'),
+            ),
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'people',
+              child: Text(
+                _personIds.isEmpty
+                    ? 'People\u2026'
+                    : '${_personIds.length} '
+                          '${_personIds.length == 1 ? 'person' : 'people'}\u2026',
+              ),
+            ),
+            if (active > 0) const PopupMenuDivider(),
+            if (active > 0)
+              const PopupMenuItem(value: 'clear', child: Text('Clear filters')),
+          ],
+          child: pill(
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.tune,
+                  size: 18,
+                  color: active > 0 ? Colors.white : cs.onSurfaceVariant,
+                ),
+                if (active > 0) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    '$active',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w700,
-                      fontSize: 13)),
-            ],
-          ]),
-          bg: active > 0 ? cs.primary : null,
-        ),
-      ),
-      const SizedBox(width: 8),
-      // Sort — newest first by default; oldest, or newest reached the computer.
-      // A control of its own, because "what order am I looking at" is a question
-      // people ask of a gallery, distinct from filtering it down. The pill lights
-      // up when the order is not the default so the current choice is visible.
-      PopupMenuButton<String>(
-        tooltip: 'Sort',
-        position: PopupMenuPosition.under,
-        onSelected: (v) {
-          if (v == _sort) return;
-          setState(() => _sort = v);
-          _load(reset: true);
-        },
-        itemBuilder: (_) => [
-          CheckedPopupMenuItem(
-              value: 'newest', checked: _sort == 'newest', child: const Text('Newest first')),
-          CheckedPopupMenuItem(
-              value: 'oldest', checked: _sort == 'oldest', child: const Text('Oldest first')),
-          CheckedPopupMenuItem(
-              value: 'added', checked: _sort == 'added', child: const Text('Recently added')),
-        ],
-        child: pill(
-          Icon(Icons.sort,
-              size: 18,
-              color: _sort == 'newest' ? cs.onSurfaceVariant : Colors.white),
-          bg: _sort == 'newest' ? null : cs.primary,
-        ),
-      ),
-      const SizedBox(width: 8),
-      // Smart search — an icon toggle, not a labelled chip.
-      InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: () {
-          setState(() => _smart = !_smart);
-          if (_query.isNotEmpty) _load(reset: true);
-        },
-        child: pill(
-          Icon(Icons.auto_awesome,
-              size: 18, color: _smart ? Colors.white : cs.onSurfaceVariant),
-          bg: _smart ? cs.primary : null,
-        ),
-      ),
-      // One chip per chosen face, each removable on its own. A single chip
-      // saying "3 people" would make removing one of them impossible without
-      // starting again.
-      for (final id in _personIds) ...[
-        const SizedBox(width: 8),
-        Flexible(
-          child: InputChip(
-            avatar: const Icon(Icons.person, size: 16),
-            label: Text(_labelFor(id), overflow: TextOverflow.ellipsis),
-            onDeleted: () {
-              setState(() {
-                _personIds.remove(id);
-                _personNames.remove(id);
-              });
-              _load(reset: true);
-            },
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            bg: active > 0 ? cs.primary : null,
           ),
         ),
+        const SizedBox(width: 8),
+        // Sort — newest first by default; oldest, or newest reached the computer.
+        // A control of its own, because "what order am I looking at" is a question
+        // people ask of a gallery, distinct from filtering it down. The pill lights
+        // up when the order is not the default so the current choice is visible.
+        PopupMenuButton<String>(
+          tooltip: 'Sort',
+          position: PopupMenuPosition.under,
+          onSelected: (v) {
+            if (v == _sort) return;
+            setState(() => _sort = v);
+            _load(reset: true);
+          },
+          itemBuilder: (_) => [
+            CheckedPopupMenuItem(
+              value: 'newest',
+              checked: _sort == 'newest',
+              child: const Text('Newest first'),
+            ),
+            CheckedPopupMenuItem(
+              value: 'oldest',
+              checked: _sort == 'oldest',
+              child: const Text('Oldest first'),
+            ),
+            CheckedPopupMenuItem(
+              value: 'added',
+              checked: _sort == 'added',
+              child: const Text('Recently added'),
+            ),
+          ],
+          child: pill(
+            Icon(
+              Icons.sort,
+              size: 18,
+              color: _sort == 'newest' ? cs.onSurfaceVariant : Colors.white,
+            ),
+            bg: _sort == 'newest' ? null : cs.primary,
+          ),
+        ),
+        const SizedBox(width: 8),
+        // Smart search — an icon toggle, not a labelled chip.
+        InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () {
+            setState(() => _smart = !_smart);
+            if (_query.isNotEmpty) _load(reset: true);
+          },
+          child: pill(
+            Icon(
+              Icons.auto_awesome,
+              size: 18,
+              color: _smart ? Colors.white : cs.onSurfaceVariant,
+            ),
+            bg: _smart ? cs.primary : null,
+          ),
+        ),
+        // One chip per chosen face, each removable on its own. A single chip
+        // saying "3 people" would make removing one of them impossible without
+        // starting again.
+        for (final id in _personIds) ...[
+          const SizedBox(width: 8),
+          Flexible(
+            child: InputChip(
+              avatar: const Icon(Icons.person, size: 16),
+              label: Text(_labelFor(id), overflow: TextOverflow.ellipsis),
+              onDeleted: () {
+                setState(() {
+                  _personIds.remove(id);
+                  _personNames.remove(id);
+                });
+                _load(reset: true);
+              },
+            ),
+          ),
+        ],
+        const Spacer(),
       ],
-      const Spacer(),
-    ]);
+    );
   }
 
   /// Choose any number of faces, and see only the photos with ALL of them in.
@@ -499,8 +600,9 @@ class _GalleryScreenState extends State<GalleryScreen>
     await _loadPeople();
     if (!mounted) return;
     if (_people.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('No faces have been found yet.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No faces have been found yet.')),
+      );
       return;
     }
     await showModalBottomSheet<void>(
@@ -509,127 +611,152 @@ class _GalleryScreenState extends State<GalleryScreen>
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-              child: Row(children: [
-                const Expanded(
-                  child: Text('Who is in the photo?',
-                      style: TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700)),
-                ),
-                if (_personIds.isNotEmpty)
-                  TextButton(
-                    onPressed: () {
-                      setSheet(() => setState(() {
-                            _personIds.clear();
-                            _personNames.clear();
-                          }));
-                      _load(reset: true);
-                    },
-                    child: const Text('Clear'),
-                  ),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                // Said plainly, because it is the one thing about this that
-                // surprises people: picking a second face shows FEWER photos,
-                // not more.
-                child: Text(
-                  _personIds.length < 2
-                      ? 'Pick one, or several to see only the photos they are '
-                          'in together.'
-                      : 'Showing only photos with all '
-                          '${_personIds.length} of them in.',
-                  style: const TextStyle(fontSize: 12.5),
-                ),
-              ),
-            ),
-            Flexible(
-              child: GridView.builder(
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
-                gridDelegate:
-                    const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4,
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 14,
-                  childAspectRatio: 0.72,
-                ),
-                itemCount: _people.length,
-                itemBuilder: (c, i) {
-                  final person = _people[i];
-                  final id = (person['id'] as num?)?.toInt() ?? 0;
-                  final on = _personIds.contains(id);
-                  return GestureDetector(
-                    onTap: () => setSheet(() => _togglePerson(person)),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Stack(children: [
-                        Container(
-                          width: 62,
-                          height: 62,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: on
-                                  ? Theme.of(c).colorScheme.primary
-                                  : Colors.transparent,
-                              width: 3,
-                            ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: FaceCircle(
-                            // absoluteMedia, not a hand-rolled join: the
-                            // server mints a RELATIVE signed path and
-                            // Image.network cannot resolve one, which is how
-                            // every face in the old strip rendered as a grey
-                            // silhouette.
-                            imageUrl: person['cover_url'] == null
-                                ? null
-                                : absoluteMedia('${person['cover_url']}',
-                                    context.read<Session>().baseUrl ?? ''),
-                            box: person['box'] is Map
-                                ? (person['box'] as Map)
-                                    .cast<String, dynamic>()
-                                : null,
-                            size: 62,
-                          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Who is in the photo?',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
                         ),
-                        if (on)
-                          Positioned(
-                            right: 0,
-                            bottom: 0,
-                            child: CircleAvatar(
-                              radius: 10,
-                              backgroundColor:
-                                  Theme.of(c).colorScheme.primary,
-                              child: const Icon(Icons.check,
-                                  size: 13, color: Colors.white),
+                      ),
+                    ),
+                    if (_personIds.isNotEmpty)
+                      TextButton(
+                        onPressed: () {
+                          setSheet(
+                            () => setState(() {
+                              _personIds.clear();
+                              _personNames.clear();
+                            }),
+                          );
+                          _load(reset: true);
+                        },
+                        child: const Text('Clear'),
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  // Said plainly, because it is the one thing about this that
+                  // surprises people: picking a second face shows FEWER photos,
+                  // not more.
+                  child: Text(
+                    _personIds.length < 2
+                        ? 'Pick one, or several to see only the photos they are '
+                              'in together.'
+                        : 'Showing only photos with all '
+                              '${_personIds.length} of them in.',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ),
+              Flexible(
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 14,
+                    childAspectRatio: 0.72,
+                  ),
+                  itemCount: _people.length,
+                  itemBuilder: (c, i) {
+                    final person = _people[i];
+                    final id = (person['id'] as num?)?.toInt() ?? 0;
+                    final on = _personIds.contains(id);
+                    return GestureDetector(
+                      onTap: () => setSheet(() => _togglePerson(person)),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Stack(
+                            children: [
+                              Container(
+                                width: 62,
+                                height: 62,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: on
+                                        ? Theme.of(c).colorScheme.primary
+                                        : Colors.transparent,
+                                    width: 3,
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: FaceCircle(
+                                  // absoluteMedia, not a hand-rolled join: the
+                                  // server mints a RELATIVE signed path and
+                                  // Image.network cannot resolve one, which is how
+                                  // every face in the old strip rendered as a grey
+                                  // silhouette.
+                                  imageUrl: person['cover_url'] == null
+                                      ? null
+                                      : absoluteMedia(
+                                          '${person['cover_url']}',
+                                          context.read<Session>().baseUrl ?? '',
+                                        ),
+                                  box: person['box'] is Map
+                                      ? (person['box'] as Map)
+                                            .cast<String, dynamic>()
+                                      : null,
+                                  size: 62,
+                                ),
+                              ),
+                              if (on)
+                                Positioned(
+                                  right: 0,
+                                  bottom: 0,
+                                  child: CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: Theme.of(
+                                      c,
+                                    ).colorScheme.primary,
+                                    child: const Icon(
+                                      Icons.check,
+                                      size: 13,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            _isPlaceholder('${person['name'] ?? ''}')
+                                ? 'Unnamed'
+                                : '${person['name']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                      ]),
-                      const SizedBox(height: 5),
-                      Text(
-                        _isPlaceholder('${person['name'] ?? ''}')
-                            ? 'Unnamed'
-                            : '${person['name']}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            fontSize: 11.5, fontWeight: FontWeight.w600),
+                          Text(
+                            '${person['count'] ?? 0}',
+                            style: Theme.of(c).textTheme.labelSmall,
+                          ),
+                        ],
                       ),
-                      Text('${person['count'] ?? 0}',
-                          style: Theme.of(c).textTheme.labelSmall),
-                    ]),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-          ]),
+            ],
+          ),
         ),
       ),
     );
@@ -639,7 +766,6 @@ class _GalleryScreenState extends State<GalleryScreen>
   static bool _isPlaceholder(String n) =>
       n.trim().isEmpty || _placeholderName.hasMatch(n.trim());
 
-
   /// One day's photos as a list of rows (used when _listView is on).
   Widget _daySliverList(List<Photo> photos) {
     // Same URL rule PhotoTile uses: an absolute thumb URL as-is, a relative one
@@ -647,36 +773,45 @@ class _GalleryScreenState extends State<GalleryScreen>
     // string, so no auth header is needed.
     final base = context.read<Session>().baseUrl ?? '';
     return SliverList(
-      delegate: SliverChildBuilderDelegate(
-        (ctx, i) {
-          final p = photos[i];
-          final url = p.thumbUrl.startsWith('http') ? p.thumbUrl : '$base${p.thumbUrl}';
-          final sub = [
-            if (p.takenAt != null) fmtDate(p.takenAt),
-            if (p.isVideo && p.durationLabel.isNotEmpty) p.durationLabel,
-          ].join(' · ');
-          return InkWell(
-            onTap: () {
-              if (_selecting) {
-                _toggle(p);
-                return;
-              }
-              Navigator.of(context).push(MaterialPageRoute(
+      delegate: SliverChildBuilderDelegate((ctx, i) {
+        final p = photos[i];
+        final url = p.thumbUrl.startsWith('http')
+            ? p.thumbUrl
+            : '$base${p.thumbUrl}';
+        final sub = [
+          if (p.takenAt != null) fmtDate(p.takenAt),
+          if (p.isVideo && p.durationLabel.isNotEmpty) p.durationLabel,
+        ].join(' · ');
+        return InkWell(
+          onTap: () {
+            if (_selecting) {
+              _toggle(p);
+              return;
+            }
+            Navigator.of(context).push(
+              MaterialPageRoute(
                 builder: (_) => PhotoViewer(
                   photos: _photos,
                   initialIndex: _photos.indexOf(p),
                   onChanged: () => _load(reset: true),
                 ),
-              ));
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Row(children: [
+              ),
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(9),
-                  child: Stack(alignment: Alignment.bottomRight, children: [
-                    Image.network(url,
-                        width: 56, height: 56, fit: BoxFit.cover,
+                  child: Stack(
+                    alignment: Alignment.bottomRight,
+                    children: [
+                      Image.network(
+                        url,
+                        width: 56,
+                        height: 56,
+                        fit: BoxFit.cover,
                         // 56 POINTS ON SCREEN, and without this Flutter decodes
                         // the whole photograph into memory to draw it — in a
                         // scrolling list, once per row. cacheWidth caps the
@@ -684,38 +819,59 @@ class _GalleryScreenState extends State<GalleryScreen>
                         cacheWidth: 160,
                         gaplessPlayback: true,
                         errorBuilder: (_, _, _) => Container(
-                            width: 56,
-                            height: 56,
-                            color: Colors.black26,
-                            child: Icon(p.isVideo ? Icons.videocam : Icons.image,
-                                color: Colors.white38))),
-                    if (p.isVideo)
-                      const Padding(
+                          width: 56,
+                          height: 56,
+                          color: Colors.black26,
+                          child: Icon(
+                            p.isVideo ? Icons.videocam : Icons.image,
+                            color: Colors.white38,
+                          ),
+                        ),
+                      ),
+                      if (p.isVideo)
+                        const Padding(
                           padding: EdgeInsets.all(3),
-                          child: Icon(Icons.play_circle_fill, size: 16, color: Colors.white)),
-                  ]),
+                          child: Icon(
+                            Icons.play_circle_fill,
+                            size: 16,
+                            color: Colors.white,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(p.isVideo ? 'Video' : 'Photo',
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                    if (sub.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(sub, style: Theme.of(ctx).textTheme.bodySmall),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        p.isVideo ? 'Video' : 'Photo',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                      if (sub.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(sub, style: Theme.of(ctx).textTheme.bodySmall),
+                      ],
                     ],
-                  ]),
+                  ),
                 ),
                 if (_selected.contains(p.id))
-                  Icon(Icons.check_circle, size: 20, color: Theme.of(ctx).colorScheme.primary)
+                  Icon(
+                    Icons.check_circle,
+                    size: 20,
+                    color: Theme.of(ctx).colorScheme.primary,
+                  )
                 else if (p.isFavourite)
                   const Icon(Icons.star, size: 16, color: Color(0xFFFFCF4D)),
-              ]),
+              ],
             ),
-          );
-        },
-        childCount: photos.length,
-      ),
+          ),
+        );
+      }, childCount: photos.length),
     );
   }
 
@@ -766,31 +922,31 @@ class _GalleryScreenState extends State<GalleryScreen>
   }
 
   void _toggle(Photo p) => setState(() {
-        if (!_selected.remove(p.id)) _selected.add(p.id);
-      });
+    if (!_selected.remove(p.id)) _selected.add(p.id);
+  });
 
   /// Select — or, if it is already all selected, clear — every photo in one
   /// day/month section from its header. Google Photos grabs a day this way, and
   /// picking a whole holiday one tap at a time is exactly the tedium selection
   /// exists to avoid.
   void _toggleGroup(DayGroup g) => setState(() {
-        final allIn = g.photos.every((p) => _selected.contains(p.id));
-        for (final p in g.photos) {
-          if (allIn) {
-            _selected.remove(p.id);
-          } else {
-            _selected.add(p.id);
-          }
-        }
-      });
+    final allIn = g.photos.every((p) => _selected.contains(p.id));
+    for (final p in g.photos) {
+      if (allIn) {
+        _selected.remove(p.id);
+      } else {
+        _selected.add(p.id);
+      }
+    }
+  });
 
   void _clearSelection() => setState(() {
-        _selected.clear();
-        // AND LEAVE THE MODE. Without this, ✕ empties the grid of ticks and
-        // leaves the selection bar sitting there over nothing, with no way
-        // back to the ordinary screen.
-        _selectMode = false;
-      });
+    _selected.clear();
+    // AND LEAVE THE MODE. Without this, ✕ empties the grid of ticks and
+    // leaves the selection bar sitting there over nothing, with no way
+    // back to the ordinary screen.
+    _selectMode = false;
+  });
 
   /// Whether this drag is selecting or clearing.
   ///
@@ -808,8 +964,10 @@ class _GalleryScreenState extends State<GalleryScreen>
   /// is wrong at exactly the boundaries a drag crosses.
   int? _photoIdAt(Offset globalPosition) {
     final result = BoxHitTestResult();
-    WidgetsBinding.instance.renderViews.first
-        .hitTest(result, position: globalPosition);
+    WidgetsBinding.instance.renderViews.first.hitTest(
+      result,
+      position: globalPosition,
+    );
     for (final entry in result.path) {
       final target = entry.target;
       if (target is RenderMetaData) {
@@ -882,8 +1040,10 @@ class _GalleryScreenState extends State<GalleryScreen>
     if (_autoScroll != null) return;
     _autoScroll = createTicker((_) {
       if (!_scroll.hasClients || _dragMode == null) return;
-      final to = (_scroll.offset + _autoScrollBy)
-          .clamp(0.0, _scroll.position.maxScrollExtent);
+      final to = (_scroll.offset + _autoScrollBy).clamp(
+        0.0,
+        _scroll.position.maxScrollExtent,
+      );
       if (to == _scroll.offset) return;
       _scroll.jumpTo(to);
       // The finger has not moved, but the grid under it has, so the tile now
@@ -891,11 +1051,9 @@ class _GalleryScreenState extends State<GalleryScreen>
       // selection keep extending while the view slides.
       final id = _photoIdAt(_lastDragAt);
       if (id != null && _dragMode! != _selected.contains(id)) {
-        setState(() =>
-            _dragMode! ? _selected.add(id) : _selected.remove(id));
+        setState(() => _dragMode! ? _selected.add(id) : _selected.remove(id));
       }
-    })
-      ..start();
+    })..start();
   }
 
   void _stopAutoScroll() {
@@ -935,7 +1093,10 @@ class _GalleryScreenState extends State<GalleryScreen>
   ///
   /// One place, so every action reports the same way and none of them can
   /// forget to clear a selection that now points at trashed rows.
-  Future<void> _run(String verb, Future<void> Function(List<int> ids) act) async {
+  Future<void> _run(
+    String verb,
+    Future<void> Function(List<int> ids) act,
+  ) async {
     final ids = _selected.toList();
     if (ids.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -944,9 +1105,14 @@ class _GalleryScreenState extends State<GalleryScreen>
       await act(ids);
       _selected.clear();
       await _load(reset: true);
-      messenger.showSnackBar(SnackBar(
-          content: Text('$verb ${ids.length} '
-              '${ids.length == 1 ? "photo" : "photos"}')));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '$verb ${ids.length} '
+            '${ids.length == 1 ? "photo" : "photos"}',
+          ),
+        ),
+      );
     } on ApiError catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
@@ -963,20 +1129,28 @@ class _GalleryScreenState extends State<GalleryScreen>
         // Not destructive, and saying so is the difference between somebody
         // tapping it and somebody backing out of a screen they wanted.
         content: const Text(
-            'They go to Recently deleted, where you can put them back. '
-            'Nothing is removed from this phone — only from your computer.'),
+          'They go to Recently deleted, where you can put them back. '
+          'Nothing is removed from this phone — only from your computer.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
     if (ok != true || !mounted) return;
     final api = context.read<Session>().api;
-    await _run('Deleted', (ids) => _bulk('trash', ids,
-        oneByOne: (id) => api.delete('/api/gallery/$id')));
+    await _run(
+      'Deleted',
+      (ids) =>
+          _bulk('trash', ids, oneByOne: (id) => api.delete('/api/gallery/$id')),
+    );
   }
 
   /// One action, one request — falling back to one request per photo.
@@ -990,13 +1164,19 @@ class _GalleryScreenState extends State<GalleryScreen>
   /// answers 404 here, and without it every bulk action on this screen would
   /// simply stop working the day the phone was updated ahead of the computer —
   /// which is the normal order, not an edge case.
-  Future<void> _bulk(String action, List<int> ids,
-      {required Future<void> Function(int id) oneByOne,
-      Map<String, dynamic> extra = const {}}) async {
+  Future<void> _bulk(
+    String action,
+    List<int> ids, {
+    required Future<void> Function(int id) oneByOne,
+    Map<String, dynamic> extra = const {},
+  }) async {
     final api = context.read<Session>().api;
     try {
-      await api.post('/api/gallery/bulk',
-          {'action': action, 'ids': ids, ...extra});
+      await api.post('/api/gallery/bulk', {
+        'action': action,
+        'ids': ids,
+        ...extra,
+      });
       return;
     } on ApiError catch (e) {
       if (e.status != 404 && e.status != 400) rethrow;
@@ -1025,7 +1205,7 @@ class _GalleryScreenState extends State<GalleryScreen>
       api,
       items: [
         for (var i = 0; i < chosen.length; i++)
-          (path: chosen[i].url, name: 'photo_${i + 1}.jpg')
+          (path: chosen[i].url, name: 'photo_${i + 1}.jpg'),
       ],
     );
     if (!mounted) return;
@@ -1045,8 +1225,14 @@ class _GalleryScreenState extends State<GalleryScreen>
   /// behaviour there is.
   Future<void> _favouriteSelected() async {
     final api = context.read<Session>().api;
-    await _run('Starred', (ids) => _bulk('favourite', ids,
-        oneByOne: (id) => api.post('/api/gallery/$id/favourite')));
+    await _run(
+      'Starred',
+      (ids) => _bulk(
+        'favourite',
+        ids,
+        oneByOne: (id) => api.post('/api/gallery/$id/favourite'),
+      ),
+    );
   }
 
   /// Out of the timeline, still in the library.
@@ -1062,15 +1248,18 @@ class _GalleryScreenState extends State<GalleryScreen>
       builder: (ctx) => AlertDialog(
         title: Text('Archive $n ${n == 1 ? "photo" : "photos"}?'),
         content: const Text(
-            'They leave the timeline and stay in your library — search, '
-            'albums and people still find them. Nothing is deleted.'),
+          'They leave the timeline and stay in your library — search, '
+          'albums and people still find them. Nothing is deleted.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Archive')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Archive'),
+          ),
         ],
       ),
     );
@@ -1080,15 +1269,24 @@ class _GalleryScreenState extends State<GalleryScreen>
       // Archive has its OWN bulk route rather than an action on /bulk, so it
       // cannot share _bulk's body shape.
       try {
-        await api.post(
-            '/api/gallery/archive/bulk', {'ids': ids, 'archived': true});
+        await api.post('/api/gallery/archive/bulk', {
+          'ids': ids,
+          'archived': true,
+        });
         return;
       } on ApiError catch (e) {
         if (e.status != 404) rethrow;
       }
       for (var i = 0; i < ids.length; i += 4) {
-        await Future.wait(ids.skip(i).take(4).map((id) =>
-            api.post('/api/gallery/$id/archive', {'archived': true})));
+        await Future.wait(
+          ids
+              .skip(i)
+              .take(4)
+              .map(
+                (id) =>
+                    api.post('/api/gallery/$id/archive', {'archived': true}),
+              ),
+        );
       }
     });
   }
@@ -1103,7 +1301,7 @@ class _GalleryScreenState extends State<GalleryScreen>
       final d = await session.api.get('/api/gallery/albums');
       final raw = d is Map ? (d['items'] ?? d['albums'] ?? const []) : const [];
       albums = [
-        for (final e in (raw as List)) Map<String, dynamic>.from(e as Map)
+        for (final e in (raw as List)) Map<String, dynamic>.from(e as Map),
       ];
     } on ApiError catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -1125,13 +1323,16 @@ class _GalleryScreenState extends State<GalleryScreen>
         // Creating an album WITH the photos in one call — the endpoint takes
         // photo_ids for exactly this, so there is no window where the album
         // exists empty.
-        await api.post('/api/gallery/albums',
-            {'name': choice['name'], 'photo_ids': ids});
+        await api.post('/api/gallery/albums', {
+          'name': choice['name'],
+          'photo_ids': ids,
+        });
       });
     } else {
       await _run('Added', (ids) async {
-        await api.post(
-            '/api/gallery/albums/${choice['id']}/photos', {'photo_ids': ids});
+        await api.post('/api/gallery/albums/${choice['id']}/photos', {
+          'photo_ids': ids,
+        });
       });
     }
   }
@@ -1151,8 +1352,7 @@ class _GalleryScreenState extends State<GalleryScreen>
     _scroll.addListener(() {
       // Fetch the next page before the person reaches the bottom, so the grid
       // never visibly stops. 1200px is roughly three rows of headroom.
-      if (_scroll.position.pixels >
-          _scroll.position.maxScrollExtent - 1200) {
+      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 1200) {
         _load();
       }
     });
@@ -1161,8 +1361,7 @@ class _GalleryScreenState extends State<GalleryScreen>
     // AFTER THE FIRST FRAME, not during it. The panel is a header on a screen
     // whose job is photographs, and two more requests on the launch path is
     // exactly the kind of thing that was just taken off it.
-    if (widget.embedded) {
-    }
+    if (widget.embedded) {}
     // The bar that shows the count is PhotosHome's, so the buttons on it have
     // to reach back down here.
     widget.selection
@@ -1197,7 +1396,10 @@ class _GalleryScreenState extends State<GalleryScreen>
   /// added". Only here does the "photos · videos" split make sense; a filtered
   /// view shows a single count for what it is showing.
   bool get _plainView =>
-      _mediaKind.isEmpty && _query.isEmpty && !_favesOnly && _personIds.isEmpty &&
+      _mediaKind.isEmpty &&
+      _query.isEmpty &&
+      !_favesOnly &&
+      _personIds.isEmpty &&
       _sort != 'added';
 
   String _plural(int n, String w) => '$n $w${n == 1 ? '' : 's'}';
@@ -1220,7 +1422,6 @@ class _GalleryScreenState extends State<GalleryScreen>
   }
 
   // ------------------------------------------------- the storage panel
-
 
   Future<void> _load({bool reset = false}) async {
     // A RESET IS NEVER DROPPED. This read `if (_more || ...)`, so a filter tap
@@ -1280,11 +1481,16 @@ class _GalleryScreenState extends State<GalleryScreen>
       // header on the combined count.
       if (reset && _plainView) {
         try {
-          final vd = await api.get('/api/gallery', {'limit': '1', 'kind': 'videos'});
+          final vd = await api.get('/api/gallery', {
+            'limit': '1',
+            'kind': 'videos',
+          });
           if (seq == _loadSeq && mounted) {
             setState(() => _videoTotal = ((vd as Map)['total'] ?? 0) as int);
           }
-        } catch (_) {/* header count is cosmetic */}
+        } catch (_) {
+          /* header count is cosmetic */
+        }
       } else if (reset) {
         _videoTotal = 0;
       }
@@ -1311,14 +1517,17 @@ class _GalleryScreenState extends State<GalleryScreen>
       // min_photos=2: a face seen in ONE photo is usually a passer-by, a
       // poster or a statue rather than somebody you would filter by. The
       // People screen still offers everyone.
-      final r = await context.read<Session>().api
-          .get('/api/people?limit=40&min_photos=2&quality=1');
+      final r = await context.read<Session>().api.get(
+        '/api/people?limit=40&min_photos=2&quality=1',
+      );
       final list = (r is Map ? r['people'] as List? : null) ?? const [];
       if (!mounted) return;
-      setState(() => _people = [
-            for (final e in list)
-              if (e is Map) Map<String, dynamic>.from(e)
-          ]);
+      setState(
+        () => _people = [
+          for (final e in list)
+            if (e is Map) Map<String, dynamic>.from(e),
+        ],
+      );
     } catch (_) {
       // Faces are an extra. The gallery works without them.
     }
@@ -1366,8 +1575,8 @@ class _GalleryScreenState extends State<GalleryScreen>
       final d = t == null
           ? DateTime.fromMillisecondsSinceEpoch(0)
           : _byMonth
-              ? DateTime(t.year, t.month)
-              : DateTime(t.year, t.month, t.day);
+          ? DateTime(t.year, t.month)
+          : DateTime(t.year, t.month, t.day);
       map.putIfAbsent(d, () => []).add(p);
     }
     // Day/month headers run newest-first by default, oldest-first when that sort
@@ -1387,7 +1596,7 @@ class _GalleryScreenState extends State<GalleryScreen>
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);   // required by AutomaticKeepAliveClientMixin
+    super.build(context); // required by AutomaticKeepAliveClientMixin
 
     // REPORTED FROM HERE, not from each place that changes the set. There are
     // eight of those — tap, day header, drag start, drag move, the auto-scroll
@@ -1399,8 +1608,9 @@ class _GalleryScreenState extends State<GalleryScreen>
       if (mounted) {
         // -1 means "selecting, nothing picked yet", which the bar renders as
         // "Select photos" rather than "0 selected".
-        widget.selection
-            ?.report(_selecting && _selected.isEmpty ? -1 : _selected.length);
+        widget.selection?.report(
+          _selecting && _selected.isEmpty ? -1 : _selected.length,
+        );
       }
     });
 
@@ -1415,411 +1625,451 @@ class _GalleryScreenState extends State<GalleryScreen>
         if (!didPop && _selecting) _clearSelection();
       },
       child: Scaffold(
-      // The action bar only exists while something is selected, and it sits at
-      // the BOTTOM — on a phone the top of the screen is out of thumb reach,
-      // and these are the actions you take repeatedly.
-      bottomNavigationBar: _selecting
-          ? SelectionBar(
-              count: _selected.length,
-              busy: _busy,
-              onClear: _clearSelection,
-              onSelectAll: _selectAllLoaded,
-              onDelete: _deleteSelected,
-              onAlbum: _addToAlbum,
-              onFavourite: _favouriteSelected,
-              onArchive: _archiveSelected,
-              onShare: _shareSelected,
-            )
-          : null,
-      // PRESS AND DRAG TO SELECT, the way every photo app does it.
-      //
-      // Selecting a holiday meant tapping forty times. The long-press already
-      // started selection and then let go of the gesture, so the obvious next
-      // motion — keep holding, slide across the ones you want — did nothing.
-      //
-      // It is a LONG-press drag, not a plain drag, so an ordinary swipe still
-      // scrolls the grid. Which tile is under the finger is found by hit-testing
-      // for the MetaData wrapper on each tile rather than by computing grid
-      // arithmetic: the grid is several slivers with date headers between them,
-      // so any sum of row heights would be wrong at exactly the boundaries
-      // people drag across.
-      // The scrubber floats OVER the grid rather than beside it, so the photos
-      // keep the full width. It hides itself when there is not enough to
-      // scroll through — a rail next to forty photos is clutter over a problem
-      // nobody has.
-      body: Stack(children: [
-        // RawGestureDetector, NOT GestureDetector, for one reason: the hold
-        // that starts a selection is two seconds here and GestureDetector
-        // gives no way to say so — it hands you Flutter's 500ms and nothing
-        // else. Spelling the recognisers out is the only way to set it.
-        RawGestureDetector(
-        gestures: <Type, GestureRecognizerFactory>{
-          LongPressGestureRecognizer:
-              GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-            () => LongPressGestureRecognizer(duration: _holdToSelect),
-            // A BLOCK BODY, not a cascade off an arrow. `(r) => r ..a = (d) =>
-            // f(d) ..b = …` parses the second `..` as a cascade on f's result,
-            // which is void — the analyser catches it, but only after it has
-            // looked like a formatting choice.
-            (r) {
-              r.onLongPressStart = (d) => _dragSelectStart(d.globalPosition);
-              r.onLongPressMoveUpdate =
-                  (d) => _dragSelectMove(d.globalPosition);
-              r.onLongPressEnd = (_) {
-                _dragMode = null;
-                _stopAutoScroll();
-              };
-              r.onLongPressCancel = () {
-                _dragMode = null;
-                _stopAutoScroll();
-              };
-            },
-          ),
-          // PINCH TO CHANGE HOW MANY FIT ACROSS, the way every phone gallery
-          // does. Spreading two fingers makes the photos bigger, pinching them
-          // together fits more on screen — which is how you find one picture
-          // in four thousand without scrolling past all of them.
-          //
-          // Guarded on pointerCount >= 2: a single-finger drag is the scroll,
-          // and a scale recogniser that accepts one pointer eats it.
-          ScaleGestureRecognizer:
-              GestureRecognizerFactoryWithHandlers<ScaleGestureRecognizer>(
-            ScaleGestureRecognizer.new,
-            (r) {
-              r.onStart =
-                  (d) => _pinchFrom = d.pointerCount >= 2 ? _cols : null;
-              r.onUpdate = _pinch;
-              r.onEnd = (_) => _pinchFrom = null;
-            },
-          ),
-        },
-        child: RefreshIndicator(
-        onRefresh: () => _load(reset: true),
-        child: CustomScrollView(
-          controller: _scroll,
-          slivers: [
-            if (!widget.embedded)
-              SliverAppBar.large(
-                title: const Text('Photos'),
-              ),
-
-            // THE STORAGE PANEL AND THE BACKED-UP TILES USED TO BE HERE, and
-            // they are in Collections now.
-            //
-            // This is the page the app opens on, and Google Photos opens on
-            // photographs — not on a figure about a disk. The panel was a
-            // storage number, a six-tile count card and a backup strip above
-            // the grid: the whole first screen was the app talking about
-            // itself, and the first photograph was a flick away.
-            //
-            // Nothing was deleted. StorageHero and BackedUpGrid moved to the
-            // Collections tab, which is where a library's counts belong and
-            // is one tap from here.
-
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: _search,
-                      onChanged: _typed,
-                      textInputAction: TextInputAction.search,
-                      decoration: InputDecoration(
-                        hintText: _smart
-                            ? 'Describe it — beach, cake, my dog'
-                            : 'Search by name, person, album or year',
-                        prefixIcon: Icon(_smart ? Icons.auto_awesome : Icons.search),
-                        suffixIcon: _search.text.isEmpty
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.close),
-                                onPressed: () {
-                                  _search.clear();
-                                  setState(() => _query = '');
-                                  _load(reset: true);
-                                },
-                              ),
-                      ),
+        // The action bar only exists while something is selected, and it sits at
+        // the BOTTOM — on a phone the top of the screen is out of thumb reach,
+        // and these are the actions you take repeatedly.
+        bottomNavigationBar: _selecting
+            ? SelectionBar(
+                count: _selected.length,
+                busy: _busy,
+                onClear: _clearSelection,
+                onSelectAll: _selectAllLoaded,
+                onDelete: _deleteSelected,
+                onAlbum: _addToAlbum,
+                onFavourite: _favouriteSelected,
+                onArchive: _archiveSelected,
+                onShare: _shareSelected,
+              )
+            : null,
+        // PRESS AND DRAG TO SELECT, the way every photo app does it.
+        //
+        // Selecting a holiday meant tapping forty times. The long-press already
+        // started selection and then let go of the gesture, so the obvious next
+        // motion — keep holding, slide across the ones you want — did nothing.
+        //
+        // It is a LONG-press drag, not a plain drag, so an ordinary swipe still
+        // scrolls the grid. Which tile is under the finger is found by hit-testing
+        // for the MetaData wrapper on each tile rather than by computing grid
+        // arithmetic: the grid is several slivers with date headers between them,
+        // so any sum of row heights would be wrong at exactly the boundaries
+        // people drag across.
+        // The scrubber floats OVER the grid rather than beside it, so the photos
+        // keep the full width. It hides itself when there is not enough to
+        // scroll through — a rail next to forty photos is clutter over a problem
+        // nobody has.
+        body: Stack(
+          children: [
+            // RawGestureDetector, NOT GestureDetector, for one reason: the hold
+            // that starts a selection is two seconds here and GestureDetector
+            // gives no way to say so — it hands you Flutter's 500ms and nothing
+            // else. Spelling the recognisers out is the only way to set it.
+            RawGestureDetector(
+              gestures: <Type, GestureRecognizerFactory>{
+                LongPressGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                      LongPressGestureRecognizer
+                    >(
+                      () => LongPressGestureRecognizer(duration: _holdToSelect),
+                      // A BLOCK BODY, not a cascade off an arrow. `(r) => r ..a = (d) =>
+                      // f(d) ..b = …` parses the second `..` as a cascade on f's result,
+                      // which is void — the analyser catches it, but only after it has
+                      // looked like a formatting choice.
+                      (r) {
+                        r.onLongPressStart = (d) =>
+                            _dragSelectStart(d.globalPosition);
+                        r.onLongPressMoveUpdate = (d) =>
+                            _dragSelectMove(d.globalPosition);
+                        r.onLongPressEnd = (_) {
+                          _dragMode = null;
+                          _stopAutoScroll();
+                        };
+                        r.onLongPressCancel = () {
+                          _dragMode = null;
+                          _stopAutoScroll();
+                        };
+                      },
                     ),
-                    // Only when there is something to view — no point offering
-                    // list/grid on an empty gallery, and keeping it out of the
-                    // empty layout is what lets the header fit an iPhone SE.
-                    // ONE compact toolbar — view, filters and Smart on a single
-                    // line — rather than a full-width view rail and a filter row
-                    // stacked before a single photo. Only when there is something
-                    // to act on, so an empty gallery stays bare.
-                    if (_photos.isNotEmpty ||
-                        _favesOnly ||
-                        _mediaKind.isNotEmpty ||
-                        _sort != 'newest' ||
-                        _personIds.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      _toolbar(),
-                    ],
-                    // TYPING A NAME SHOWS THE PERSON, not only their photos.
+                // PINCH TO CHANGE HOW MANY FIT ACROSS, the way every phone gallery
+                // does. Spreading two fingers makes the photos bigger, pinching them
+                // together fits more on screen — which is how you find one picture
+                // in four thousand without scrolling past all of them.
+                //
+                // Guarded on pointerCount >= 2: a single-finger drag is the scroll,
+                // and a scale recogniser that accepts one pointer eats it.
+                ScaleGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                      ScaleGestureRecognizer
+                    >(ScaleGestureRecognizer.new, (r) {
+                      r.onStart = (d) =>
+                          _pinchFrom = d.pointerCount >= 2 ? _cols : null;
+                      r.onUpdate = _pinch;
+                      r.onEnd = (_) => _pinchFrom = null;
+                    }),
+              },
+              child: RefreshIndicator(
+                onRefresh: () => _load(reset: true),
+                child: CustomScrollView(
+                  controller: _scroll,
+                  slivers: [
+                    if (!widget.embedded)
+                      SliverAppBar.large(title: const Text('Photos')),
+
+                    // THE STORAGE PANEL AND THE BACKED-UP TILES USED TO BE HERE, and
+                    // they are in Collections now.
                     //
-                    // Searching a name already worked — the server matches it
-                    // — but nothing on screen ever said so, so it was a
-                    // feature nobody could find. Now the faces strip answers
-                    // the question being typed: matching people come to the
-                    // front under a heading that names the search.
-                    if (_query.isNotEmpty && _namedMatches.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        'People matching “$_query”',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        height: 78,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _namedMatches.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 10),
-                          itemBuilder: (ctx, i) {
-                            final person = _namedMatches[i];
-                            final id = (person['id'] as num?)?.toInt() ?? 0;
-                            return FaceChip(
-                              person: person,
-                              selected: _personIds.contains(id),
-                              // Picking the person REPLACES the typed words.
-                              // Leaving both on would narrow to their photos
-                              // and then filter those by the same name again,
-                              // which reads as the search having lost most of
-                              // the results.
-                              onTap: () {
-                                _search.clear();
-                                setState(() => _query = '');
-                                _togglePerson(person);
-                              },
-                            );
-                          },
+                    // This is the page the app opens on, and Google Photos opens on
+                    // photographs — not on a figure about a disk. The panel was a
+                    // storage number, a six-tile count card and a backup strip above
+                    // the grid: the whole first screen was the app talking about
+                    // itself, and the first photograph was a flick away.
+                    //
+                    // Nothing was deleted. StorageHero and BackedUpGrid moved to the
+                    // Collections tab, which is where a library's counts belong and
+                    // is one tap from here.
+                    if (widget.header != null && _query.isEmpty)
+                      SliverToBoxAdapter(child: widget.header),
+
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextField(
+                              controller: _search,
+                              onChanged: _typed,
+                              textInputAction: TextInputAction.search,
+                              decoration: InputDecoration(
+                                hintText: _smart
+                                    ? 'Describe it — beach, cake, my dog'
+                                    : 'Search by name, person, album or year',
+                                prefixIcon: Icon(
+                                  _smart ? Icons.auto_awesome : Icons.search,
+                                ),
+                                suffixIcon: _search.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        icon: const Icon(Icons.close),
+                                        onPressed: () {
+                                          _search.clear();
+                                          setState(() => _query = '');
+                                          _load(reset: true);
+                                        },
+                                      ),
+                              ),
+                            ),
+                            // Only when there is something to view — no point offering
+                            // list/grid on an empty gallery, and keeping it out of the
+                            // empty layout is what lets the header fit an iPhone SE.
+                            // ONE compact toolbar — view, filters and Smart on a single
+                            // line — rather than a full-width view rail and a filter row
+                            // stacked before a single photo. Only when there is something
+                            // to act on, so an empty gallery stays bare.
+                            if (_photos.isNotEmpty ||
+                                _favesOnly ||
+                                _mediaKind.isNotEmpty ||
+                                _sort != 'newest' ||
+                                _personIds.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              _toolbar(),
+                            ],
+                            // TYPING A NAME SHOWS THE PERSON, not only their photos.
+                            //
+                            // Searching a name already worked — the server matches it
+                            // — but nothing on screen ever said so, so it was a
+                            // feature nobody could find. Now the faces strip answers
+                            // the question being typed: matching people come to the
+                            // front under a heading that names the search.
+                            if (_query.isNotEmpty &&
+                                _namedMatches.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                'People matching “$_query”',
+                                style: Theme.of(context).textTheme.labelMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 6),
+                              SizedBox(
+                                height: 78,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: _namedMatches.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 10),
+                                  itemBuilder: (ctx, i) {
+                                    final person = _namedMatches[i];
+                                    final id =
+                                        (person['id'] as num?)?.toInt() ?? 0;
+                                    return FaceChip(
+                                      person: person,
+                                      selected: _personIds.contains(id),
+                                      // Picking the person REPLACES the typed words.
+                                      // Leaving both on would narrow to their photos
+                                      // and then filter those by the same name again,
+                                      // which reads as the search having lost most of
+                                      // the results.
+                                      onTap: () {
+                                        _search.clear();
+                                        setState(() => _query = '');
+                                        _togglePerson(person);
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                            // THE FACES STRIP IS GONE FROM THIS PAGE.
+                            //
+                            // It sat permanently across the top, spending a row of
+                            // every visit on something most visits never use, and it
+                            // could only ever narrow to ONE person. Faces are now in
+                            // the filter menu, where several can be combined, and the
+                            // whole People screen is a tap away in Collections — which
+                            // is where somebody looking for a person goes.
+                          ],
                         ),
                       ),
+                    ),
+                    // ALL THREE ARE `hasScrollBody: false`, AND THAT IS NOT A STYLE
+                    // CHOICE. The default pins the child to exactly the space left in
+                    // the viewport, which was the whole viewport while these were the
+                    // only slivers — so an empty state had a screen to render in and
+                    // the default looked correct. The storage panel and the backed-up
+                    // grid now sit above them, leaving about 25 points, and
+                    // "No photos here yet" overflowed by 61 on an iPhone SE. With
+                    // `false` the child takes its own height and the sliver scrolls
+                    // when the message is taller than the gap, instead of being
+                    // clipped to it.
+                    if (_loading)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (_error != null)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _Message(
+                          text: _error!,
+                          onRetry: () => _load(reset: true),
+                        ),
+                      )
+                    else if (_photos.isEmpty)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _Message(
+                          text:
+                              'No photos here yet.\n\n'
+                              'Tap the cloud button to back up this phone — '
+                              'it takes the whole library, not a selection.',
+                        ),
+                      )
+                    else ...[
+                      // THE FACES, INLINE — Colourful only.
+                      //
+                      // A face is how people look for a photograph: not a date, not a
+                      // folder, "the one of Anita at the beach". The app already knew
+                      // who was in each picture and kept it three taps down behind a
+                      // menu and a sheet, which for anybody who never opened that menu
+                      // is the same as not having it at all.
+                      //
+                      // Classic does not get it, and that is not an oversight: Classic
+                      // is the look people already chose, and adding a row to the top
+                      // of their photo grid is not a recolour.
+                      if (context.skin.isVivid &&
+                          stripPeople(_people).isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                            child: PeopleStrip(
+                              people: stripPeople(_people),
+                              selected: _personIds,
+                              onToggle: (p) {
+                                _togglePerson(p);
+                                _load(reset: true);
+                              },
+                              onSeeAll: _pickPeople,
+                              thumbUrl: (p) {
+                                final raw = p['cover_url'] as String?;
+                                if (raw == null || raw.isEmpty) return null;
+                                return absoluteMedia(
+                                  raw,
+                                  context.read<Session>().baseUrl ?? '',
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _countLabel(),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ),
+                              // A WAY IN THAT IS NOT A GESTURE. Press-and-hold still
+                              // works and is still how most selections will start, but
+                              // nothing on screen said so — and a gesture nobody is told
+                              // about is a feature half the people never find.
+                              //
+                              // Here rather than in the app bar because that bar already
+                              // carries four icons, and on a 320-point phone a fifth
+                              // starts eating the title. This sits directly above the
+                              // photographs, beside the number it applies to.
+                              //
+                              // FLEXIBLE, AND THE LABEL ELLIPSISES. At a 2x text scale
+                              // the icon and the word together outgrew what was left of
+                              // the row and striped it yellow — found by the shell test
+                              // that pumps the whole app at that scale, only once this
+                              // screen became the one the app opens on and the test
+                              // started rendering it at all.
+                              if (!_selecting && _photos.isNotEmpty)
+                                Flexible(
+                                  child: TextButton.icon(
+                                    onPressed: _startSelecting,
+                                    icon: const Icon(
+                                      Icons.check_circle_outline,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Select',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // Each date section is its own SliverMainAxisGroup so its header
+                      // pins to the top like Google Photos — sticking while that month
+                      // is on screen and being pushed up by the next, rather than
+                      // scrolling away (which is what a plain adapter header did, despite
+                      // this file long claiming otherwise).
+                      for (final g in groups)
+                        SliverMainAxisGroup(
+                          slivers: [
+                            SliverPersistentHeader(
+                              pinned: true,
+                              delegate: GalleryStickyHeader(
+                                day: g.day,
+                                monthOnly: _byMonth,
+                                allSelected:
+                                    g.photos.isNotEmpty &&
+                                    g.photos.every(
+                                      (p) => _selected.contains(p.id),
+                                    ),
+                                onToggle: () => _toggleGroup(g),
+                              ),
+                            ),
+                            // SOLVED, 3 October 2026 — and worth keeping, because the
+                            // symptom pointed everywhere except at the cause.
+                            //
+                            // This grid laid out and painted NOTHING: null geometry, a
+                            // maxScrollExtent of 0, no exception anywhere. The Gallery
+                            // showed its header and not one photograph. The cause was two
+                            // points of disagreement in the sticky header ABOVE it — see
+                            // GalleryStickyHeader.build — which stopped the viewport
+                            // laying out every sliver that follows. Nothing here was ever
+                            // wrong.
+                            //
+                            // Four things were blamed first and each killed by
+                            // measurement, which is the part worth remembering: the tile
+                            // widget, the panel above, SliverMainAxisGroup, and the
+                            // renderer. The measurement that actually cracked it was
+                            // dumping SliverGeometry from the live render tree — paint,
+                            // layout and scroll extents per sliver — rather than reading
+                            // screenshots, which had twice sent me the wrong way.
+                            SliverPadding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                              ),
+                              sliver: _listView
+                                  ? _daySliverList(g.photos)
+                                  : SliverGrid(
+                                      // Not const — the column count is a pinch away from
+                                      // changing, which is the whole point.
+                                      gridDelegate:
+                                          SliverGridDelegateWithFixedCrossAxisCount(
+                                            crossAxisCount: _cols,
+                                            mainAxisSpacing: 2,
+                                            crossAxisSpacing: 2,
+                                          ),
+                                      delegate: SliverChildBuilderDelegate(
+                                        // MetaData carries the id into the render tree so a drag
+                                        // can hit-test for it. `opaque` so the tile is found even
+                                        // where its child would not itself be hit.
+                                        (ctx, i) => MetaData(
+                                          metaData: g.photos[i].id,
+                                          behavior: HitTestBehavior.opaque,
+                                          child: PhotoTile(
+                                            photo: g.photos[i],
+                                            selecting: _selecting,
+                                            selected: _selected.contains(
+                                              g.photos[i].id,
+                                            ),
+                                            // While selecting, a tap TOGGLES rather than opening.
+                                            // That is the convention on both platforms and the one
+                                            // thing here that must not surprise anybody.
+                                            //
+                                            // Opened against the WHOLE loaded list, not just this
+                                            // day, so swiping carries on across dates the way it
+                                            // does in any gallery worth the name.
+                                            onOpen: () {
+                                              if (_selecting) {
+                                                _toggle(g.photos[i]);
+                                                return;
+                                              }
+                                              Navigator.of(context).push(
+                                                MaterialPageRoute(
+                                                  builder: (_) => PhotoViewer(
+                                                    photos: _photos,
+                                                    initialIndex: _photos
+                                                        .indexOf(g.photos[i]),
+                                                    onChanged: () =>
+                                                        _load(reset: true),
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                            // No onLongPress here: the grid's own long-press
+                                            // handles it, and two long-press recognisers competing
+                                            // for the same gesture means the drag never starts.
+                                          ),
+                                        ),
+                                        childCount: g.photos.length,
+                                      ),
+                                    ),
+                            ),
+                          ],
+                        ),
+                      if (_more)
+                        const SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Center(child: CircularProgressIndicator()),
+                          ),
+                        ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
                     ],
-                    // THE FACES STRIP IS GONE FROM THIS PAGE.
-                    //
-                    // It sat permanently across the top, spending a row of
-                    // every visit on something most visits never use, and it
-                    // could only ever narrow to ONE person. Faces are now in
-                    // the filter menu, where several can be combined, and the
-                    // whole People screen is a tap away in Collections — which
-                    // is where somebody looking for a person goes.
                   ],
                 ),
               ),
             ),
-            // ALL THREE ARE `hasScrollBody: false`, AND THAT IS NOT A STYLE
-            // CHOICE. The default pins the child to exactly the space left in
-            // the viewport, which was the whole viewport while these were the
-            // only slivers — so an empty state had a screen to render in and
-            // the default looked correct. The storage panel and the backed-up
-            // grid now sit above them, leaving about 25 points, and
-            // "No photos here yet" overflowed by 61 on an iPhone SE. With
-            // `false` the child takes its own height and the sliver scrolls
-            // when the message is taller than the gap, instead of being
-            // clipped to it.
-            if (_loading)
-              const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()))
-            else if (_error != null)
-              SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _Message(
-                      text: _error!, onRetry: () => _load(reset: true)))
-            else if (_photos.isEmpty)
-              const SliverFillRemaining(
-                hasScrollBody: false,
-                child: _Message(
-                    text: 'No photos here yet.\n\n'
-                        'Tap the cloud button to back up this phone — '
-                        'it takes the whole library, not a selection.'),
-              )
-            else ...[
-              // THE FACES, INLINE — Colourful only.
-              //
-              // A face is how people look for a photograph: not a date, not a
-              // folder, "the one of Anita at the beach". The app already knew
-              // who was in each picture and kept it three taps down behind a
-              // menu and a sheet, which for anybody who never opened that menu
-              // is the same as not having it at all.
-              //
-              // Classic does not get it, and that is not an oversight: Classic
-              // is the look people already chose, and adding a row to the top
-              // of their photo grid is not a recolour.
-              if (context.skin.isVivid && stripPeople(_people).isNotEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                    child: PeopleStrip(
-                      people: stripPeople(_people),
-                      selected: _personIds,
-                      onToggle: (p) {
-                        _togglePerson(p);
-                        _load(reset: true);
-                      },
-                      onSeeAll: _pickPeople,
-                      thumbUrl: (p) {
-                        final raw = p['cover_url'] as String?;
-                        if (raw == null || raw.isEmpty) return null;
-                        return absoluteMedia(
-                            raw, context.read<Session>().baseUrl ?? '');
-                      },
-                    ),
-                  ),
-                ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
-                  child: Row(children: [
-                    Expanded(
-                      child: Text(_countLabel(),
-                          style: Theme.of(context).textTheme.bodySmall),
-                    ),
-                    // A WAY IN THAT IS NOT A GESTURE. Press-and-hold still
-                    // works and is still how most selections will start, but
-                    // nothing on screen said so — and a gesture nobody is told
-                    // about is a feature half the people never find.
-                    //
-                    // Here rather than in the app bar because that bar already
-                    // carries four icons, and on a 320-point phone a fifth
-                    // starts eating the title. This sits directly above the
-                    // photographs, beside the number it applies to.
-                    //
-                    // FLEXIBLE, AND THE LABEL ELLIPSISES. At a 2x text scale
-                    // the icon and the word together outgrew what was left of
-                    // the row and striped it yellow — found by the shell test
-                    // that pumps the whole app at that scale, only once this
-                    // screen became the one the app opens on and the test
-                    // started rendering it at all.
-                    if (!_selecting && _photos.isNotEmpty)
-                      Flexible(
-                        child: TextButton.icon(
-                          onPressed: _startSelecting,
-                          icon: const Icon(Icons.check_circle_outline, size: 18),
-                          label: const Text('Select',
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                        ),
-                      ),
-                  ]),
-                ),
-              ),
-              // Each date section is its own SliverMainAxisGroup so its header
-              // pins to the top like Google Photos — sticking while that month
-              // is on screen and being pushed up by the next, rather than
-              // scrolling away (which is what a plain adapter header did, despite
-              // this file long claiming otherwise).
-              for (final g in groups)
-                SliverMainAxisGroup(slivers: [
-                  SliverPersistentHeader(
-                    pinned: true,
-                    delegate: GalleryStickyHeader(
-                        day: g.day,
-                        monthOnly: _byMonth,
-                        allSelected: g.photos.isNotEmpty &&
-                            g.photos.every((p) => _selected.contains(p.id)),
-                        onToggle: () => _toggleGroup(g)),
-                  ),
-                  // SOLVED, 3 October 2026 — and worth keeping, because the
-                  // symptom pointed everywhere except at the cause.
-                  //
-                  // This grid laid out and painted NOTHING: null geometry, a
-                  // maxScrollExtent of 0, no exception anywhere. The Gallery
-                  // showed its header and not one photograph. The cause was two
-                  // points of disagreement in the sticky header ABOVE it — see
-                  // GalleryStickyHeader.build — which stopped the viewport
-                  // laying out every sliver that follows. Nothing here was ever
-                  // wrong.
-                  //
-                  // Four things were blamed first and each killed by
-                  // measurement, which is the part worth remembering: the tile
-                  // widget, the panel above, SliverMainAxisGroup, and the
-                  // renderer. The measurement that actually cracked it was
-                  // dumping SliverGeometry from the live render tree — paint,
-                  // layout and scroll extents per sliver — rather than reading
-                  // screenshots, which had twice sent me the wrong way.
-                  SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  sliver: _listView
-                      ? _daySliverList(g.photos)
-                      : SliverGrid(
-                    // Not const — the column count is a pinch away from
-                    // changing, which is the whole point.
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: _cols,
-                      mainAxisSpacing: 2,
-                      crossAxisSpacing: 2,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      // MetaData carries the id into the render tree so a drag
-                      // can hit-test for it. `opaque` so the tile is found even
-                      // where its child would not itself be hit.
-                      (ctx, i) => MetaData(
-                        metaData: g.photos[i].id,
-                        behavior: HitTestBehavior.opaque,
-                        child: PhotoTile(
-                        photo: g.photos[i],
-                        selecting: _selecting,
-                        selected: _selected.contains(g.photos[i].id),
-                        // While selecting, a tap TOGGLES rather than opening.
-                        // That is the convention on both platforms and the one
-                        // thing here that must not surprise anybody.
-                        //
-                        // Opened against the WHOLE loaded list, not just this
-                        // day, so swiping carries on across dates the way it
-                        // does in any gallery worth the name.
-                        onOpen: () {
-                          if (_selecting) {
-                            _toggle(g.photos[i]);
-                            return;
-                          }
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => PhotoViewer(
-                                photos: _photos,
-                                initialIndex: _photos.indexOf(g.photos[i]),
-                                onChanged: () => _load(reset: true),
-                              ),
-                            ),
-                          );
-                        },
-                        // No onLongPress here: the grid's own long-press
-                        // handles it, and two long-press recognisers competing
-                        // for the same gesture means the drag never starts.
-                      ),
-                      ),
-                      childCount: g.photos.length,
-                    ),
-                  ),
-                ),
-              ]),
-              if (_more)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
-            ],
+            DateScrubber(controller: _scroll, labelAt: _dateAtFraction),
           ],
         ),
       ),
-      ),
-        DateScrubber(controller: _scroll, labelAt: _dateAtFraction),
-      ]),
-    ),
     );
   }
 }
@@ -1867,31 +2117,35 @@ class GalleryStickyHeader extends SliverPersistentHeaderDelegate {
     return SizedBox(
       height: maxExtent,
       child: ClipRect(
-      child: Material(
-        color: cs.surface,
-        child: Row(children: [
-          // Grab the whole section at once — every photo of this day (or month,
-          // zoomed out) — the way Google Photos lets you select a day from its
-          // header. Filled and coloured when the section is fully selected.
-          InkResponse(
-            onTap: onToggle,
-            radius: 22,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 2, 0),
-              child: Icon(
-                allSelected
-                    ? Icons.check_circle
-                    : Icons.radio_button_unchecked,
-                size: 21,
-                color: allSelected
-                    ? cs.primary
-                    : cs.outline.withValues(alpha: 0.55),
+        child: Material(
+          color: cs.surface,
+          child: Row(
+            children: [
+              // Grab the whole section at once — every photo of this day (or month,
+              // zoomed out) — the way Google Photos lets you select a day from its
+              // header. Filled and coloured when the section is fully selected.
+              InkResponse(
+                onTap: onToggle,
+                radius: 22,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 2, 0),
+                  child: Icon(
+                    allSelected
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    size: 21,
+                    color: allSelected
+                        ? cs.primary
+                        : cs.outline.withValues(alpha: 0.55),
+                  ),
+                ),
               ),
-            ),
+              Expanded(
+                child: _DayHeader(day: day, monthOnly: monthOnly),
+              ),
+            ],
           ),
-          Expanded(child: _DayHeader(day: day, monthOnly: monthOnly)),
-        ]),
-      ),
+        ),
       ),
     );
   }
@@ -1911,8 +2165,18 @@ class _DayHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
     ];
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -1920,24 +2184,25 @@ class _DayHeader extends StatelessWidget {
         ? 'Undated'
         : monthOnly
         ? (day.year == now.year
-            ? months[day.month - 1]
-            : '${months[day.month - 1]} ${day.year}')
+              ? months[day.month - 1]
+              : '${months[day.month - 1]} ${day.year}')
         : day == today
-            ? 'Today'
-            : day == today.subtract(const Duration(days: 1))
-                ? 'Yesterday'
-                : day.year == now.year
-                    ? '${day.day} ${months[day.month - 1]}'
-                    : '${day.day} ${months[day.month - 1]} ${day.year}';
+        ? 'Today'
+        : day == today.subtract(const Duration(days: 1))
+        ? 'Yesterday'
+        : day.year == now.year
+        ? '${day.day} ${months[day.month - 1]}'
+        : '${day.day} ${months[day.month - 1]} ${day.year}';
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 11, 14, 9),
-      child: Text(label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context)
-              .textTheme
-              .titleMedium
-              ?.copyWith(fontWeight: FontWeight.w600)),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(
+          context,
+        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+      ),
     );
   }
 }
@@ -1972,7 +2237,8 @@ class FaceChip extends StatelessWidget {
 
   bool get _unnamed {
     final n = '${person['name'] ?? ''}'.trim();
-    return n.isEmpty || RegExp(r'^Person\s*\d+$', caseSensitive: false).hasMatch(n);
+    return n.isEmpty ||
+        RegExp(r'^Person\s*\d+$', caseSensitive: false).hasMatch(n);
   }
 
   @override
@@ -1987,38 +2253,45 @@ class FaceChip extends StatelessWidget {
       onTap: onTap,
       child: SizedBox(
         width: 58,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected ? theme.colorScheme.primary : Colors.transparent,
-                width: 2.5,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected
+                      ? theme.colorScheme.primary
+                      : Colors.transparent,
+                  width: 2.5,
+                ),
+              ),
+              // The face, cropped from wherever it was found — the whole
+              // photo in a circle is a shoulder on any group shot.
+              child: FaceCircle(
+                imageUrl: url,
+                box: person['box'] is Map
+                    ? (person['box'] as Map).cast<String, dynamic>()
+                    : null,
+                size: 52,
               ),
             ),
-            // The face, cropped from wherever it was found — the whole
-            // photo in a circle is a shoulder on any group shot.
-            child: FaceCircle(
-              imageUrl: url,
-              box: person['box'] is Map
-                  ? (person['box'] as Map).cast<String, dynamic>()
-                  : null,
-              size: 52,
-            )
-          ),
-          const SizedBox(height: 3),
-          Text(
-            _unnamed ? '$count ${count == 1 ? 'photo' : 'photos'}' : '${person['name']}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+            const SizedBox(height: 3),
+            Text(
+              _unnamed
+                  ? '$count ${count == 1 ? 'photo' : 'photos'}'
+                  : '${person['name']}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+              ),
             ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -2031,18 +2304,21 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(text, textAlign: TextAlign.center),
-              if (onRetry != null) ...[
-                const SizedBox(height: 16),
-                FilledButton.tonal(onPressed: onRetry, child: const Text('Try again')),
-              ],
-            ],
-          ),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(text, textAlign: TextAlign.center),
+          if (onRetry != null) ...[
+            const SizedBox(height: 16),
+            FilledButton.tonal(
+              onPressed: onRetry,
+              child: const Text('Try again'),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
 }

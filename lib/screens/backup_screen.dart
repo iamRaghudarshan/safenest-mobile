@@ -41,6 +41,7 @@ import '../widgets/auto_backup_card.dart';
 import '../widgets/backup_flight.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/local_media_preview.dart';
+import '../widgets/photos_bold.dart' show BoldBackupRing;
 import '../widgets/pill.dart';
 import '../widgets/uploading_now.dart';
 
@@ -62,7 +63,9 @@ class BackupScreen extends StatefulWidget {
 /// this line exists, so MB and GB are what it deals in.
 String _mb(int bytes) {
   const mb = 1024 * 1024;
-  if (bytes >= 1024 * mb) return '${(bytes / (1024 * mb)).toStringAsFixed(1)} GB';
+  if (bytes >= 1024 * mb) {
+    return '${(bytes / (1024 * mb)).toStringAsFixed(1)} GB';
+  }
   if (bytes >= mb) return '${(bytes / mb).round()} MB';
   return '${(bytes / 1024).round()} KB';
 }
@@ -196,7 +199,8 @@ String? _heroSubtitle(BackupProgress p, {required bool running}) {
 
 class _BackupScreenState extends State<BackupScreen> {
   BackupService? _service;
-  bool _owns = false;   // only stop a service we created — a shared one keeps going
+  bool _owns =
+      false; // only stop a service we created — a shared one keeps going
 
   /// Decoded thumbnails of whatever is in flight, shared by the strip and
   /// the flight animation. One cache, because both want the same pictures
@@ -227,9 +231,12 @@ class _BackupScreenState extends State<BackupScreen> {
     // The ledger is what makes a repeat backup fast -- without it the
     // service falls back to hashing the whole library to ask what is
     // already there. Passing it is not optional in the real app.
-    final s = widget.service ??
-        BackupService(context.read<Session>().api,
-            ledger: context.read<OfflineStore>());
+    final s =
+        widget.service ??
+        BackupService(
+          context.read<Session>().api,
+          ledger: context.read<OfflineStore>(),
+        );
     _owns = widget.service == null;
     s.addListener(_onChange);
     if (_owns) s.load();
@@ -242,7 +249,9 @@ class _BackupScreenState extends State<BackupScreen> {
     if (s.progress.state != BackupState.running) unawaited(s.refreshCounts());
   }
 
-  void _onChange() { if (mounted) setState(() {}); }
+  void _onChange() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
@@ -250,7 +259,8 @@ class _BackupScreenState extends State<BackupScreen> {
     // hurries over.
     _thumbs.dispose();
     _service?.removeListener(_onChange);
-    if (_owns) _service?.stop();   // a shared service must survive for the gallery
+    // A shared service must survive for the gallery.
+    if (_owns) _service?.stop();
     super.dispose();
   }
 
@@ -272,8 +282,8 @@ class _BackupScreenState extends State<BackupScreen> {
     final accent = failed
         ? kDanger
         : done
-            ? kOk
-            : kModuleColours['gallery']!;
+        ? kOk
+        : kModuleColours['gallery']!;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Back up this phone')),
@@ -301,467 +311,518 @@ class _BackupScreenState extends State<BackupScreen> {
             // layout.
             child: IntrinsicHeight(
               child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-          // Repeated here as well as on the gallery: this is the screen
-          // somebody opens when they have noticed nothing is happening.
-          const BackupBlockedBanner(),
-          // CENTRED WHEN THERE IS LITTLE TO SAY.
-          //
-          // A finished run with nothing wrong is one block and one button,
-          // and pinned to the top that left most of a phone screen blank
-          // underneath — which reads as a page that stopped loading rather
-          // than as "it worked". A second flexible gap above the content
-          // splits the slack with the one below it, so the block sits in the
-          // middle of the screen and the whole thing looks composed.
-          //
-          // Only when it IS sparse. With a failures panel or a run in flight
-          // there is enough on the page to fill it, and a leading gap would
-          // just push the hero away from the top for no reason.
-          if (!running && !_hasFailures(p)) const Spacer(),
-          // THE BADGE AND THE PITCH ARE THE IDLE STATE.
-          //
-          // While a run is going they are decoration above the only thing
-          // anybody is looking at, and together they pushed the live numbers
-          // most of the way down the screen — on a 390pt phone the bar started
-          // below the fold. A screen that is DOING something leads with what
-          // it is doing.
-          // ...AND NOT AFTER A RUN EITHER. "Every photo on this phone,
-          // copied to your own computer. No choosing, no batches..." is a
-          // pitch: it belongs on the screen of somebody deciding whether to
-          // start, not on the screen of somebody reading what just happened.
-          // Left in, it pushed the finished state 57 pixels past the bottom
-          // of an iPhone — measured, because a screenshot at a generous
-          // height had made it look fine.
-          if (!running && !done && !failed) ...[
-          // No badge. The hero below is the coloured block now, and
-          // two saturated slabs stacked in a column is a pile rather
-          // than a hierarchy — the eye has nowhere to land first.
-          const SizedBox(height: 20),
-          Text(
-            'Every photo on this phone, copied to your own computer.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-                fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.38),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'No choosing, no batches. Photos already there are skipped, so you '
-            'can run this as often as you like.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                fontSize: 13.5,
-                height: 1.55,
-                color: theme.colorScheme.onSurfaceVariant),
-          ),
-
-          ],
-
-          // Two named devices with photos travelling between them. The bar says
-          // how far along it is; this says where the photos are going, which is
-          // the thing people actually wanted reassuring about — the whole point
-          // of this app is that they go to YOUR computer and nowhere else, and
-          // a progress bar cannot say that.
-          //
-          // Only animates while something is moving. A loop that carries on
-          // after a finished run tells someone to keep waiting.
-          // It flies the REAL photographs now. ListenableBuilder because the
-          // thumbnails arrive one at a time, off the photo library, after the
-          // upload has already started.
-          //
-          // THE HERO. One deep block that owns the screen.
-          //
-          // The parts were all correct and the screen still read as timid: a
-          // drawing, then a number, then a bar, then some chips, each on the
-          // same flat white, none of them claiming to be the point. A screen
-          // that is protecting twenty thousand photographs should look certain
-          // of itself.
-          //
-          // So the animation and the figures are one saturated card, white
-          // type on the module's own colour, and everything else on the page
-          // is quiet underneath it. The colour carries the state as well —
-          // brand while working, green when it finished, red when it did not
-          // — which is legible from across a room, and across a room is where
-          // a phone sits during a long backup.
-          Container(
-            padding: const EdgeInsets.fromLTRB(18, 6, 18, 18),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(26),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color.lerp(accent, Colors.white, 0.08)!,
-                  Color.lerp(accent, Colors.black, 0.30)!,
-                ],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: accent.withValues(alpha: dark ? 0.30 : 0.36),
-                  blurRadius: 28,
-                  offset: const Offset(0, 12),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ListenableBuilder(
-                  listenable: _thumbs,
-                  builder: (_, _) => BackupFlight(
-                    running: running,
-                    done: done,
-                    // Lit once something has actually arrived. A failed run
-                    // that sent nothing gets an empty computer, which is the
-                    // truth and is also the only thing on the screen that
-                    // says it without words.
-                    filled: running || done || p.done > 0,
-                    // HOW FULL THE COMPUTER IS, from the run's own numbers.
-                    // The screen already carries a progress bar; this puts the
-                    // same fact where the eye already is, and it is the only
-                    // part of the picture that is not decoration.
-                    level: p.total > 0 ? p.handled / p.total : (done ? 1 : 0),
-                    onDark: true,
-                    photos: [
-                      for (final it in p.inFlight)
-                        if (_thumbs[it.id] != null) _thumbs[it.id]!,
-                    ],
-                  ),
-                ),
-                // THE OUTCOME LIVES HERE TOO, not only the progress.
-                //
-                // The hero used to go blank the moment a run ended: the
-                // figures were inside `if (running)`, so a finished backup
-                // left a big saturated block with a drawing in it and nothing
-                // to read, and the actual result — how many went — sat in a
-                // plain white card below, looking like a footnote. The most
-                // important sentence on the screen was in the quietest place
-                // on it.
-                //
-                // So the block states the result in both states. Green with
-                // "132 uploaded" across it is the whole answer at arm's
-                // length, which is how this screen is read.
-                if (running || _hasOutcome(p)) ...[
-                  // The state in a word, above the number. A bare "132
-                  // uploaded" does not say whether the run ENDED — and
-                  // "stopped after 132" and "finished with 132" are different
-                  // things to walk away from.
-                  if (!running) ...[
-                    Text(
-                      failed
-                          ? 'That did not work'
-                          : p.state == BackupState.paused
-                              ? 'Stopped'
-                              : 'Backed up',
-                      style: const TextStyle(
-                          fontSize: 12.5,
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Repeated here as well as on the gallery: this is the screen
+                    // somebody opens when they have noticed nothing is happening.
+                    const BackupBlockedBanner(),
+                    // CENTRED WHEN THERE IS LITTLE TO SAY.
+                    //
+                    // A finished run with nothing wrong is one block and one button,
+                    // and pinned to the top that left most of a phone screen blank
+                    // underneath — which reads as a page that stopped loading rather
+                    // than as "it worked". A second flexible gap above the content
+                    // splits the slack with the one below it, so the block sits in the
+                    // middle of the screen and the whole thing looks composed.
+                    //
+                    // Only when it IS sparse. With a failures panel or a run in flight
+                    // there is enough on the page to fill it, and a leading gap would
+                    // just push the hero away from the top for no reason.
+                    if (!running && !_hasFailures(p)) const Spacer(),
+                    // THE BADGE AND THE PITCH ARE THE IDLE STATE.
+                    //
+                    // While a run is going they are decoration above the only thing
+                    // anybody is looking at, and together they pushed the live numbers
+                    // most of the way down the screen — on a 390pt phone the bar started
+                    // below the fold. A screen that is DOING something leads with what
+                    // it is doing.
+                    // ...AND NOT AFTER A RUN EITHER. "Every photo on this phone,
+                    // copied to your own computer. No choosing, no batches..." is a
+                    // pitch: it belongs on the screen of somebody deciding whether to
+                    // start, not on the screen of somebody reading what just happened.
+                    // Left in, it pushed the finished state 57 pixels past the bottom
+                    // of an iPhone — measured, because a screenshot at a generous
+                    // height had made it look fine.
+                    if (!running && !done && !failed) ...[
+                      // No badge. The hero below is the coloured block now, and
+                      // two saturated slabs stacked in a column is a pile rather
+                      // than a hierarchy — the eye has nowhere to land first.
+                      const SizedBox(height: 20),
+                      Text(
+                        'Every photo on this phone, copied to your own computer.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 19,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: 0.3,
-                          color: Colors.white70),
-                    ),
-                    const SizedBox(height: 2),
-                  ],
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          heroTitle(p).text,
-                          maxLines: heroTitle(p).lines,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              // Set by what the words ARE, not by where they
-                              // sit. See heroTitle: a count gets the big
-                              // type, a sentence gets reading size and room
-                              // to wrap.
-                              fontSize: heroTitle(p).size,
-                              height: heroTitle(p).lines > 1 ? 1.2 : 1.05,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing:
-                                  heroTitle(p).size > 30 ? -0.9 : -0.4,
-                              color: Colors.white,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ]),
+                          letterSpacing: -0.38,
                         ),
                       ),
-                      if (running &&
-                          p.total > 0 &&
-                          p.state != BackupState.scanning)
-                        Text('${(p.fraction * 100).round()}%',
-                            style: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                                fontFeatures: [FontFeature.tabularFigures()])),
+                      const SizedBox(height: 8),
+                      Text(
+                        'No choosing, no batches. Photos already there are skipped, so you '
+                        'can run this as often as you like.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.55,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ],
-                  ),
-                  if (_heroSubtitle(p, running: running) case final sub?) ...[
-                    const SizedBox(height: 4),
-                    Text(sub,
-                        // A failure reason is a sentence, not a tally. One
-                        // line would cut "Your session has expired — sign in
-                        // again" in half, and the half that survives is the
-                        // half that does not say what to do.
-                        maxLines: failed ? 3 : 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            height: 1.45,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white70)),
-                  ],
-                  // Only while it is moving. A full bar under a finished run
-                  // is a second, weaker way of saying what the words above
-                  // already said; under a failed one it is a lie.
-                  if (running) ...[
-                    const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: p.total == 0 ? null : p.fraction,
-                        minHeight: 8,
-                        backgroundColor: Colors.white.withValues(alpha: 0.22),
-                        valueColor:
-                            const AlwaysStoppedAnimation<Color>(Colors.white),
+
+                    // Two named devices with photos travelling between them. The bar says
+                    // how far along it is; this says where the photos are going, which is
+                    // the thing people actually wanted reassuring about — the whole point
+                    // of this app is that they go to YOUR computer and nowhere else, and
+                    // a progress bar cannot say that.
+                    //
+                    // Only animates while something is moving. A loop that carries on
+                    // after a finished run tells someone to keep waiting.
+                    // It flies the REAL photographs now. ListenableBuilder because the
+                    // thumbnails arrive one at a time, off the photo library, after the
+                    // upload has already started.
+                    //
+                    // THE HERO. One deep block that owns the screen.
+                    //
+                    // The parts were all correct and the screen still read as timid: a
+                    // drawing, then a number, then a bar, then some chips, each on the
+                    // same flat white, none of them claiming to be the point. A screen
+                    // that is protecting twenty thousand photographs should look certain
+                    // of itself.
+                    //
+                    // So the animation and the figures are one saturated card, white
+                    // type on the module's own colour, and everything else on the page
+                    // is quiet underneath it. The colour carries the state as well —
+                    // brand while working, green when it finished, red when it did not
+                    // — which is legible from across a room, and across a room is where
+                    // a phone sits during a long backup.
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(18, 6, 18, 18),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(26),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color.lerp(accent, Colors.white, 0.08)!,
+                            Color.lerp(accent, Colors.black, 0.30)!,
+                          ],
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: accent.withValues(alpha: dark ? 0.30 : 0.36),
+                            blurRadius: 28,
+                            offset: const Offset(0, 12),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ListenableBuilder(
+                            listenable: _thumbs,
+                            builder: (_, _) => BackupFlight(
+                              running: running,
+                              done: done,
+                              // Lit once something has actually arrived. A failed run
+                              // that sent nothing gets an empty computer, which is the
+                              // truth and is also the only thing on the screen that
+                              // says it without words.
+                              filled: running || done || p.done > 0,
+                              // HOW FULL THE COMPUTER IS, from the run's own numbers.
+                              // The screen already carries a progress bar; this puts the
+                              // same fact where the eye already is, and it is the only
+                              // part of the picture that is not decoration.
+                              level: p.total > 0
+                                  ? p.handled / p.total
+                                  : (done ? 1 : 0),
+                              onDark: true,
+                              photos: [
+                                for (final it in p.inFlight)
+                                  if (_thumbs[it.id] != null) _thumbs[it.id]!,
+                              ],
+                            ),
+                          ),
+                          // THE OUTCOME LIVES HERE TOO, not only the progress.
+                          //
+                          // The hero used to go blank the moment a run ended: the
+                          // figures were inside `if (running)`, so a finished backup
+                          // left a big saturated block with a drawing in it and nothing
+                          // to read, and the actual result — how many went — sat in a
+                          // plain white card below, looking like a footnote. The most
+                          // important sentence on the screen was in the quietest place
+                          // on it.
+                          //
+                          // So the block states the result in both states. Green with
+                          // "132 uploaded" across it is the whole answer at arm's
+                          // length, which is how this screen is read.
+                          // BOLD+: a big ring while a run is moving, as on the canvas's
+                          // Uploading screen — the percentage at a glance from across a
+                          // room, the count and what is left beside it.
+                          if (context.skin.isBold &&
+                              running &&
+                              p.total > 0 &&
+                              p.state != BackupState.scanning)
+                            BoldBackupRing(p: p)
+                          else if (running || _hasOutcome(p)) ...[
+                            // The state in a word, above the number. A bare "132
+                            // uploaded" does not say whether the run ENDED — and
+                            // "stopped after 132" and "finished with 132" are different
+                            // things to walk away from.
+                            if (!running) ...[
+                              Text(
+                                failed
+                                    ? 'That did not work'
+                                    : p.state == BackupState.paused
+                                    ? 'Stopped'
+                                    : 'Backed up',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.3,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                            ],
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    heroTitle(p).text,
+                                    maxLines: heroTitle(p).lines,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      // Set by what the words ARE, not by where they
+                                      // sit. See heroTitle: a count gets the big
+                                      // type, a sentence gets reading size and room
+                                      // to wrap.
+                                      fontSize: heroTitle(p).size,
+                                      height: heroTitle(p).lines > 1
+                                          ? 1.2
+                                          : 1.05,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: heroTitle(p).size > 30
+                                          ? -0.9
+                                          : -0.4,
+                                      color: Colors.white,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (running &&
+                                    p.total > 0 &&
+                                    p.state != BackupState.scanning)
+                                  Text(
+                                    '${(p.fraction * 100).round()}%',
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (_heroSubtitle(p, running: running)
+                                case final sub?) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                sub,
+                                // A failure reason is a sentence, not a tally. One
+                                // line would cut "Your session has expired — sign in
+                                // again" in half, and the half that survives is the
+                                // half that does not say what to do.
+                                maxLines: failed ? 3 : 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.45,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ],
+                            // Only while it is moving. A full bar under a finished run
+                            // is a second, weaker way of saying what the words above
+                            // already said; under a failed one it is a lie.
+                            if (running) ...[
+                              const SizedBox(height: 12),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: p.total == 0 ? null : p.fraction,
+                                  minHeight: 8,
+                                  backgroundColor: Colors.white.withValues(
+                                    alpha: 0.22,
+                                  ),
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                        Colors.white,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ],
                       ),
                     ),
-                  ],
-                ],
-              ],
-            ),
-          ),
 
-          // WHAT EACH SIDE HOLDS. The question this answers is asked out
-          // loud every time somebody looks at the two apps side by side, and
-          // until now nothing in the product answered it: the phone knew both
-          // figures — it fetches the library count to size the run and the
-          // server count to notice a library deleted at the computer — and
-          // showed neither.
-          // A list rather than a collection-`if`: the condition is "not
-          // running AND there is something to say", and the something is a
-          // value the widget then needs. A pattern-`if` cannot be combined
-          // with `&&` like that, and forcing it produces a tree that looks
-          // right and does not compile.
-          ...(running ? const <Widget>[] : _tallyCard(theme, dark, p)),
+                    // WHAT EACH SIDE HOLDS. The question this answers is asked out
+                    // loud every time somebody looks at the two apps side by side, and
+                    // until now nothing in the product answered it: the phone knew both
+                    // figures — it fetches the library count to size the run and the
+                    // server count to notice a library deleted at the computer — and
+                    // showed neither.
+                    // A list rather than a collection-`if`: the condition is "not
+                    // running AND there is something to say", and the something is a
+                    // value the widget then needs. A pattern-`if` cannot be combined
+                    // with `&&` like that, and forcing it produces a tree that looks
+                    // right and does not compile.
+                    ...(running
+                        ? const <Widget>[]
+                        : _tallyCard(theme, dark, p)),
 
-          const SizedBox(height: 14),
+                    const SizedBox(height: 14),
 
-          if (running) ...[
-            // ONLY IF IT HAS SOMETHING IN IT.
-            //
-            // Every row inside this card is conditional, and during scanning
-            // none of them are true yet — so it rendered as an empty white
-            // rounded box sitting under the hero, which looks like a panel
-            // that failed to load. Found by rendering the scanning state,
-            // which had never been rendered before today.
-            if (p.state == BackupState.running &&
-                (p.inFlight.isNotEmpty || p.failed > 0))
-            _card(
-              theme,
-              dark,
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                // The figures moved into the hero above. What stays here
-                // is the part that is about individual photographs rather
-                // than the run as a whole.
-                // THE PHOTOGRAPHS GOING UP RIGHT NOW.
-                //
-                // Photos go four at a time, so this is a row rather than one
-                // line: four thumbnails with four percentages, which is the
-                // only thing on the screen that answers "which of my photos
-                // is this". The name-and-percentage line below still covers
-                // the single-video case, where there is one thing in the air
-                // and its filename is worth reading.
-                if (p.state == BackupState.running &&
-                    p.inFlight.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  ListenableBuilder(
-                    listenable: _thumbs,
-                    builder: (_, _) =>
-                        UploadingNow(items: p.inFlight, cache: _thumbs),
-                  ),
-                ],
-                if (p.state == BackupState.running &&
-                    p.inFlight.length == 1 &&
-                    p.currentLabel.isNotEmpty &&
-                    p.currentFraction != null) ...[
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(
-                      child: Text(p.currentLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12.5, fontWeight: FontWeight.w600)),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                        '${(p.currentFraction! * 100).round()}%'
-                        '${p.currentTotal > 0 ? ' · ${_mb(p.currentTotal)}' : ''}',
+                    if (running) ...[
+                      // ONLY IF IT HAS SOMETHING IN IT.
+                      //
+                      // Every row inside this card is conditional, and during scanning
+                      // none of them are true yet — so it rendered as an empty white
+                      // rounded box sitting under the hero, which looks like a panel
+                      // that failed to load. Found by rendering the scanning state,
+                      // which had never been rendered before today.
+                      if (p.state == BackupState.running &&
+                          (p.inFlight.isNotEmpty || p.failed > 0))
+                        _card(
+                          theme,
+                          dark,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // The figures moved into the hero above. What stays here
+                              // is the part that is about individual photographs rather
+                              // than the run as a whole.
+                              // THE PHOTOGRAPHS GOING UP RIGHT NOW.
+                              //
+                              // Photos go four at a time, so this is a row rather than one
+                              // line: four thumbnails with four percentages, which is the
+                              // only thing on the screen that answers "which of my photos
+                              // is this". The name-and-percentage line below still covers
+                              // the single-video case, where there is one thing in the air
+                              // and its filename is worth reading.
+                              if (p.state == BackupState.running &&
+                                  p.inFlight.isNotEmpty) ...[
+                                const SizedBox(height: 14),
+                                ListenableBuilder(
+                                  listenable: _thumbs,
+                                  builder: (_, _) => UploadingNow(
+                                    items: p.inFlight,
+                                    cache: _thumbs,
+                                  ),
+                                ),
+                              ],
+                              if (p.state == BackupState.running &&
+                                  p.inFlight.length == 1 &&
+                                  p.currentLabel.isNotEmpty &&
+                                  p.currentFraction != null) ...[
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        p.currentLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '${(p.currentFraction! * 100).round()}%'
+                                      '${p.currentTotal > 0 ? ' · ${_mb(p.currentTotal)}' : ''}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    value: p.currentFraction,
+                                    minHeight: 4,
+                                    backgroundColor: theme
+                                        .colorScheme
+                                        .surfaceContainerHighest,
+                                    valueColor: AlwaysStoppedAnimation(
+                                      accent.withValues(alpha: 0.7),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              // Left, with everything else in this card. A centred row under
+                              // left-aligned figures reads as a different block that
+                              // happened to land here.
+                              if (p.failed > 0) ...[
+                                const SizedBox(height: 14),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: _counts(p, running: true),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      // THE SLACK GOES HERE, above the actions — not below them.
+                      //
+                      // It was one Spacer at the very end of the column, which is not
+                      // the same thing at all: it packed everything against the top and
+                      // left four hundred points of empty white under the last button.
+                      // A screen with its content in the top half and a void beneath it
+                      // looks like it failed to finish loading. Put above the buttons,
+                      // the same flexible gap seats them on the bottom edge where a
+                      // thumb already is.
+                      const Spacer(),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        onPressed: _service?.stop,
+                        icon: const Icon(Icons.stop_circle_outlined, size: 19),
+                        label: const Text('Stop'),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Keep this screen open while it runs. Stopping loses nothing — it '
+                        'carries on from here next time.',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            color: theme.colorScheme.onSurfaceVariant)),
-                  ]),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: LinearProgressIndicator(
-                      value: p.currentFraction,
-                      minHeight: 4,
-                      backgroundColor:
-                          theme.colorScheme.surfaceContainerHighest,
-                      valueColor: AlwaysStoppedAnimation(
-                          accent.withValues(alpha: 0.7)),
-                    ),
-                  ),
-                ],
-                // Left, with everything else in this card. A centred row under
-                // left-aligned figures reads as a different block that
-                // happened to land here.
-                if (p.failed > 0) ...[
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _counts(p, running: true),
-                  ),
-                ],
-              ]),
-            ),
-            // THE SLACK GOES HERE, above the actions — not below them.
-            //
-            // It was one Spacer at the very end of the column, which is not
-            // the same thing at all: it packed everything against the top and
-            // left four hundred points of empty white under the last button.
-            // A screen with its content in the top half and a void beneath it
-            // looks like it failed to finish loading. Put above the buttons,
-            // the same flexible gap seats them on the bottom edge where a
-            // thumb already is.
-            const Spacer(),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: _service?.stop,
-              icon: const Icon(Icons.stop_circle_outlined, size: 19),
-              label: const Text('Stop'),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Keep this screen open while it runs. Stopping loses nothing — it '
-              'carries on from here next time.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.5,
-                  color: theme.colorScheme.outline),
-            ),
-          ] else ...[
-            // The state, the figure and the counts have all moved into the
-            // hero above. What was here was a white card repeating them in
-            // smaller type, which is not emphasis — it is the reader being
-            // asked to check whether two sets of numbers a few centimetres
-            // apart agree.
-            //
-            // Only the paused and idle messages have anything left to say,
-            // and `_heroSubtitle` says those up there as well.
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    ] else ...[
+                      // The state, the figure and the counts have all moved into the
+                      // hero above. What was here was a white card repeating them in
+                      // smaller type, which is not emphasis — it is the reader being
+                      // asked to check whether two sets of numbers a few centimetres
+                      // apart agree.
+                      //
+                      // Only the paused and idle messages have anything left to say,
+                      // and `_heroSubtitle` says those up there as well.
 
-            // WHAT DID NOT GO, in ONE panel.
-            //
-            // It was two: an amber box counting causes, and a red box of
-            // unlabelled thumbnails. Same subject, stacked, in two different
-            // warning colours — which reads as two problems, and neither box
-            // alone answered the question. "16 photos: could not be
-            // downloaded from iCloud" does not say WHICH, and a grid of
-            // sixteen squares does not say why. Joined, one row is a picture,
-            // a name and a reason.
-            if (_hasFailures(p)) ...[
-              _failuresCard(theme, dark, p),
-              const SizedBox(height: 12),
-            ],
+                      // WHAT DID NOT GO, in ONE panel.
+                      //
+                      // It was two: an amber box counting causes, and a red box of
+                      // unlabelled thumbnails. Same subject, stacked, in two different
+                      // warning colours — which reads as two problems, and neither box
+                      // alone answered the question. "16 photos: could not be
+                      // downloaded from iCloud" does not say WHICH, and a grid of
+                      // sixteen squares does not say why. Joined, one row is a picture,
+                      // a name and a reason.
+                      if (_hasFailures(p)) ...[
+                        _failuresCard(theme, dark, p),
+                        const SizedBox(height: 12),
+                      ],
 
-            // Under the failures, because it is the same subject read one step
-            // later: these are the ones that stopped being failures because
-            // somebody decided so.
-            if (_ignoredCount > 0) ...[
-              _ignoredLine(theme, dark),
-              const SizedBox(height: 12),
-            ],
+                      // Under the failures, because it is the same subject read one step
+                      // later: these are the ones that stopped being failures because
+                      // somebody decided so.
+                      if (_ignoredCount > 0) ...[
+                        _ignoredLine(theme, dark),
+                        const SizedBox(height: 12),
+                      ],
 
-            // As above: the gap belongs between what happened and what to do
-            // about it, so the buttons sit on the bottom edge.
-            const Spacer(),
+                      // As above: the gap belongs between what happened and what to do
+                      // about it, so the buttons sit on the bottom edge.
+                      const Spacer(),
 
-            // Retry only what failed. Nearly every cause here is one thing
-            // affecting many photos and is fixed in seconds — a sleeping
-            // computer, an expired session. Making someone re-walk twenty
-            // thousand photos to find out whether the fix worked is what turns
-            // a ten-second repair into "the backup is broken".
-            if (p.retryable > 0 && p.state != BackupState.running) ...[
-              BrandButton(
-                label: 'Try the ${p.retryable} that failed again',
-                icon: Icons.refresh,
-                block: true,
-                onPressed: () => _service?.retryFailed(),
+                      // Retry only what failed. Nearly every cause here is one thing
+                      // affecting many photos and is fixed in seconds — a sleeping
+                      // computer, an expired session. Making someone re-walk twenty
+                      // thousand photos to find out whether the fix worked is what turns
+                      // a ten-second repair into "the backup is broken".
+                      if (p.retryable > 0 &&
+                          p.state != BackupState.running) ...[
+                        BrandButton(
+                          label: 'Try the ${p.retryable} that failed again',
+                          icon: Icons.refresh,
+                          block: true,
+                          onPressed: () => _service?.retryFailed(),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+
+                      BrandButton(
+                        label: p.state == BackupState.paused
+                            ? 'Carry on backing up'
+                            : failed
+                            ? 'Try again'
+                            : 'Back up my photos',
+                        icon: Icons.backup_outlined,
+                        block: true,
+                        // The quiet option once there is something more precise to do.
+                        ghost: p.retryable > 0,
+                        onPressed: () => _service?.runFullBackup(),
+                      ),
+
+                      // Directly under the manual button on purpose. The two are the
+                      // same job, and someone who has just watched a backup finish is
+                      // exactly the person who wants it to happen without them next time.
+                      const AutoBackupCard(),
+
+                      // THE WAY BACK from photos removed at the computer.
+                      //
+                      // This phone keeps its own list of what it has already sent, and the
+                      // computer no longer having a photo does not change that list — so
+                      // after emptying the bin there, "Back up my photos" skips every one
+                      // of them and reports a clean success while they sit on the phone
+                      // untouched. Without this button there is no way to notice, and no
+                      // way to put them back.
+                      if (p.state != BackupState.running &&
+                          p.state != BackupState.scanning) ...[
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: _confirmRecheck,
+                          icon: const Icon(Icons.restart_alt, size: 19),
+                          label: const Text('Photos missing on the computer?'),
+                        ),
+                      ],
+
+                      // Only for a permission refusal, which is the one failure a person
+                      // fixes somewhere other than in this app.
+                      if (failed && _looksLikePermission(p.message)) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: PhotoManager.openSetting,
+                          icon: const Icon(Icons.settings_outlined, size: 19),
+                          label: const Text('Open photo settings'),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
-            ],
-
-            BrandButton(
-              label: p.state == BackupState.paused
-                  ? 'Carry on backing up'
-                  : failed
-                      ? 'Try again'
-                      : 'Back up my photos',
-              icon: Icons.backup_outlined,
-              block: true,
-              // The quiet option once there is something more precise to do.
-              ghost: p.retryable > 0,
-              onPressed: () => _service?.runFullBackup(),
-            ),
-
-            // Directly under the manual button on purpose. The two are the
-            // same job, and someone who has just watched a backup finish is
-            // exactly the person who wants it to happen without them next time.
-            const AutoBackupCard(),
-
-            // THE WAY BACK from photos removed at the computer.
-            //
-            // This phone keeps its own list of what it has already sent, and the
-            // computer no longer having a photo does not change that list — so
-            // after emptying the bin there, "Back up my photos" skips every one
-            // of them and reports a clean success while they sit on the phone
-            // untouched. Without this button there is no way to notice, and no
-            // way to put them back.
-            if (p.state != BackupState.running &&
-                p.state != BackupState.scanning) ...[
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: _confirmRecheck,
-                icon: const Icon(Icons.restart_alt, size: 19),
-                label: const Text('Photos missing on the computer?'),
-              ),
-            ],
-
-            // Only for a permission refusal, which is the one failure a person
-            // fixes somewhere other than in this app.
-            if (failed && _looksLikePermission(p.message)) ...[
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: PhotoManager.openSetting,
-                icon: const Icon(Icons.settings_outlined, size: 19),
-                label: const Text('Open photo settings'),
-              ),
-            ],
-          ],
-                ],
-              ),
-            ),
             ),
           ),
         ),
@@ -782,19 +843,22 @@ class _BackupScreenState extends State<BackupScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Check every photo again?'),
         content: const Text(
-            'This phone remembers which photos it has already sent, so it '
-            'skips them. If photos were deleted on the computer, that memory '
-            'is why they do not come back.\n\n'
-            'Clearing it offers every photo again. Nothing is deleted from '
-            'this phone, and the computer keeps only one copy of each — but '
-            'the next backup will take a while.'),
+          'This phone remembers which photos it has already sent, so it '
+          'skips them. If photos were deleted on the computer, that memory '
+          'is why they do not come back.\n\n'
+          'Clearing it offers every photo again. Nothing is deleted from '
+          'this phone, and the computer keeps only one copy of each — but '
+          'the next backup will take a while.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Check everything')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Check everything'),
+          ),
         ],
       ),
     );
@@ -819,23 +883,34 @@ class _BackupScreenState extends State<BackupScreen> {
         theme,
         dark,
         padding: const EdgeInsets.fromLTRB(15, 12, 15, 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            _tally(theme, 'This phone', p.libraryCount!),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Icon(Icons.arrow_forward,
-                  size: 15, color: theme.colorScheme.outline),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _tally(theme, 'This phone', p.libraryCount!),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Icon(
+                    Icons.arrow_forward,
+                    size: 15,
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+                _tally(theme, 'Your computer', p.serverCount!),
+              ],
             ),
-            _tally(theme, 'Your computer', p.serverCount!),
-          ]),
-          const SizedBox(height: 7),
-          Text(note,
+            const SizedBox(height: 7),
+            Text(
+              note,
               style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.45,
-                  color: theme.colorScheme.onSurfaceVariant)),
-        ]),
+                fontSize: 11.5,
+                height: 1.45,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       ),
       const SizedBox(height: 12),
     ];
@@ -843,21 +918,27 @@ class _BackupScreenState extends State<BackupScreen> {
 
   /// One side's figure with its name under it.
   Widget _tally(ThemeData theme, String label, int value) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(_n(value),
-              style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.4,
-                  fontFeatures: [FontFeature.tabularFigures()])),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurfaceVariant)),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        _n(value),
+        style: const TextStyle(
+          fontSize: 19,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.4,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+      Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    ],
+  );
 
   /// Is there anything to explain? Named files, bare causes, or just a count.
   ///
@@ -902,8 +983,8 @@ class _BackupScreenState extends State<BackupScreen> {
     final total = p.failed > 0
         ? p.failed
         : assets.isNotEmpty
-            ? assets.length
-            : p.reasons.values.fold<int>(0, (a, b) => a + b);
+        ? assets.length
+        : p.reasons.values.fold<int>(0, (a, b) => a + b);
     // Causes, largest first — shown as rows when there are no files to name,
     // and used to fill in a reason for a file the service has no note for.
     final causes = p.reasons.entries.toList()
@@ -914,88 +995,114 @@ class _BackupScreenState extends State<BackupScreen> {
       theme,
       dark,
       padding: const EdgeInsets.fromLTRB(15, 13, 15, 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(Icons.warning_amber_rounded, size: 18, color: kDanger),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text('${_n(total)} could not be sent',
-                style:
-                    const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, size: 18, color: kDanger),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${_n(total)} could not be sent',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ]),
-        if (shown.isNotEmpty || causes.isNotEmpty) const Divider(height: 17),
-        // Nothing attributable — the run fell over before it could say which
-        // photo or why. The count in the header is then the whole content, so
-        // this line carries the one fact worth having at that moment: they
-        // are not lost, they are simply still here.
-        if (shown.isEmpty && causes.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4, bottom: 6),
-            child: Text(
+          if (shown.isNotEmpty || causes.isNotEmpty) const Divider(height: 17),
+          // Nothing attributable — the run fell over before it could say which
+          // photo or why. The count in the header is then the whole content, so
+          // this line carries the one fact worth having at that moment: they
+          // are not lost, they are simply still here.
+          if (shown.isEmpty && causes.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 6),
+              child: Text(
                 'They are all still on this phone. Nothing was deleted — '
                 'backing up only ever copies.',
                 style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.45,
-                    color: theme.colorScheme.onSurfaceVariant)),
-          ),
-        if (shown.isNotEmpty) ...[
-          for (final a in shown)
-            _FailedRow(a,
+                  fontSize: 11.5,
+                  height: 1.45,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          if (shown.isNotEmpty) ...[
+            for (final a in shown)
+              _FailedRow(
+                a,
                 reason: _reasonOr(a.id, fallbackReason),
                 last: identical(a, shown.last),
-                onIgnore: _service == null ? null : () => _ignore(a)),
-          if (assets.length > shown.length)
-            Padding(
-              padding: const EdgeInsets.only(top: 2, bottom: 6),
-              child: Text(
+                onIgnore: _service == null ? null : () => _ignore(a),
+              ),
+            if (assets.length > shown.length)
+              Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 6),
+                child: Text(
                   'and ${assets.length - shown.length} more — the button below '
                   'tries all of them',
                   style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.4,
-                      color: theme.colorScheme.onSurfaceVariant)),
-            ),
-        ] else
-          // No file list to draw from — a run that failed before it got that
-          // far, or the render path in a test. The causes are still the
-          // useful half, so they are shown in the same rows.
-          for (final c in causes.take(_failRows))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 9),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: kDanger.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(9),
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  child: Icon(Icons.cloud_off, size: 16, color: kDanger),
                 ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${c.value} photo${c.value == 1 ? '' : 's'}',
+              ),
+          ] else
+            // No file list to draw from — a run that failed before it got that
+            // far, or the render path in a test. The causes are still the
+            // useful half, so they are shown in the same rows.
+            for (final c in causes.take(_failRows))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 9),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: kDanger.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(Icons.cloud_off, size: 16, color: kDanger),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${c.value} photo${c.value == 1 ? '' : 's'}',
                             style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 1),
-                        Text(c.key,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            c.key,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                                fontSize: 11.5,
-                                height: 1.4,
-                                color: theme.colorScheme.onSurfaceVariant)),
-                      ]),
+                              fontSize: 11.5,
+                              height: 1.4,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ]),
-            ),
-      ]),
+              ),
+        ],
+      ),
     );
   }
 
@@ -1014,17 +1121,19 @@ class _BackupScreenState extends State<BackupScreen> {
     setState(() {});
     await _refreshIgnoredCount();
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(
-      content: const Text('Skipped. It stays on your phone.'),
-      action: SnackBarAction(
-        label: 'Undo',
-        onPressed: () async {
-          await service.unignoreAsset(asset.id);
-          if (mounted) setState(() {});
-          await _refreshIgnoredCount();
-        },
+    messenger.showSnackBar(
+      SnackBar(
+        content: const Text('Skipped. It stays on your phone.'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () async {
+            await service.unignoreAsset(asset.id);
+            if (mounted) setState(() {});
+            await _refreshIgnoredCount();
+          },
+        ),
       ),
-    ));
+    );
   }
 
   /// The skipped list, and the way back out of it.
@@ -1049,83 +1158,102 @@ class _BackupScreenState extends State<BackupScreen> {
           return SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('Skipped files',
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w800)),
-                ),
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Skipped files',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
                       'These are not backed up and are not being tried. They '
                       'are still on your phone.',
                       style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.45,
-                          color: theme.colorScheme.onSurfaceVariant)),
-                ),
-                const SizedBox(height: 14),
-                if (items.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                    child: Text('Nothing is being skipped.',
-                        style: TextStyle(
-                            color: theme.colorScheme.onSurfaceVariant)),
-                  )
-                else
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const Divider(height: 14),
-                      itemBuilder: (_, i) {
-                        final it = items[i];
-                        return Row(children: [
-                          Icon(Icons.do_not_disturb_on_outlined,
-                              size: 18,
-                              color: theme.colorScheme.onSurfaceVariant),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                                it.reason.isEmpty
-                                    ? 'It could not be sent.'
-                                    : it.reason,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12.5)),
-                          ),
-                          // Play it here too: a decision to skip something is
-                          // worth being able to revisit with the file in front
-                          // of you, not from a one-line reason written weeks
-                          // ago.
-                          IconButton(
-                            tooltip: 'Open it',
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.play_circle_outline, size: 20),
-                            onPressed: () async {
-                              final a = await AssetEntity.fromId(it.id);
-                              if (a == null || !ctx.mounted) return;
-                              await showLocalMedia(ctx, a);
-                            },
-                          ),
-                          TextButton(
-                            style: compactButtonStyle,
-                            onPressed: () async {
-                              await service.unignoreAsset(it.id);
-                              items.removeAt(i);
-                              setSheet(() {});
-                              if (mounted) setState(() {});
-                            },
-                            child: const Text('Try again'),
-                          ),
-                        ]);
-                      },
+                        fontSize: 12.5,
+                        height: 1.45,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-              ]),
+                  const SizedBox(height: 14),
+                  if (items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      child: Text(
+                        'Nothing is being skipped.',
+                        style: TextStyle(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: items.length,
+                        separatorBuilder: (_, _) => const Divider(height: 14),
+                        itemBuilder: (_, i) {
+                          final it = items[i];
+                          return Row(
+                            children: [
+                              Icon(
+                                Icons.do_not_disturb_on_outlined,
+                                size: 18,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  it.reason.isEmpty
+                                      ? 'It could not be sent.'
+                                      : it.reason,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                              // Play it here too: a decision to skip something is
+                              // worth being able to revisit with the file in front
+                              // of you, not from a one-line reason written weeks
+                              // ago.
+                              IconButton(
+                                tooltip: 'Open it',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(
+                                  Icons.play_circle_outline,
+                                  size: 20,
+                                ),
+                                onPressed: () async {
+                                  final a = await AssetEntity.fromId(it.id);
+                                  if (a == null || !ctx.mounted) return;
+                                  await showLocalMedia(ctx, a);
+                                },
+                              ),
+                              TextButton(
+                                style: compactButtonStyle,
+                                onPressed: () async {
+                                  await service.unignoreAsset(it.id);
+                                  items.removeAt(i);
+                                  setSheet(() {});
+                                  if (mounted) setState(() {});
+                                },
+                                child: const Text('Try again'),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
             ),
           );
         },
@@ -1143,26 +1271,32 @@ class _BackupScreenState extends State<BackupScreen> {
   /// together tells somebody their library is backed up when part of it is
   /// not. That is the single worst sentence this app could say.
   Widget _ignoredLine(ThemeData theme, bool dark) => _card(
-        theme,
-        dark,
-        padding: const EdgeInsets.fromLTRB(15, 11, 9, 11),
-        child: Row(children: [
-          Icon(Icons.do_not_disturb_on_outlined,
-              size: 18, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-                '${_n(_ignoredCount)} '
-                '${_ignoredCount == 1 ? 'file is' : 'files are'} being skipped',
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+    theme,
+    dark,
+    padding: const EdgeInsets.fromLTRB(15, 11, 9, 11),
+    child: Row(
+      children: [
+        Icon(
+          Icons.do_not_disturb_on_outlined,
+          size: 18,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            '${_n(_ignoredCount)} '
+            '${_ignoredCount == 1 ? 'file is' : 'files are'} being skipped',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
           ),
-          TextButton(
-            style: compactButtonStyle,
-            onPressed: _showIgnored,
-            child: const Text('Review'),
-          ),
-        ]),
-      );
+        ),
+        TextButton(
+          style: compactButtonStyle,
+          onPressed: _showIgnored,
+          child: const Text('Review'),
+        ),
+      ],
+    ),
+  );
 
   /// This file's own reason, or the run's dominant one when it has no note.
   ///
@@ -1185,29 +1319,40 @@ class _BackupScreenState extends State<BackupScreen> {
   /// work out whether they do. What is NOT up there is the failures, so that
   /// pill stays in both states.
   List<Widget> _counts(BackupProgress p, {bool running = false}) => [
-        if (p.done > 0 && !running)
-          Pill('${p.done} sent', tone: PillTone.ok, icon: Icons.check),
-        if (p.skipped > 0 && !running)
-          Pill('${p.skipped} already there',
-              tone: PillTone.muted, icon: Icons.done_all),
-        if (p.failed > 0)
-          Pill('${p.failed} not sent',
-              tone: PillTone.danger, icon: Icons.priority_high),
-      ];
+    if (p.done > 0 && !running)
+      Pill('${p.done} sent', tone: PillTone.ok, icon: Icons.check),
+    if (p.skipped > 0 && !running)
+      Pill(
+        '${p.skipped} already there',
+        tone: PillTone.muted,
+        icon: Icons.done_all,
+      ),
+    if (p.failed > 0)
+      Pill(
+        '${p.failed} not sent',
+        tone: PillTone.danger,
+        icon: Icons.priority_high,
+      ),
+  ];
 
-  Widget _card(ThemeData theme, bool dark,
-          {required Widget child, Color? border, EdgeInsets? padding}) =>
-      Container(
-        padding: padding ?? const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(kRadius),
-          boxShadow: softShadow(dark),
-          border:
-              border == null ? null : Border.all(color: border.withValues(alpha: 0.45), width: 1.5),
-        ),
-        child: child,
-      );
+  Widget _card(
+    ThemeData theme,
+    bool dark, {
+    required Widget child,
+    Color? border,
+    EdgeInsets? padding,
+  }) => Container(
+    padding: padding ?? const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(kRadius),
+      boxShadow: softShadow(dark),
+      border: border == null
+          ? null
+          : Border.all(color: border.withValues(alpha: 0.45), width: 1.5),
+    ),
+    child: child,
+  );
 }
 
 /// One not-sent file as a row: picture, name, and why it stuck.
@@ -1222,8 +1367,12 @@ class _BackupScreenState extends State<BackupScreen> {
 /// place a thumbnail of them exists. A video carries a small marker so a stuck
 /// clip is not mistaken for a photo.
 class _FailedRow extends StatelessWidget {
-  const _FailedRow(this.asset,
-      {required this.reason, this.last = false, this.onIgnore});
+  const _FailedRow(
+    this.asset, {
+    required this.reason,
+    this.last = false,
+    this.onIgnore,
+  });
 
   final AssetEntity asset;
   final String reason;
@@ -1251,144 +1400,195 @@ class _FailedRow extends StatelessWidget {
         showDragHandle: true,
         builder: (ctx) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              Icon(asset.type == AssetType.video
-                  ? Icons.videocam_outlined
-                  : Icons.image_outlined),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(_name,
-                    style: const TextStyle(fontWeight: FontWeight.w800)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    asset.type == AssetType.video
+                        ? Icons.videocam_outlined
+                        : Icons.image_outlined,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _name,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
               ),
-            ]),
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                  reason.isEmpty ? 'It could not be sent this time.' : reason,
-                  style: TextStyle(
-                      height: 1.5, color: theme.colorScheme.onSurfaceVariant)),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                // WHICH FILE IS THIS? A 34-pixel thumbnail does not say, and
-                // two stuck videos look identical at that size. Deciding
-                // whether to give up on something you cannot watch is not a
-                // decision worth asking anybody to make — so the file opens
-                // from the PHONE, which is the only place it exists.
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  showLocalMedia(context, asset);
-                },
-                icon: Icon(asset.type == AssetType.video
-                    ? Icons.play_arrow_rounded
-                    : Icons.visibility_outlined),
-                label: Text(asset.type == AssetType.video
-                    ? 'Play this video'
-                    : 'Look at this photo'),
-              ),
-            ),
-            if (onIgnore != null) ...[
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
+                  reason.isEmpty ? 'It could not be sent this time.' : reason,
+                  style: TextStyle(
+                    height: 1.5,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  // WHICH FILE IS THIS? A 34-pixel thumbnail does not say, and
+                  // two stuck videos look identical at that size. Deciding
+                  // whether to give up on something you cannot watch is not a
+                  // decision worth asking anybody to make — so the file opens
+                  // from the PHONE, which is the only place it exists.
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    showLocalMedia(context, asset);
+                  },
+                  icon: Icon(
+                    asset.type == AssetType.video
+                        ? Icons.play_arrow_rounded
+                        : Icons.visibility_outlined,
+                  ),
+                  label: Text(
+                    asset.type == AssetType.video
+                        ? 'Play this video'
+                        : 'Look at this photo',
+                  ),
+                ),
+              ),
+              if (onIgnore != null) ...[
+                const SizedBox(height: 18),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
                     'Some files never go — a clip the computer will not take, '
                     'or one this phone cannot read. Every backup will try it '
                     'again, take just as long, and leave the same warning.',
                     style: TextStyle(
-                        fontSize: 12,
-                        height: 1.45,
-                        color: theme.colorScheme.onSurfaceVariant)),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    onIgnore!();
-                  },
-                  icon: const Icon(Icons.do_not_disturb_on_outlined, size: 18),
-                  label: const Text('Stop trying this one'),
+                      fontSize: 12,
+                      height: 1.45,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Text(
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      onIgnore!();
+                    },
+                    icon: const Icon(
+                      Icons.do_not_disturb_on_outlined,
+                      size: 18,
+                    ),
+                    label: const Text('Stop trying this one'),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
                   'It stays on your phone. Nothing is deleted, and it is not '
                   'counted as backed up — you can start trying again whenever '
                   'you like.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.4,
-                      color: theme.colorScheme.onSurfaceVariant)),
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
-          ]),
+          ),
         ),
       ),
       child: Padding(
         padding: EdgeInsets.only(bottom: last ? 8 : 9),
-        child: Column(children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(9),
-              child: SizedBox(
-                width: 34,
-                height: 34,
-                child: Stack(fit: StackFit.expand, children: [
-                  FutureBuilder<Uint8List?>(
-                    future: asset
-                        .thumbnailDataWithSize(const ThumbnailSize.square(200)),
-                    builder: (ctx, snap) => snap.data == null
-                        ? Container(
-                            color: theme.colorScheme.surfaceContainerHighest,
-                            child: Icon(Icons.photo_outlined,
-                                color: theme.colorScheme.outline, size: 16))
-                        : Image.memory(snap.data!,
-                            fit: BoxFit.cover, gaplessPlayback: true),
-                  ),
-                  if (asset.type == AssetType.video)
-                    const Positioned(
-                      left: 1,
-                      bottom: 1,
-                      child: Icon(Icons.play_circle_fill,
-                          size: 13, color: Colors.white, shadows: [
-                            Shadow(color: Colors.black54, blurRadius: 3)
-                          ]),
+        child: Column(
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(9),
+                  child: SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        FutureBuilder<Uint8List?>(
+                          future: asset.thumbnailDataWithSize(
+                            const ThumbnailSize.square(200),
+                          ),
+                          builder: (ctx, snap) => snap.data == null
+                              ? Container(
+                                  color:
+                                      theme.colorScheme.surfaceContainerHighest,
+                                  child: Icon(
+                                    Icons.photo_outlined,
+                                    color: theme.colorScheme.outline,
+                                    size: 16,
+                                  ),
+                                )
+                              : Image.memory(
+                                  snap.data!,
+                                  fit: BoxFit.cover,
+                                  gaplessPlayback: true,
+                                ),
+                        ),
+                        if (asset.type == AssetType.video)
+                          const Positioned(
+                            left: 1,
+                            bottom: 1,
+                            child: Icon(
+                              Icons.play_circle_fill,
+                              size: 13,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(color: Colors.black54, blurRadius: 3),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
-                ]),
-              ),
-            ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(_name,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 1),
-                    Text(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
                         reason.isEmpty
                             ? 'It could not be sent this time'
                             : reason,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.4,
-                            color: theme.colorScheme.onSurfaceVariant)),
-                  ]),
+                          fontSize: 11.5,
+                          height: 1.4,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ]),
-          if (!last) const Divider(height: 18),
-        ]),
+            if (!last) const Divider(height: 18),
+          ],
+        ),
       ),
     );
   }

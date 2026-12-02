@@ -41,6 +41,7 @@ import '../api.dart';
 import '../offline/records.dart';
 import '../session.dart';
 import '../theme.dart';
+import '../widgets/bold_empty.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/pill.dart';
 import '../widgets/skeleton.dart';
@@ -73,9 +74,10 @@ class _VaultScreenState extends State<VaultScreen> {
       // /api/vault/sync when it is being cached -- /api/vault returns metadata
       // only, so caching that would give an offline vault every title and no
       // password at all.
-      final loaded = await context
-          .read<OfflineRecords>()
-          .list(context.read<Session>().api, 'vault');
+      final loaded = await context.read<OfflineRecords>().list(
+        context.read<Session>().api,
+        'vault',
+      );
       if (!mounted) return;
       setState(() {
         _items = loaded.rows;
@@ -100,10 +102,9 @@ class _VaultScreenState extends State<VaultScreen> {
     // audited there, and an installation that never syncs then behaves exactly
     // as it always did. The phone's copy is the fallback, not the default.
     try {
-      final d = await context
-          .read<Session>()
-          .api
-          .post('/api/vault/${item['id']}/reveal');
+      final d = await context.read<Session>().api.post(
+        '/api/vault/${item['id']}/reveal',
+      );
       if (d is Map) {
         secret = '${d['password'] ?? d['secret'] ?? d['value'] ?? ''}';
       }
@@ -151,11 +152,13 @@ class _VaultScreenState extends State<VaultScreen> {
     if (saved == true) {
       _load();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(existing == null ? 'Saved to vault' : 'Saved'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(existing == null ? 'Saved to vault' : 'Saved'),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
       }
     }
   }
@@ -165,11 +168,12 @@ class _VaultScreenState extends State<VaultScreen> {
     final shown = _filter.isEmpty
         ? _items
         : _items
-            .where((i) =>
-                '${i['title'] ?? ''} ${i['username'] ?? ''}'
+              .where(
+                (i) => '${i['title'] ?? ''} ${i['username'] ?? ''}'
                     .toLowerCase()
-                    .contains(_filter.toLowerCase()))
-            .toList();
+                    .contains(_filter.toLowerCase()),
+              )
+              .toList();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Vault')),
@@ -185,9 +189,10 @@ class _VaultScreenState extends State<VaultScreen> {
           ),
           boxShadow: [
             BoxShadow(
-                color: kBrand.withValues(alpha: 0.44),
-                blurRadius: 28,
-                offset: const Offset(0, 12)),
+              color: kBrand.withValues(alpha: 0.44),
+              blurRadius: 28,
+              offset: const Offset(0, 12),
+            ),
           ],
         ),
         child: Material(
@@ -223,107 +228,116 @@ class _VaultScreenState extends State<VaultScreen> {
           if (_fromCache && !_loading)
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-              child: Row(children: [
-                const Icon(Icons.cloud_off, size: 15, color: kWarn),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'From this phone — not checked with your computer',
-                    style: TextStyle(
+              child: Row(
+                children: [
+                  const Icon(Icons.cloud_off, size: 15, color: kWarn),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'From this phone — not checked with your computer',
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
-                ),
-              ]),
+                ],
+              ),
             ),
           Expanded(
             child: _loading
                 ? const SkeletonList()
                 : _error != null
-                    ? _VaultProblem(message: _error!, onRetry: _load)
-                    : shown.isEmpty
-                        ? _VaultEmpty(filtered: _filter.isNotEmpty)
-                        : RefreshIndicator(
-                            onRefresh: _load,
-                            child: ListView.builder(
-                              padding:
-                                  const EdgeInsets.fromLTRB(14, 4, 14, 24),
-                              itemCount: shown.length,
-                              itemBuilder: (ctx, i) {
-                                final v = shown[i];
-                                final cat = '${v['category'] ?? ''}';
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 10),
-                                  child: BrandCard(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        14, 12, 10, 12),
-                                    child: Row(children: [
-                                      Container(
-                                        width: 44,
-                                        height: 44,
-                                        decoration: BoxDecoration(
-                                          color: kModuleColours['vault'],
-                                          borderRadius:
-                                              BorderRadius.circular(13),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: kModuleColours['vault']!
-                                                  .withValues(alpha: 0.32),
-                                              blurRadius: 10,
-                                              offset: const Offset(0, 4),
-                                            ),
-                                          ],
-                                        ),
-                                        child: const Icon(Icons.key_outlined,
-                                            size: 22, color: Colors.white),
+                ? _VaultProblem(message: _error!, onRetry: _load)
+                : shown.isEmpty
+                ? _VaultEmpty(filtered: _filter.isNotEmpty)
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                      itemCount: shown.length,
+                      itemBuilder: (ctx, i) {
+                        final v = shown[i];
+                        final cat = '${v['category'] ?? ''}';
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: BrandCard(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: kModuleColours['vault'],
+                                    borderRadius: BorderRadius.circular(13),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: kModuleColours['vault']!
+                                            .withValues(alpha: 0.32),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 4),
                                       ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text('${v['title'] ?? 'Entry'}',
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                      fontSize: 15,
-                                                      fontWeight:
-                                                          FontWeight.w700)),
-                                              if ('${v['username'] ?? ''}'
-                                                  .isNotEmpty) ...[
-                                                const SizedBox(height: 2),
-                                                Text('${v['username']}',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: Theme.of(ctx)
-                                                        .textTheme
-                                                        .bodySmall),
-                                              ],
-                                              if (cat.isNotEmpty) ...[
-                                                const SizedBox(height: 7),
-                                                Pill(cat,
-                                                    colour: kModuleColours[
-                                                        'vault']),
-                                              ],
-                                            ]),
-                                      ),
-                                      // Still a button, still one entry at a
-                                      // time, still nothing kept. The colour
-                                      // changed; what it does did not.
-                                      TextButton(
-                                        onPressed: () => _reveal(v),
-                                        child: const Text('Reveal'),
-                                      ),
-                                    ]),
+                                    ],
                                   ),
-                                );
-                              },
+                                  child: const Icon(
+                                    Icons.key_outlined,
+                                    size: 22,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${v['title'] ?? 'Entry'}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      if ('${v['username'] ?? ''}'
+                                          .isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${v['username']}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(
+                                            ctx,
+                                          ).textTheme.bodySmall,
+                                        ),
+                                      ],
+                                      if (cat.isNotEmpty) ...[
+                                        const SizedBox(height: 7),
+                                        Pill(
+                                          cat,
+                                          colour: kModuleColours['vault'],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                // Still a button, still one entry at a
+                                // time, still nothing kept. The colour
+                                // changed; what it does did not.
+                                TextButton(
+                                  onPressed: () => _reveal(v),
+                                  child: const Text('Reveal'),
+                                ),
+                              ],
                             ),
                           ),
+                        );
+                      },
+                    ),
+                  ),
           ),
         ],
       ),
@@ -370,32 +384,39 @@ class _RevealSheetState extends State<_RevealSheet> {
             Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
             if (widget.username.isNotEmpty) ...[
               const SizedBox(height: 4),
-              Text(widget.username,
-                  style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                widget.username,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ],
             // Where this password came from, when it was not the computer.
             // Shown before the secret, not after: somebody about to type it
             // into a login box should know it may be out of date first.
             if (widget.fromPhone) ...[
               const SizedBox(height: 12),
-              Row(children: [
-                const Icon(Icons.cloud_off, size: 15, color: kWarn),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'From this phone — your computer could not be reached, so '
-                    'this may be out of date',
-                    style: TextStyle(
+              Row(
+                children: [
+                  const Icon(Icons.cloud_off, size: 15, color: kWarn),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'From this phone — your computer could not be reached, so '
+                      'this may be out of date',
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
-                ),
-              ]),
+                ],
+              ),
             ],
             const SizedBox(height: 18),
             if (widget.failure != null)
-              Text(widget.failure!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error))
+              Text(
+                widget.failure!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              )
             else if (s == null || s.isEmpty)
               const Text('Nothing was returned for this entry.')
             else ...[
@@ -412,33 +433,43 @@ class _RevealSheetState extends State<_RevealSheet> {
                 child: SelectableText(
                   _shown ? s : '•' * s.length.clamp(8, 24),
                   style: const TextStyle(
-                      fontFamily: 'monospace', fontSize: 16, letterSpacing: 1),
+                    fontFamily: 'monospace',
+                    fontSize: 16,
+                    letterSpacing: 1,
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
-              Row(children: [
-                TextButton.icon(
-                  onPressed: () => setState(() => _shown = !_shown),
-                  icon: Icon(_shown ? Icons.visibility_off : Icons.visibility,
-                      size: 18),
-                  label: Text(_shown ? 'Hide' : 'Show'),
-                ),
-                const SizedBox(width: 8),
-                TextButton.icon(
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: s));
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                            content: Text('Copied — the clipboard is shared '
-                                'with other apps, so paste it and move on')),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.copy, size: 18),
-                  label: const Text('Copy'),
-                ),
-              ]),
+              Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: () => setState(() => _shown = !_shown),
+                    icon: Icon(
+                      _shown ? Icons.visibility_off : Icons.visibility,
+                      size: 18,
+                    ),
+                    label: Text(_shown ? 'Hide' : 'Show'),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: s));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Copied — the clipboard is shared '
+                              'with other apps, so paste it and move on',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.copy, size: 18),
+                    label: const Text('Copy'),
+                  ),
+                ],
+              ),
             ],
             const SizedBox(height: 12),
             Text(
@@ -461,50 +492,69 @@ class _VaultEmpty extends StatelessWidget {
   final bool filtered;
 
   @override
-  Widget build(BuildContext context) => ListView(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 40, 22, 20),
-          child: Column(children: [
-            Container(
-              width: 66,
-              height: 66,
-              decoration: BoxDecoration(
-                color: kModuleColours['vault'],
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: [
-                  BoxShadow(
-                    color: kModuleColours['vault']!.withValues(alpha: 0.38),
-                    blurRadius: 28,
-                    offset: const Offset(0, 12),
-                  ),
-                ],
+  Widget build(BuildContext context) => ListView(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 40, 22, 20),
+        child: Column(
+          children: [
+            if (context.skin.isBold && !filtered)
+              BoldEmptyArt(
+                colour: kModuleColours['vault']!,
+                icon: Icons.lock_outline,
+              )
+            else
+              Container(
+                width: 66,
+                height: 66,
+                decoration: BoxDecoration(
+                  color: kModuleColours['vault'],
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: [
+                    BoxShadow(
+                      color: kModuleColours['vault']!.withValues(alpha: 0.38),
+                      blurRadius: 28,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.lock_outline,
+                  size: 30,
+                  color: Colors.white,
+                ),
               ),
-              child: const Icon(Icons.lock_outline, size: 30, color: Colors.white),
-            ),
             const SizedBox(height: 16),
-            Text(filtered ? 'Nothing matches' : 'Nothing in the vault yet',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.38)),
+            Text(
+              filtered ? 'Nothing matches' : 'Nothing in the vault yet',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.38,
+              ),
+            ),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 300),
               child: Text(
-                  filtered
-                      ? 'Try a different search'
-                      : 'Entries are encrypted on your own computer. This app '
+                filtered
+                    ? 'Try a different search'
+                    : 'Entries are encrypted on your own computer. This app '
                           'shows them one at a time and keeps none.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.55,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.55,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
-          ]),
-        )
-      ]);
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
 /// A vault that will not load is the most alarming version of this screen, so
@@ -515,10 +565,12 @@ class _VaultProblem extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => ListView(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 40, 22, 20),
-          child: Column(children: [
+  Widget build(BuildContext context) => ListView(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 40, 22, 20),
+        child: Column(
+          children: [
             Container(
               width: 66,
               height: 66,
@@ -527,45 +579,56 @@ class _VaultProblem extends StatelessWidget {
                 borderRadius: BorderRadius.circular(22),
               ),
               child: const Center(
-                  child: Text('📡', style: TextStyle(fontSize: 30))),
+                child: Text('📡', style: TextStyle(fontSize: 30)),
+              ),
             ),
             const SizedBox(height: 16),
-            const Text('Can’t open the vault right now',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.38)),
+            const Text(
+              'Can’t open the vault right now',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.38,
+              ),
+            ),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 300),
-              child: Text(message,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.55,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.55,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
             const SizedBox(height: 10),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 300),
               child: Text(
-                  'Your entries are safe and still encrypted on your computer. '
-                  'Nothing was sent anywhere.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.5,
-                      color: Theme.of(context).colorScheme.outline)),
+                'Your entries are safe and still encrypted on your computer. '
+                'Nothing was sent anywhere.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.5,
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+              ),
             ),
             const SizedBox(height: 20),
             ConstrainedBox(
               constraints: const BoxConstraints(minWidth: 190),
               child: BrandButton(label: 'Try again', onPressed: onRetry),
             ),
-          ]),
-        )
-      ]);
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
 /// Add or edit a vault entry. Title is required; the password is optional on an
@@ -658,8 +721,10 @@ class _VaultEditSheetState extends State<_VaultEditSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(editing ? 'Edit entry' : 'New password',
-                style: theme.textTheme.titleMedium),
+            Text(
+              editing ? 'Edit entry' : 'New password',
+              style: theme.textTheme.titleMedium,
+            ),
             const SizedBox(height: 14),
             TextField(
               controller: _title,
@@ -669,25 +734,28 @@ class _VaultEditSheetState extends State<_VaultEditSheet> {
                 if (_titleError != null) setState(() => _titleError = null);
               },
               decoration: InputDecoration(
-                  labelText: 'Title *',
-                  hintText: 'Gmail, Bank, Wi-Fi…',
-                  prefixIcon: const Icon(Icons.label_outline),
-                  errorText: _titleError),
+                labelText: 'Title *',
+                hintText: 'Gmail, Bank, Wi-Fi…',
+                prefixIcon: const Icon(Icons.label_outline),
+                errorText: _titleError,
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _username,
               decoration: const InputDecoration(
-                  labelText: 'Username or email',
-                  prefixIcon: Icon(Icons.person_outline)),
+                labelText: 'Username or email',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _password,
               obscureText: !_show,
               decoration: InputDecoration(
-                labelText:
-                    editing ? 'New password (blank keeps it)' : 'Password',
+                labelText: editing
+                    ? 'New password (blank keeps it)'
+                    : 'Password',
                 prefixIcon: const Icon(Icons.key_outlined),
                 suffixIcon: IconButton(
                   icon: Icon(_show ? Icons.visibility_off : Icons.visibility),
@@ -700,37 +768,53 @@ class _VaultEditSheetState extends State<_VaultEditSheet> {
               controller: _url,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
-                  labelText: 'Website', prefixIcon: Icon(Icons.link)),
+                labelText: 'Website',
+                prefixIcon: Icon(Icons.link),
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _category,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
-                  labelText: 'Category', prefixIcon: Icon(Icons.folder_outlined)),
+                labelText: 'Category',
+                prefixIcon: Icon(Icons.folder_outlined),
+              ),
             ),
             const SizedBox(height: 16),
             if (_error != null) ...[
               Container(
                 width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.error.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(kRadiusSm),
                   border: Border.all(
-                      color: theme.colorScheme.error.withValues(alpha: 0.4)),
+                    color: theme.colorScheme.error.withValues(alpha: 0.4),
+                  ),
                 ),
-                child: Row(children: [
-                  Icon(Icons.error_outline,
-                      color: theme.colorScheme.error, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: Text(_error!,
-                          style: TextStyle(
-                              color: theme.colorScheme.error,
-                              fontWeight: FontWeight.w600))),
-                ]),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      color: theme.colorScheme.error,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: theme.colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 10),
             ],

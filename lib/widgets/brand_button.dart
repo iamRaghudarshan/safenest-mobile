@@ -55,24 +55,38 @@ class BrandButton extends StatelessWidget {
       );
     }
 
+    // BOLD+: the button wears the colour of the module it is in — "Add your
+    // first" on Reminders is purple, not the app's blue. ModuleColours sets
+    // the filled-button colour for the screen, so that is what is read; off a
+    // module screen it is the brand, as before.
+    final moduleFill = context.skin.isBold
+        ? Theme.of(context)
+            .filledButtonTheme
+            .style
+            ?.backgroundColor
+            ?.resolve(const <WidgetState>{})
+        : null;
+    final fill = moduleFill ?? context.skin.brand;
     return Opacity(
       // Dimmed rather than greyed: a gradient has no disabled colour, and going
       // flat grey would make a busy button look like a different control.
       opacity: enabled ? 1 : 0.55,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            // 135deg in CSS starts top-left and runs to bottom-right.
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            // FROM THE SKIN. This is the app's primary button and it is on
-            // nearly every screen, so a hard-coded gradient here is the one
-            // control that stays in the other look no matter what the theme
-            // says — and the most visible possible place for that to happen.
-            colors: [context.skin.brand, context.skin.brand2],
-          ),
+          gradient: moduleFill != null && moduleFill != context.skin.brand
+              ? boldFill(moduleFill)
+              : LinearGradient(
+                  // 135deg in CSS starts top-left and runs to bottom-right.
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  // FROM THE SKIN. This is the app's primary button and it is
+                  // on nearly every screen, so a hard-coded gradient here is
+                  // the one control that stays in the other look no matter
+                  // what the theme says.
+                  colors: [context.skin.brand, context.skin.brand2],
+                ),
           borderRadius: BorderRadius.circular(context.skin.isVivid ? 16 : 14),
-          boxShadow: enabled ? brandGlow(context.skin.brand) : null,
+          boxShadow: enabled ? brandGlow(fill) : null,
         ),
         child: Material(
           color: Colors.transparent,
