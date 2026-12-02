@@ -47,6 +47,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'api.dart';
+import 'asset_file.dart';
 import 'offline/store.dart';
 import 'discover.dart';
 
@@ -723,6 +724,7 @@ class BackupService extends ChangeNotifier {
     _failedAssets.clear();
     await _loadIgnored();
     _failReason.clear();
+    _failDetail.clear();
     _emit(const BackupProgress(
         state: BackupState.scanning, message: 'Looking through your photos…'));
 
@@ -1062,6 +1064,7 @@ class BackupService extends ChangeNotifier {
     _failedAssets.clear();
     _problems.clear();
     _failReason.clear();
+    _failDetail.clear();
 
     final total = queue.length;
     var ok = 0, bad = 0;
@@ -1263,10 +1266,14 @@ class BackupService extends ChangeNotifier {
       final entries = [
         for (final a in _failedAssets.take(100))
           {
-            'name': a.title ?? a.id,
+            // The id when there is no name: an empty name is what this log
+            // showed for the video that failed ten times, which made the
+            // entries impossible to tell apart.
+            'name': (a.title ?? '').isEmpty ? a.id : a.title,
             'video': a.type == AssetType.video,
             'bytes': _lastKnownSize[a.id] ?? 0,
             'reason': _failReason[a.id] ?? 'no reason recorded',
+            'detail': _failDetail[a.id] ?? '',
           }
       ];
       await _net.post('/api/gallery/backup/report', entries);
@@ -1306,19 +1313,10 @@ class BackupService extends ChangeNotifier {
   ///
   /// Android never takes this path: `isLocallyAvailable` is always true
   /// there, and `originFile` has always worked.
-  Future<File?> _fileFor(AssetEntity asset) async {
-    try {
-      final direct = await asset.originFile;
-      if (direct != null && await direct.exists()) return direct;
-    } catch (_) {
-      // Fall through and try the cloud. An exception here is what an
-      // iCloud-only asset looks like on some iOS versions.
-    }
-    if (!Platform.isIOS && !Platform.isMacOS) return null;
-
+  Future<AssetFileResult> _fileFor(AssetEntity asset) async {
     PMProgressHandler? handler;
     StreamSubscription<PMProgressState>? sub;
-    try {
+    if (Platform.isIOS || Platform.isMacOS) {
       handler = PMProgressHandler();
       sub = handler.stream.listen((e) {
         // Shown as its own state, because "downloading from iCloud" and
@@ -1327,15 +1325,19 @@ class BackupService extends ChangeNotifier {
         _itemFetching(asset.id, e.progress);
         onFileProgress?.call(0, 0);
       });
-      final f = await asset.loadFile(isOrigin: true, progressHandler: handler);
-      if (f != null && await f.exists()) return f;
-    } catch (_) {
-      // Nothing more to try; the caller reports it honestly.
+    }
+    try {
+      // Every route iOS offers, and the REAL reason when none works — see
+      // asset_file.dart for the video that was blamed on iCloud ten times
+      // on a phone with iCloud switched off.
+      return await obtainAssetFile(asset, progress: handler);
     } finally {
       await sub?.cancel();
     }
-    return null;
   }
+
+  /// What the platform said about each failed item, for the computer's log.
+  final Map<String, String> _failDetail = {};
 
   /// What became of one photo. `bool` could not tell "stored" from "the server
   /// already had it", and the difference is the whole of the count mismatch.
@@ -1344,14 +1346,11 @@ class BackupService extends ChangeNotifier {
       // originFile, not file: `file` hands back a transcoded copy on iOS, which
       // is slower and loses the original. The server decodes HEIC itself.
       _beginFetch(asset);
-      final f = await _fileFor(asset);
-      if (f == null || !await f.exists()) {
-        // Only after asking iCloud for it and being refused. The old wording
-        // blamed iCloud for every one of these and told people to open Photos
-        // — advice that was useless, because the app had not actually tried
-        // to fetch them.
-        _blame(asset, 'could not be downloaded from iCloud. Check the phone '
-            'has signal and is signed in to iCloud, then try again.');
+      final got = await _fileFor(asset);
+      final f = got.file;
+      if (f == null) {
+        _failDetail[asset.id] = got.detail;
+        _blame(asset, got.reason);
         return _Sent.failed;
       }
       // THE SIZE FIRST, AND THE BYTES ONLY IF THEY ARE SAFE TO HOLD.
@@ -1365,11 +1364,11 @@ class BackupService extends ChangeNotifier {
       try {
         fileSize = await f.length();
       } catch (_) {
-        _blame(asset, 'in iCloud rather than on the phone.');
+        _blame(asset, 'could not be read from this phone.');
         return _Sent.failed;
       }
       if (fileSize <= 0) {
-        _blame(asset, 'in iCloud rather than on the phone.');
+        _blame(asset, 'could not be read from this phone.');
         return _Sent.failed;
       }
 
@@ -1408,7 +1407,7 @@ class BackupService extends ChangeNotifier {
       } else {
         final bytes = await f.readAsBytes();
         if (bytes.isEmpty) {
-          _blame(asset, 'in iCloud rather than on the phone.');
+          _blame(asset, 'could not be read from this phone.');
           return _Sent.failed;
         }
         // A photo goes in one request, so there is no progress to report

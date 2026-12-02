@@ -19,6 +19,8 @@ import 'package:flutter/material.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:video_player/video_player.dart';
 
+import '../asset_file.dart';
+
 /// Open [asset] full-screen, playing it if it is a video.
 Future<void> showLocalMedia(BuildContext context, AssetEntity asset) =>
     Navigator.of(context).push(MaterialPageRoute<void>(
@@ -69,16 +71,15 @@ class _LocalMediaPreviewState extends State<LocalMediaPreview> {
     }
 
     try {
-      // `file` rather than `originFile`: for a video still in iCloud this is
-      // what triggers the download, and for anything already local the two are
-      // the same. It can legitimately return null — a file the phone cannot
-      // produce is precisely the kind that fails to back up, so that case gets
-      // a sentence rather than a spinner for ever.
-      final f = await widget.asset.file;
+      // The SAME routes the backup uses, so a video this screen can play is
+      // one the backup can send, and a failure here gives the same honest
+      // reason rather than always blaming iCloud.
+      final got = await obtainAssetFile(widget.asset);
+      final f = got.file;
       if (f == null) {
-        _fail('This phone could not produce the file. If it is in iCloud, it '
-            'may still be downloading — or Optimise Storage is keeping only a '
-            'small copy here.');
+        final r = got.reason;
+        _fail('This phone could not produce the file: '
+            '${r.isEmpty ? 'no reason given' : r}');
         return;
       }
       if (!_isVideo) {
