@@ -24,8 +24,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
-import 'package:safenest/screens/dashboard_screen.dart';
 import 'package:safenest/screens/notifications_screen.dart';
+import 'package:safenest/screens/vivid_home.dart';
 import 'package:safenest/api.dart';
 import 'package:safenest/offline/store.dart';
 import 'package:safenest/offline/sync.dart';
@@ -42,23 +42,23 @@ const _sizes = <String, Size>{
 
 /// Realistic content, not a happy-path stub. Long names and big numbers are
 /// what push a layout over the edge, so they belong in the test.
-final _dashboardData = <String, dynamic>{
-  'stats': {
-    'investValue': 1234567,
-    'investDelta': 12,
-    'monthSpend': 98765,
-    'monthIncome': 150000,
-    'outstanding': 2500000,
-    'duesCount': 3,
-  },
-  'upcoming': [
-    {'title': 'HDFC Regalia credit card bill ••4242', 'module': 'cards', 'due': '03-08-2026', 'days': -4},
-    {'title': 'Home loan instalment', 'module': 'loans', 'due': '10-08-2026', 'days': 3},
-    {'title': 'Renew car insurance before it lapses', 'module': 'insurance', 'due': '12-08-2026', 'days': 5},
+///
+/// Home is the Bold+ Home since 2 Dec 2026 (the Classic dashboard was
+/// removed with the Classic look), so this is ITS data.
+const _homeData = VividHomeData(
+  name: 'Raghudarshan',
+  photos: 1234567,
+  videos: 98765,
+  documents: 250000,
+  kinds: {'pdf': 120000, 'image': 90000, 'sheet': 12000, 'other': 28000},
+  people: [
+    VividCard(title: 'Someone with a long name', count: 1200),
+    VividCard(title: 'Amma', count: 340),
   ],
-};
-
-final _brief = <String, dynamic>{'date': 'Friday, 07 August'};
+  albums: [
+    VividCard(title: 'A very long album name from a trip', sub: '1,234 photos'),
+  ],
+);
 
 Widget _wrap(Widget child, {Brightness brightness = Brightness.light}) {
   // Home carries the "changes not on your computer yet" offer, so it needs the
@@ -74,7 +74,7 @@ Widget _wrap(Widget child, {Brightness brightness = Brightness.light}) {
       ),
     ],
     child: MaterialApp(
-      theme: buildTheme(const Brand(), brightness),
+      theme: buildTheme(const Brand(), brightness, skin: AppSkin.bold),
       home: child,
     ),
   );
@@ -88,10 +88,10 @@ void main() {
       tester.view.physicalSize = entry.value;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(_wrap(DashboardScreen(
+      await tester.pumpWidget(_wrap(VividHome(
+        brand: const Brand(),
         onOpen: (_) {},
-        initialData: _dashboardData,
-        initialBrief: _brief,
+        debugData: _homeData,
       )));
       await tester.pump();
 
@@ -109,26 +109,25 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(_wrap(
-      DashboardScreen(
-          onOpen: (_) {}, initialData: _dashboardData, initialBrief: _brief),
+      VividHome(brand: const Brand(), onOpen: (_) {}, debugData: _homeData),
       brightness: Brightness.dark,
     ));
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Home survives an empty account — no dues, no briefing',
+  testWidgets('Home survives an empty account — nothing counted yet',
       (tester) async {
     tester.view.physicalSize = const Size(375, 667);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    // The "all clear" branch is a different tree from the dues branch, so it
-    // needs laying out too. A brand-new customer sees only this one.
-    await tester.pumpWidget(_wrap(DashboardScreen(
+    // Nothing known: every count null, no people, no albums. A brand-new
+    // customer sees only this one.
+    await tester.pumpWidget(_wrap(VividHome(
+      brand: const Brand(),
       onOpen: (_) {},
-      initialData: const {'stats': {}, 'upcoming': []},
-      initialBrief: const {},
+      debugData: const VividHomeData(),
     )));
     await tester.pump();
     expect(tester.takeException(), isNull);
@@ -143,17 +142,17 @@ void main() {
     tester.view.padding = const FakeViewPadding(top: 59);
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(DashboardScreen(
+    await tester.pumpWidget(_wrap(VividHome(
+      brand: const Brand(),
       onOpen: (_) {},
-      initialData: _dashboardData,
-      initialBrief: _brief,
+      debugData: _homeData,
     )));
     await tester.pump();
     expect(tester.takeException(), isNull);
 
-    // The greeting is the first thing on the screen. If its top edge is above
+    // The date is the first thing on the screen. If its top edge is above
     // the inset, it is behind the notch.
-    final greeting = find.textContaining('Good', findRichText: true);
+    final greeting = find.text(vividDate(DateTime.now()));
     expect(greeting, findsWidgets);
     final top = tester.getTopLeft(greeting.first).dy;
     expect(top, greaterThanOrEqualTo(59.0),

@@ -38,8 +38,6 @@ import 'screens/sign_in_screen.dart';
 import 'background.dart';
 import 'screens/home_screen.dart';
 import 'widgets/licence_notice.dart';
-import 'widgets/nature_backdrop.dart';
-import 'widgets/photo_backdrop.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -233,38 +231,29 @@ class _SafeNestAppState extends State<SafeNestApp> {
         builder: (context, session, _) => ValueListenableBuilder<int>(
           valueListenable: Customize.revision,
           builder: (context, _, _) {
-            final skin =
-                Customize.vividSkin ? AppSkin.vivid : AppSkin.classic;
+            // ONE LOOK. Bold+ since 2 Dec 2026, at the owner's request —
+            // Classic and Colourful were removed, not hidden behind a
+            // setting. Whatever an older build saved under the skin
+            // preference is simply no longer read.
+            const skin = AppSkin.bold;
             return MaterialApp(
           title: _brand.name,
           debugShowCheckedModeBanner: false,
           theme: buildTheme(_brand, Brightness.light, skin: skin),
           darkTheme: buildTheme(_brand, Brightness.dark, skin: skin),
           themeMode: _themeMode,
-          // A single backdrop behind every route. Scaffolds are transparent (see
-          // theme.dart) so it shows through the whole app and the sign-in page.
-          // The person can swap the nature scene for a plain screen in Profile →
-          // Personalise; ValueListenableBuilder rebuilds when they do.
-          builder: (context, child) => ValueListenableBuilder<int>(
-            valueListenable: Customize.revision,
-            builder: (context, _, _) => Stack(
-              children: [
-                Positioned.fill(
-                  child: Customize.natureBackground
-                      ? const NatureBackdrop()
-                      : Customize.photoBackground
-                          // The person's own picture, dimmed enough that the
-                          // app can still be read over it.
-                          ? const PhotoBackdrop()
-                          // An OPAQUE surface, not the transparent scaffold
-                          // colour, or there would be nothing behind the
-                          // transparent scaffolds.
-                          : ColoredBox(
-                              color: Theme.of(context).colorScheme.surface),
-                ),
-                if (child != null) Positioned.fill(child: child),
-              ],
-            ),
+          // An opaque page behind every route. The nature scene and the
+          // photo background belonged to the old looks and went with them:
+          // Bold+ paints its own cool grey page, and a picture behind its
+          // coloured headers fought every one of them.
+          builder: (context, child) => Stack(
+            children: [
+              Positioned.fill(
+                child: ColoredBox(
+                    color: Theme.of(context).scaffoldBackgroundColor),
+              ),
+              if (child != null) Positioned.fill(child: child),
+            ],
           ),
           home: session.loading
               ? const _Splash()

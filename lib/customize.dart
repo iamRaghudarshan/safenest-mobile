@@ -25,7 +25,7 @@ class Customize {
   static const _kBackgroundPhoto = 'background_photo_v1';  // a file in our own dir
   static const _kBackgroundDim = 'background_dim_v1';      // 20..80
   static const _kHomeShortcuts = 'home_shortcuts_v1';
-  static const _kSkin = 'skin_v1';               // 'classic' | 'vivid'
+  static const _kSkin = 'skin_v1';               // 'classic' | 'vivid' | 'bold'
 
   /// How many tabs the bottom bar can hold before it gets cramped, and the fewest
   /// it may have and still be a bar. Enforced by the customise sheet.
@@ -107,6 +107,16 @@ class Customize {
   static const skinClassic = 'classic';
   static const skinVivid = 'vivid';
 
+  /// `bold` is Colourful taken further (December 2026, "Bold+"): gradient
+  /// headers, every module's screen in that module's own colour, and a Home
+  /// with quick actions. Built ON vivid — `isVivid` is true for it too — so
+  /// every screen that already knows Colourful draws Bold+ correctly.
+  static const skinBold = 'bold';
+
+  /// The stored value, or classic for anything this build does not know.
+  static String _knownSkin(String? v) =>
+      v == skinVivid || v == skinBold ? v! : skinClassic;
+
   /// Bumped whenever an order changes, so screens listening rebuild. A plain
   /// ValueNotifier rather than Provider: this is read in two places and wiring a
   /// new provider through main() for a list of strings is more machinery than it
@@ -160,8 +170,7 @@ class Customize {
     // Anything unrecognised falls back to classic rather than to whatever was
     // written: a preference file carried forward from a build that knew a skin
     // this one does not must not leave the app with no theme at all.
-    final skin = p.getString(_kSkin);
-    _skin = skin == skinVivid ? skinVivid : skinClassic;
+    _skin = _knownSkin(p.getString(_kSkin));
     _loaded = true;
   }
 
@@ -235,10 +244,13 @@ class Customize {
 
   /// Which look the app wears. `classic` unless it says otherwise.
   static String get skin => _skin;
+  /// True for EXACT Colourful only. Bold+ is asked for with [boldSkin]; the
+  /// THEME is what treats Bold+ as a kind of Colourful (`SkinTokens.isVivid`).
   static bool get vividSkin => _skin == skinVivid;
+  static bool get boldSkin => _skin == skinBold;
 
   static Future<void> setSkin(String v) async {
-    _skin = v == skinVivid ? skinVivid : skinClassic;
+    _skin = _knownSkin(v);
     final p = await SharedPreferences.getInstance();
     await p.setString(_kSkin, _skin);
     // The whole app is rebuilt from this, not just the screen that set it:

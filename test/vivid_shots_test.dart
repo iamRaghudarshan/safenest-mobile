@@ -17,7 +17,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:safenest/theme.dart';
 import 'package:safenest/widgets/file_kinds.dart';
 import 'package:safenest/widgets/people_strip.dart';
-import 'package:safenest/widgets/skin_picker.dart';
 
 const _out =
     r'C:\Users\Pro-TEAM\AppData\Local\Temp\claude\d--AI-TUBE\4dda9227-6269-4d42-aac1-051ae3b25e79\scratchpad';
@@ -67,20 +66,6 @@ Future<void> _shoot(WidgetTester tester, String name, Widget child,
 }
 
 void main() {
-  testWidgets('the theme picker', (tester) async {
-    await _shoot(
-      tester,
-      'skin_picker.png',
-      const Padding(
-        padding: EdgeInsets.all(14),
-        child: SkinPicker(brand: Brand()),
-      ),
-      // Drawn under CLASSIC, which is where somebody actually meets it: they
-      // are being offered the other look, from the one they have.
-      skin: AppSkin.classic,
-    );
-  });
-
   testWidgets('the kind row on Files', (tester) async {
     await _shoot(
       tester,

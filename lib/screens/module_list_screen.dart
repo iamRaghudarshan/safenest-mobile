@@ -373,14 +373,14 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
         height: 58,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [kBrand, kBrand2],
-          ),
+          // In the MODULE's colour (Bold+): the Add button on Expenses is
+          // orange like its header, not the app's blue.
+          gradient: boldFill(context.skin.module(widget.spec.key)),
           boxShadow: [
             BoxShadow(
-              color: kBrand.withValues(alpha: 0.44),
+              color: context.skin
+                  .module(widget.spec.key)
+                  .withValues(alpha: 0.40),
               blurRadius: 28,
               offset: const Offset(0, 12),
             ),

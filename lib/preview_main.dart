@@ -38,7 +38,6 @@ import 'widgets/file_kinds.dart';
 import 'widgets/library_growth.dart';
 import 'widgets/memory_hero.dart';
 import 'widgets/people_strip.dart';
-import 'widgets/skin_picker.dart';
 import 'backup.dart';
 
 void main() {
@@ -236,9 +235,6 @@ class _Pieces extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.skin;
     return ListView(padding: const EdgeInsets.all(16), children: [
-      const _Label('The theme picker'),
-      SkinPicker(brand: const Brand(), onChanged: () {}),
-      const SizedBox(height: 22),
       const _Label('A memory'),
       const MemoryHero(
         title: 'Sunset at Palolem',

@@ -19,13 +19,16 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../backup.dart';
+import '../customize.dart';
 import '../session.dart';
 import '../modules.dart';
 import '../theme.dart';
+import '../widgets/home_shortcuts_sheet.dart';
 import '../widgets/library_growth.dart';
 import '../widgets/memory_hero.dart';
 import '../widgets/photo_tile.dart' show absoluteMedia;
 import 'backup_screen.dart';
+import 'scan_screen.dart';
 
 class VividHome extends StatefulWidget {
   const VividHome({
@@ -34,8 +37,13 @@ class VividHome extends StatefulWidget {
     this.onOpenPhotos,
     this.onOpenFiles,
     this.onOpen,
+    this.allowed,
     this.debugData,
   });
+
+  /// The modules this account may open; null while unknown (show everything —
+  /// the server still refuses what it should).
+  final Set<String>? allowed;
 
   final Brand brand;
   final VoidCallback? onOpenPhotos;
@@ -339,6 +347,7 @@ class _VividHomeState extends State<VividHome> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = context.skin;
+    if (t.isBold) return _buildBold(context);
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -448,6 +457,383 @@ class _VividHomeState extends State<VividHome> {
   }
 }
 
+extension on _VividHomeState {
+  /// HOME IN BOLD+, as designed on the "SafeNest Bold" canvas (2 Dec 2026).
+  ///
+  /// The same data as Colourful — nothing here asks the server anything new —
+  /// drawn louder: a gradient header carrying the search box, Photos and
+  /// Drive as two big tiles in their own colours, one-tap quick actions, then
+  /// the photograph, the people, the albums, and every other module as a
+  /// coloured card.
+  Widget _buildBold(BuildContext context) {
+    final theme = Theme.of(context);
+    final t = context.skin;
+    final allowed = widget.allowed;
+    bool may(String key) => allowed == null || allowed.contains(key);
+
+    return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(padding: EdgeInsets.zero, children: [
+          _Header(
+            brand: widget.brand,
+            name: _d.name,
+            colour: t.brand,
+            ok: t.ok,
+            bold: true,
+            onSearch: () => widget.onOpen?.call('search'),
+            safe: _d.photos == null && _d.documents == null
+                ? null
+                : (_d.photos ?? 0) + (_d.documents ?? 0),
+            lastRun: _d.lastRun,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
+            child: Row(children: [
+              Expanded(
+                child: _BigTile(
+                  key: const ValueKey('bold-photos'),
+                  colour: t.module('gallery'),
+                  icon: Icons.photo_library_outlined,
+                  title: moduleShortName('gallery'),
+                  sub: _d.photos == null
+                      ? 'Your photos'
+                      : '${vividCount(_d.photos)} photos'
+                          '${(_d.videos ?? 0) > 0 ? ' · ${vividCount(_d.videos)} videos' : ''}',
+                  onTap: widget.onOpenPhotos,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _BigTile(
+                  key: const ValueKey('bold-files'),
+                  colour: t.module('documents'),
+                  icon: Icons.folder_outlined,
+                  title: moduleName('documents'),
+                  sub: _d.documents == null
+                      ? 'Your files'
+                      : '${vividCount(_d.documents)} files'
+                          '${(_d.kinds['sheet'] ?? 0) > 0 ? ' · ${_d.kinds['sheet']} sheets' : ''}',
+                  onTap: widget.onOpenFiles,
+                ),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+            child: Row(children: [
+              Expanded(
+                child: _QuickAction(
+                  label: 'Back up',
+                  icon: Icons.cloud_upload_outlined,
+                  colour: t.module('gallery'),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const ModuleColours(
+                          module: 'gallery', child: BackupScreen()))),
+                ),
+              ),
+              if (may('documents')) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _QuickAction(
+                    label: 'Scan',
+                    icon: Icons.document_scanner_outlined,
+                    colour: t.module('documents'),
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                            builder: (_) => const ModuleColours(
+                                module: 'documents', child: ScanScreen()))),
+                  ),
+                ),
+              ],
+              if (may('expenses')) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _QuickAction(
+                    label: 'Expense',
+                    icon: Icons.account_balance_wallet_outlined,
+                    colour: t.module('expenses'),
+                    onTap: () => widget.onOpen?.call('expenses'),
+                  ),
+                ),
+              ],
+              if (may('notes')) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _QuickAction(
+                    label: 'Note',
+                    icon: Icons.edit_note,
+                    colour: t.module('notes'),
+                    onTap: () => widget.onOpen?.call('notes'),
+                  ),
+                ),
+              ],
+            ]),
+          ),
+          if (_d.memory != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
+              child: MemoryHero(
+                title: _d.memory!.title,
+                subtitle: _d.memory!.sub,
+                imageUrl: _d.memory!.imageUrl,
+                faceUrls: _d.memoryFaces,
+                pips: _d.memory!.count > 1 ? 4 : 0,
+                onTap: widget.onOpenPhotos,
+              ),
+            ),
+          if (_d.months.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+              child: LibraryGrowth(months: _d.months),
+            ),
+          if (_d.people.isNotEmpty) ...[
+            _SectionHead(
+                title: 'People',
+                trailing: 'See all ${_d.people.length}',
+                onTap: widget.onOpenPhotos),
+            SizedBox(
+              height: 96,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                itemCount: _d.people.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 13),
+                itemBuilder: (_, i) => _Face(card: _d.people[i]),
+              ),
+            ),
+          ],
+          if (_d.albums.isNotEmpty) ...[
+            _SectionHead(
+                title: 'Places & days',
+                trailing: 'See all',
+                onTap: widget.onOpenPhotos),
+            SizedBox(
+              height: 158,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                itemCount: _d.albums.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (_, i) => _Album(card: _d.albums[i]),
+              ),
+            ),
+          ],
+          _SectionHead(
+              title: 'Everything else',
+              trailing: 'All modules',
+              onTap: () => widget.onOpen?.call('modules')),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
+            child: _BoldShortcuts(allowed: allowed, onOpen: widget.onOpen),
+          ),
+          // Clear of the floating bar, which sits over the bottom of the page.
+          const SizedBox(height: 110),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Photos or Drive, as a big gradient tile.
+class _BigTile extends StatelessWidget {
+  const _BigTile({
+    super.key,
+    required this.colour,
+    required this.icon,
+    required this.title,
+    required this.sub,
+    this.onTap,
+  });
+
+  final Color colour;
+  final IconData icon;
+  final String title;
+  final String sub;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: boldFill(colour),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+              color: colour.withValues(alpha: 0.30),
+              blurRadius: 18,
+              offset: const Offset(0, 8)),
+        ],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: SizedBox(
+            height: 128,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Icon(icon, color: Colors.white, size: 22),
+                      ),
+                      const Spacer(),
+                      const Icon(Icons.chevron_right,
+                          color: Colors.white70, size: 20),
+                    ]),
+                    const Spacer(),
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white)),
+                    Text(sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white)),
+                  ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One of the four one-tap actions under the Photos and Drive tiles.
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({
+    required this.label,
+    required this.icon,
+    required this.colour,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color colour;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                gradient: boldFill(colour),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(icon, color: Colors.white, size: 21),
+            ),
+            const SizedBox(height: 7),
+            Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The person's Home shortcuts (Profile → Shortcuts on Home), as coloured
+/// cards, three across. Anything already on Home is left out — Photos and
+/// Drive are the two big tiles, Expenses and Notes are quick actions — because
+/// the same place twice on one screen reads as clutter (a test caught
+/// "Expense" appearing twice).
+class _BoldShortcuts extends StatelessWidget {
+  const _BoldShortcuts({this.allowed, this.onOpen});
+
+  static const _onHomeAlready = {'gallery', 'documents', 'expenses', 'notes'};
+
+  final Set<String>? allowed;
+  final void Function(String key)? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.skin;
+    final byKey = {for (final c in shortcutChoices(allowed: allowed)) c.key: c};
+    final items = [
+      for (final k in Customize.homeShortcuts)
+        if (!_onHomeAlready.contains(k) && byKey[k] != null) byKey[k]!,
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(builder: (context, c) {
+      final w = (c.maxWidth - 20) / 3;
+      return Wrap(spacing: 10, runSpacing: 10, children: [
+        for (final s in items)
+          SizedBox(
+            width: w,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: boldFill(t.module(s.key)),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: () => onOpen?.call(s.key),
+                  borderRadius: BorderRadius.circular(20),
+                  child: SizedBox(
+                    height: 84,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(s.icon, color: Colors.white, size: 22),
+                            const Spacer(),
+                            Text(s.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white)),
+                          ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ]);
+    });
+  }
+}
+
 class _Header extends StatelessWidget {
   const _Header({
     required this.brand,
@@ -456,12 +842,18 @@ class _Header extends StatelessWidget {
     required this.ok,
     this.safe,
     this.lastRun,
+    this.bold = false,
+    this.onSearch,
   });
 
   final Brand brand;
   final String name;
   final Color colour;
   final Color ok;
+
+  /// Bold+: a blue-into-violet gradient, and the search box lives here.
+  final bool bold;
+  final VoidCallback? onSearch;
 
   /// How many items the computer holds, and when it last checked.
   final int? safe;
@@ -475,7 +867,16 @@ class _Header extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(18, media.padding.top + 14, 18, 18),
       decoration: BoxDecoration(
         color: colour,
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
+        gradient: bold
+            ? const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF1D4ED8), Color(0xFF4F46E5), Color(0xFF7C3AED)],
+                stops: [0, 0.55, 1],
+              )
+            : null,
+        borderRadius: BorderRadius.vertical(
+            bottom: Radius.circular(bold ? 32 : 26)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
@@ -514,6 +915,39 @@ class _Header extends StatelessWidget {
           // the provider was missing, which is how it was found.
           _Initial(name: name.isEmpty ? brand.shortName : name),
         ]),
+        if (bold && onSearch != null) ...[
+          const SizedBox(height: 14),
+          // A field that LOOKS like a field but opens the real search screen,
+          // which has the filters, recent searches and results.
+          Semantics(
+            button: true,
+            label: 'Search photos, files and everything',
+            child: Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                key: const ValueKey('bold-search'),
+                onTap: onSearch,
+                borderRadius: BorderRadius.circular(16),
+                child: const SizedBox(
+                  height: 48,
+                  child: Row(children: [
+                    SizedBox(width: 14),
+                    Icon(Icons.search, color: Color(0xFF475569)),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text('Search photos, files and everything',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 15, color: Color(0xFF475569))),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ],
         if (safe != null) ...[
           const SizedBox(height: 14),
           // THE REASSURANCE, AS A PILL. It was a whole row of its own before;

@@ -17,9 +17,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';  // SystemUiOverlayStyle on the app bar
 
-/// --brand and --brand-2. Buttons are a gradient of the two, not a flat fill.
-const kBrand = Color(0xFF0176D3);
-const kBrand2 = Color(0xFF1B96FF);
+/// The brand pair. Buttons are a gradient of the two, not a flat fill.
+///
+/// Bold+'s indigo-blue since 2 Dec 2026 (was the web app's #0176D3 /
+/// #1B96FF), because a few dozen widgets name these constants directly and
+/// the app now has one look.
+const kBrand = Color(0xFF1D4ED8);
+const kBrand2 = Color(0xFF4F46E5);
 
 /// Light — :root
 const _lightBg = Color(0xFFF4F5FB);       // --bg
@@ -39,9 +43,11 @@ const _darkInkSoft = Color(0xFFA7ABC7);
 const _darkInkFaint = Color(0xFF6B6F8C);
 const _darkLine = Color(0xFF262838);
 
-const kOk = Color(0xFF16A06A);      // --ok
-const kWarn = Color(0xFFE8A413);    // --warn
-const kDanger = Color(0xFFE5484D);  // --danger
+// Bold+'s status colours: dark enough to be read as TEXT on white, which the
+// old lighter set (#16A06A, #E8A413, #E5484D) was not.
+const kOk = Color(0xFF15803D);
+const kWarn = Color(0xFFB45309);
+const kDanger = Color(0xFFB91C1C);
 
 /// --radius and --radius-sm
 const kRadius = 18.0;
@@ -119,8 +125,49 @@ const kModuleColoursVivid = <String, Color>{
 const kRadiusVivid = 20.0;
 const kRadiusVividSm = 14.0;
 
+// ───────────────────────── the third look: Bold+ ─────────────────────────
+//
+// Designed on the canvas "SafeNest Bold" (2 Dec 2026) and picked by the owner
+// over plain Colourful: the same structure, with more energy — a gradient
+// header on Home, and every module's screen wearing that module's own colour
+// (Expenses orange top to bottom, Reminders purple) instead of one blue bar on
+// every page.
+//
+// Every hue here carries white text at 4.5:1 or better, because Bold+ uses
+// them as FILLS: headers, buttons, icon tiles. The gradients only ever LIGHTEN
+// the far corner a little (`boldFill`), and text sits on the darker end.
+const kModuleColoursBold = <String, Color>{
+  'gallery': Color(0xFF2563EB),     // photos — blue, always
+  'documents': Color(0xFF15803D),   // files — green, always
+  'sheets': Color(0xFF0F766E),
+  'expenses': Color(0xFFC2410C),
+  'reminders': Color(0xFF6D28D9),
+  'notes': Color(0xFFB45309),
+  'vault': Color(0xFF334155),
+  'habits': Color(0xFFB91C1C),
+  'todos': Color(0xFF0E7490),
+  'loans': Color(0xFF4338CA),
+  'cards': Color(0xFFBE185D),
+  'insurance': Color(0xFF0369A1),
+  'investments': Color(0xFF047857),
+  'memory': Color(0xFF7E22CE),
+  'track': Color(0xFF4D7C0F),
+  // The tabs that are not modules, so the bar never falls back to one blue.
+  'home': Color(0xFF4F46E5),
+  'modules': Color(0xFF1E293B),
+  'search': Color(0xFF0369A1),
+  'profile': Color(0xFF475569),
+};
+
+/// A Bold+ fill: the colour, lightened a touch toward the top-left.
+LinearGradient boldFill(Color c) => LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [Color.lerp(c, Colors.white, 0.16)!, c],
+    );
+
 /// Which look the app is wearing.
-enum AppSkin { classic, vivid }
+enum AppSkin { classic, vivid, bold }
 
 /// Everything a skin decides, in one object, so no screen has to ask "which
 /// skin am I?" — it asks the theme for a colour and gets the right one.
@@ -147,7 +194,13 @@ class SkinTokens {
   final double radiusSm;
   final Map<String, Color> modules;
 
-  bool get isVivid => skin == AppSkin.vivid;
+  /// True for Colourful AND Bold+. Bold+ is built on Colourful's structure —
+  /// its Home, its floating bar, its filled app bar — so everything that asks
+  /// "is this the redesign?" must hear yes for both.
+  bool get isVivid => skin != AppSkin.classic;
+
+  /// Bold+ specifically: the gradients and the per-module screen colours.
+  bool get isBold => skin == AppSkin.bold;
 
   /// A module's colour in the current skin, falling back to the brand for a
   /// module neither map names — a new module must never render colourless.
@@ -177,8 +230,94 @@ class SkinTokens {
     modules: kModuleColoursVivid,
   );
 
-  static SkinTokens of(AppSkin skin) =>
-      skin == AppSkin.vivid ? vivid : classic;
+  static const bold = SkinTokens(
+    skin: AppSkin.bold,
+    // Indigo-blue: the Home header's colour, white on it at 6.7:1.
+    brand: Color(0xFF1D4ED8),
+    brand2: Color(0xFF4F46E5),
+    ok: Color(0xFF15803D),
+    warn: Color(0xFFB45309),
+    danger: Color(0xFFB91C1C),
+    radius: 20,
+    radiusSm: 14,
+    modules: kModuleColoursBold,
+  );
+
+  static SkinTokens of(AppSkin skin) => switch (skin) {
+        AppSkin.vivid => vivid,
+        AppSkin.bold => bold,
+        AppSkin.classic => classic,
+      };
+}
+
+/// Paints everything under it in ONE module's colour — in Bold+ only.
+///
+/// This is how Expenses is orange from its header to its Add button without
+/// any of the thirty screens learning about skins: the app bar, the floating
+/// button, the filled buttons, tabs, chips and links all take their colour
+/// from the theme, so overriding the theme for the subtree recolours them
+/// all. In Classic and Colourful it returns its child untouched.
+///
+/// DARK MODE keeps the theme's own `primary` (and so its text-coloured
+/// links): several module hues are too dark to read as text on a near-black
+/// page. Fills — app bar, buttons, the FAB — carry white text and are safe in
+/// both.
+class ModuleColours extends StatelessWidget {
+  const ModuleColours({super.key, required this.module, required this.child});
+
+  final String module;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.skin;
+    if (!t.isBold) return child;
+    final c = t.modules[module];
+    if (c == null) return child;
+    final base = Theme.of(context);
+    final dark = base.brightness == Brightness.dark;
+    final scheme = dark
+        ? base.colorScheme
+        : base.colorScheme.copyWith(
+            primary: c,
+            secondary: c,
+            primaryContainer: c.withValues(alpha: 0.12),
+            onPrimaryContainer: c,
+          );
+    return Theme(
+      data: base.copyWith(
+        colorScheme: scheme,
+        appBarTheme: base.appBarTheme.copyWith(backgroundColor: c),
+        floatingActionButtonTheme:
+            base.floatingActionButtonTheme.copyWith(backgroundColor: c),
+        filledButtonTheme: FilledButtonThemeData(
+          style: (base.filledButtonTheme.style ?? const ButtonStyle()).copyWith(
+            backgroundColor: WidgetStateProperty.resolveWith((s) =>
+                s.contains(WidgetState.disabled) ? c.withValues(alpha: 0.38) : c),
+          ),
+        ),
+        textButtonTheme: dark
+            ? base.textButtonTheme
+            : TextButtonThemeData(
+                style: (base.textButtonTheme.style ?? const ButtonStyle())
+                    .copyWith(foregroundColor: WidgetStatePropertyAll(c)),
+              ),
+        tabBarTheme: dark
+            ? base.tabBarTheme
+            : base.tabBarTheme.copyWith(
+                labelColor: c,
+                indicator: UnderlineTabIndicator(
+                  borderSide: BorderSide(color: c, width: 2.5),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+        chipTheme: base.chipTheme.copyWith(selectedColor: c),
+        progressIndicatorTheme:
+            base.progressIndicatorTheme.copyWith(color: dark ? null : c),
+      ),
+      child: child,
+    );
+  }
 }
 
 /// The skin a widget is being built under.
@@ -216,27 +355,15 @@ extension SkinAccess on BuildContext {
       Theme.of(this).extension<SkinExtension>()?.tokens ?? SkinTokens.classic;
 }
 
-/// The per-module accents, exactly as the web app assigns them. These are what
-/// make a list of modules recognisable at a glance, and inventing a second set
-/// of colours for the phone would undo that.
-const kModuleColours = <String, Color>{
-  'loans': Color(0xFF6366F1),
-  'cards': Color(0xFFEC4899),
-  'insurance': Color(0xFF0EA5E9),
-  'investments': Color(0xFF10B981),
-  'expenses': Color(0xFFF59E0B),
-  'reminders': Color(0xFF8B5CF6),
-  'todos': Color(0xFF14B8A6),
-  'habits': Color(0xFFF97316),
-  'gallery': Color(0xFFF43F5E),
-  'vault': Color(0xFF64748B),
-  'documents': Color(0xFF0D9488),
-  'notes': Color(0xFFF5B301),
-  // Plum: unclaimed by any other module, and dark enough to carry white text.
-  'memory': Color(0xFF6B3C8C),
-  // Pine: the last unclaimed hue, and dark enough to carry white text.
-  'track': Color(0xFF1B6B50),
-};
+/// The per-module colours that screens read DIRECTLY (seventy-odd places
+/// across two dozen files, from before skins existed).
+///
+/// Since 2 Dec 2026 these ARE the Bold+ colours. They used to be the web app's
+/// lighter accents, and once Bold+ became the only look that left the app
+/// with two palettes at once — Photos blue on Home and pink on the Modules
+/// grid, found on the emulator. Pointing the old name at the new values fixes
+/// every one of those call sites in one place.
+const kModuleColours = kModuleColoursBold;
 
 /// --shadow, as a Flutter box shadow.
 List<BoxShadow> softShadow(bool dark) => [

@@ -36,7 +36,6 @@ import 'package:safenest/theme.dart';
 import 'package:safenest/api.dart';
 import 'package:safenest/screens/doc_preview.dart';
 import 'package:safenest/screens/doc_versions.dart';
-import 'package:safenest/screens/background_screen.dart';
 import 'package:safenest/screens/documents_screen.dart';
 import 'package:safenest/screens/habits_screen.dart';
 import 'package:safenest/screens/labels_screen.dart';
@@ -98,7 +97,7 @@ final _photos = [
 /// outside and only one of them is acceptable.
 const _accountedFor = {
   // Drawn by the sweep.
-  'background_screen.dart', 'documents_screen.dart', 'habits_screen.dart',
+  'documents_screen.dart', 'habits_screen.dart',
   'labels_screen.dart', 'life_memory_screen.dart', 'memory_ask_screen.dart',
   'memory_search_screen.dart', 'people_photos_screen.dart',
   'track_screen.dart',
@@ -112,7 +111,7 @@ const _accountedFor = {
   // anything at all, so standing it up here draws a spinner and asserts
   // nothing. Covered by its own test where it has one.
   'activity_screen.dart', 'backup_screen.dart', 'cleanup_screen.dart',
-  'dashboard_screen.dart', 'doc_recent.dart', 'doc_trash.dart',
+  'doc_recent.dart', 'doc_trash.dart',
   'gallery_screen.dart', 'masters_screen.dart', 'module_list_screen.dart',
   'notifications_screen.dart', 'offline_screen.dart', 'person_faces.dart',
   'photos_home.dart', 'scan_screen.dart', 'storage_screen.dart',
@@ -130,7 +129,6 @@ const _accountedFor = {
 
 /// screen can lay itself out, and that does not depend on the record existing.
 final _screens = <String, Widget Function()>{
-  'App background': () => const BackgroundScreen(debugRecent: []),
   'Documents': () => const DocumentsScreen(),
   'Habits': () => const HabitsScreen(),
   'Labels': () => const LabelsScreen(),

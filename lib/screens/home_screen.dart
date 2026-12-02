@@ -22,7 +22,6 @@ import '../modules.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../update.dart';
-import 'dashboard_screen.dart';
 import 'vivid_home.dart';
 import 'documents_screen.dart';
 import 'life_memory_screen.dart';
@@ -125,6 +124,25 @@ const _defaultBar = ['home', 'modules', 'expenses', 'reminders', 'gallery', 'pro
 /// back to a default, so choosing Colourful never silently rearranges a bar
 /// somebody arranged themselves.
 const _defaultBarVivid = ['home', 'gallery', 'search', 'documents', 'profile'];
+
+/// BOLD+ — the bar from the design the owner picked on 2 Dec 2026: the two
+/// things the product is for, then everything else, then you. Search moves
+/// into the Home header, where it is a field rather than a tab.
+const _defaultBarBold = ['home', 'gallery', 'documents', 'modules', 'profile'];
+
+/// The default bar for the skin being drawn.
+List<String> _defaultBarFor(SkinTokens t) => t.isBold
+    ? _defaultBarBold
+    : t.isVivid
+        ? _defaultBarVivid
+        : _defaultBar;
+
+/// The module colour a tab or pushed screen wears in Bold+, or null for the
+/// screens that are not one module (Home, Modules, Search, Profile).
+String? _moduleColourKey(String key) => switch (key) {
+      'home' || 'modules' || 'search' || 'profile' => null,
+      _ => key,
+    };
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -232,7 +250,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // account is not permitted to see.
     final chosen = Customize.navBar.isNotEmpty
         ? Customize.navBar
-        : (context.skin.isVivid ? _defaultBarVivid : _defaultBar);
+        : _defaultBarFor(context.skin);
     final out = <_Tab>[];
     for (final k in chosen) {
       final t = byKey[k];
@@ -244,7 +262,10 @@ class _HomeScreenState extends State<HomeScreen> {
     // always reachable, and the bar is never empty.
     if (!out.any((t) => t.key == 'profile')) out.add(byKey['profile']!);
     if (out.isEmpty) {
-      return [for (final k in _defaultBar) if (byKey[k] != null) byKey[k]!];
+      return [
+        for (final k in _defaultBarFor(context.skin))
+          if (byKey[k] != null) byKey[k]!
+      ];
     }
     return out;
   }
@@ -265,11 +286,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final spec = moduleByKey(key);
     if (spec != null) {
-      await Navigator.of(context)
-          .push(MaterialPageRoute(builder: (_) => ModuleListScreen(spec: spec)));
+      await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ModuleColours(
+              module: spec.key, child: ModuleListScreen(spec: spec))));
       if (mounted) setState(() => _refreshTick++);
       return;
     }
+    // Every screen pushed below wears its own module's colour in Bold+.
+    Widget coloured(Widget w) => ModuleColours(module: key, child: w);
     // The screens that are not record modules. Gallery was missing here as well
     // as from the allow-set, so there was no second way in either: tapping
     // Gallery on the Modules grid, or the Dashboard shortcut, fell through this
@@ -277,30 +301,30 @@ class _HomeScreenState extends State<HomeScreen> {
     // is the hardest kind of broken to report.
     switch (key) {
       case 'habits':
-        await Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const HabitsScreen()));
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => coloured(const HabitsScreen())));
         if (mounted) setState(() => _refreshTick++);
       case 'documents':
-        await Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const DocumentsScreen()));
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => coloured(const DocumentsScreen())));
         if (mounted) setState(() => _refreshTick++);
       case 'gallery':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const PhotosHome()));
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => coloured(const PhotosHome())));
       case 'vault':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const VaultScreen()));
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => coloured(const VaultScreen())));
       case 'notes':
-        await Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const NotesScreen()));
+        await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => coloured(const NotesScreen())));
         if (mounted) setState(() => _refreshTick++);
       case 'memory':
-        await Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const LifeMemoryScreen()));
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => coloured(const LifeMemoryScreen())));
         if (mounted) setState(() => _refreshTick++);
       case 'track':
         await Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const TrackScreen()));
+            MaterialPageRoute(builder: (_) => coloured(const TrackScreen())));
         if (mounted) setState(() => _refreshTick++);
       case 'search':
         // The Dashboard has had a search button since it was written and this
@@ -324,15 +348,15 @@ class _HomeScreenState extends State<HomeScreen> {
         // conditional at every level of the tree — the shape where each
         // later change has to be made twice anyway, in a form where neither
         // version can be read on its own.
-        return context.skin.isVivid
-            ? VividHome(
-                brand: widget.brand,
-                onOpenPhotos: () => _open('gallery'),
-                onOpenFiles: () => _open('documents'),
-                onOpen: _open,
-              )
-            : DashboardScreen(
-                onOpen: _open, allowed: _allowed, refreshTick: _refreshTick);
+        // One Home since Bold+ became the only look. The Classic dashboard
+        // (money and dues first) was removed with the Classic look.
+        return VividHome(
+          brand: widget.brand,
+          onOpenPhotos: () => _open('gallery'),
+          onOpenFiles: () => _open('documents'),
+          onOpen: _open,
+          allowed: _allowed,
+        );
       case 'modules':
         return ModulesScreen(
             onOpen: _open, allowed: _allowed, refreshTick: _refreshTick);
@@ -387,7 +411,13 @@ class _HomeScreenState extends State<HomeScreen> {
       // scrolling back through thousands of photos.
       body: IndexedStack(
         index: index,
-        children: [for (final t in tabs) _screenFor(t)],
+        children: [
+          for (final t in tabs)
+            _moduleColourKey(t.key) == null
+                ? _screenFor(t)
+                : ModuleColours(
+                    module: _moduleColourKey(t.key)!, child: _screenFor(t)),
+        ],
       ),
       bottomNavigationBar: _ColourfulNavBar(
         tabs: tabs,
@@ -411,7 +441,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // Start from the current bar (chosen set, or default), keeping only permitted.
     final inBar = <String>[
-      for (final k in (Customize.navBar.isNotEmpty ? Customize.navBar : _defaultBar))
+      for (final k in (Customize.navBar.isNotEmpty
+          ? Customize.navBar
+          : _defaultBarFor(context.skin)))
         if (byKey[k] != null && permitted(byKey[k]!)) k,
     ];
     if (!inBar.contains('profile')) inBar.add('profile');
