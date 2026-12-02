@@ -59,7 +59,12 @@ android {
         // EncryptedSharedPreferences — which is the whole reason the sign-in
         // token is not sitting in a plain XML file readable by anything with
         // root. Android 6 and later, so about every phone still in use.
-        minSdk = flutter.minSdkVersion
+        //
+        // A local `flutter build` REWRITES this line to flutter.minSdkVersion
+        // (it happened at 51da0c9 and again 2 Dec 2026 in 7eb0422).
+        // test/android_config_test.dart fails CI when it does — check
+        // `git diff android/` after any local build before committing.
+        minSdk = 23
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
