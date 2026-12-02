@@ -190,7 +190,10 @@ class Customize {
   }
   static String get navStyle => _navStyle;
   static String get background => _background;
-  static bool get colourfulNav => _navStyle == navStyleColour;
+  /// Always colourful: Bold+ has one bar, and the Plain choice was removed
+  /// from Profile. A phone that saved "plain" earlier would otherwise be stuck
+  /// on it with no switch left to undo it, so the saved value is ignored.
+  static bool get colourfulNav => true;
   static bool get natureBackground => _background == backgroundNature;
   static bool get photoBackground => _background == backgroundPhoto;
 

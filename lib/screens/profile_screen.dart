@@ -120,10 +120,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      // A near-opaque surface over the nature backdrop: Profile is dense with
-      // text and switches, and the scene showing through them read as clutter.
-      // Kept just shy of solid so a hint of the backdrop still frames the edges.
-      backgroundColor: theme.colorScheme.surface.withValues(alpha: 0.94),
       appBar: AppBar(title: const Text('Profile')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 28),
@@ -267,31 +263,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             footer: 'Make the app yours. These are saved on this phone and take '
                 'effect straight away.',
             children: [
-              // Bottom icons: colourful gradient chips, or plain icons.
-              SettingsRow(
-                icon: Icons.dashboard_customize_outlined,
-                tint: kModuleColours['investments']!,
-                label: 'Colourful bottom icons',
-                trailing: Customize.colourfulNav
-                    ? const Icon(Icons.check, size: 18, color: kBrand)
-                    : null,
-                onTap: () async {
-                  await Customize.setNavStyle(Customize.navStyleColour);
-                  if (mounted) setState(() {});
-                },
-              ),
-              SettingsRow(
-                icon: Icons.dashboard_outlined,
-                tint: kModuleColours['vault']!,
-                label: 'Plain bottom icons',
-                trailing: !Customize.colourfulNav
-                    ? const Icon(Icons.check, size: 18, color: kBrand)
-                    : null,
-                onTap: () async {
-                  await Customize.setNavStyle(Customize.navStylePlain);
-                  if (mounted) setState(() {});
-                },
-              ),
+              // No "colourful / plain bottom icons" choice: Bold+ has one bar.
               // Shortcuts on Home — the same sheet a long press on the row
               // opens, offered here for anyone who never finds the gesture.
               SettingsRow(
