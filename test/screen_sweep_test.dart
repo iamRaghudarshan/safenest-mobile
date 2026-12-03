@@ -55,6 +55,7 @@ import 'package:safenest/screens/places_screen.dart';
 import 'package:safenest/screens/profile_screen.dart';
 import 'package:safenest/screens/saved_search_sheet.dart';
 import 'package:safenest/screens/search_screen.dart';
+import 'package:safenest/screens/sheets_screen.dart';
 import 'package:safenest/screens/sign_in_screen.dart';
 import 'package:safenest/screens/vault_screen.dart';
 import 'package:safenest/screens/video_trim.dart';
@@ -105,7 +106,7 @@ const _accountedFor = {
   'profile_screen.dart', 'search_screen.dart', 'sign_in_screen.dart',
   'vault_screen.dart', 'doc_preview.dart', 'doc_versions.dart',
   'photo_editor.dart', 'photo_viewer.dart', 'saved_search_sheet.dart',
-  'video_trim.dart',
+  'video_trim.dart', 'sheets_screen.dart',
 
   // Needs a signed-in session and a reachable server before it will build
   // anything at all, so standing it up here draws a spinner and asserts
@@ -269,6 +270,7 @@ final _screens = <String, Widget Function()>{
   'Search': () => SearchScreen(onOpen: (_) {}),
   'Sign in': () => const SignInScreen(brand: Brand()),
   'Vault': () => const VaultScreen(),
+  'Sheets': () => const SheetsScreen(),
   // The six that need a record.
   'Doc preview': () => DocPreviewScreen(api: _api, id: 1, title: 'Rent receipt'),
   'Doc versions': () => DocVersionsScreen(api: _api, id: 1, title: 'Rent receipt'),

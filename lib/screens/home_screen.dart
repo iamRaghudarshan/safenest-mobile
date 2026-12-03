@@ -31,6 +31,7 @@ import 'habits_screen.dart';
 import 'module_list_screen.dart';
 import 'modules_screen.dart';
 import 'photos_home.dart';
+import 'sheets_screen.dart';
 import 'search_screen.dart';
 import 'vault_screen.dart';
 import 'profile_screen.dart';
@@ -307,6 +308,10 @@ class _HomeScreenState extends State<HomeScreen> {
       case 'documents':
         await Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => coloured(const DocumentsScreen())));
+        if (mounted) setState(() => _refreshTick++);
+      case 'sheets':
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => coloured(const SheetsScreen())));
         if (mounted) setState(() => _refreshTick++);
       case 'gallery':
         Navigator.of(context).push(
