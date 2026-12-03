@@ -26,6 +26,8 @@ import '../sharing.dart';
 import '../widgets/pill.dart';
 import '../widgets/video_page.dart';
 import '../theme.dart';
+import '../thumb_cache.dart';
+import '../widgets/progressive_photo.dart';
 import '../dates.dart';
 import '../session.dart';
 import 'gallery_screen.dart' show Photo;
@@ -64,6 +66,9 @@ class _PhotoViewerState extends State<PhotoViewer> {
     _index = widget.initialIndex;
     _photos = List.of(widget.photos);
     _pages = PageController(initialPage: _index);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _warmNeighbours(_index);
+    });
   }
 
   @override
@@ -75,6 +80,18 @@ class _PhotoViewerState extends State<PhotoViewer> {
   String _full(Photo p) {
     final base = context.read<Session>().baseUrl ?? '';
     return p.url.startsWith('http') ? p.url : '$base${p.url}';
+  }
+
+  /// Start fetching the photos either side of [i], so a swipe lands on a
+  /// picture that is already there. Photos only — a video's file is streamed
+  /// by its player, and pulling a whole clip ahead "just in case" would spend
+  /// the data a swipe past it never needed.
+  void _warmNeighbours(int i) {
+    for (final j in [i + 1, i - 1]) {
+      if (j < 0 || j >= _photos.length || _photos[j].isVideo) continue;
+      precacheImage(NetworkImage(_full(_photos[j])), context,
+          onError: (_, _) {});
+    }
   }
 
   /// The video's still, shown behind the player the instant it opens so a slow
@@ -327,7 +344,10 @@ class _PhotoViewerState extends State<PhotoViewer> {
           PhotoViewGallery.builder(
             pageController: _pages,
             itemCount: _photos.length,
-            onPageChanged: (i) => setState(() => _index = i),
+            onPageChanged: (i) {
+              setState(() => _index = i);
+              _warmNeighbours(i);
+            },
             backgroundDecoration: const BoxDecoration(color: Colors.black),
             loadingBuilder: (context, event) =>
                 const Center(child: CircularProgressIndicator()),
@@ -350,8 +370,22 @@ class _PhotoViewerState extends State<PhotoViewer> {
                   heroAttributes: PhotoViewHeroAttributes(tag: _photos[i].id),
                 );
               }
-              return PhotoViewGalleryPageOptions(
-                imageProvider: NetworkImage(_full(_photos[i])),
+              // THE THUMBNAIL FIRST, THE PHOTO WHEN IT ARRIVES — as Google
+              // Photos does. The original can be several megabytes through
+              // the tunnel; the thumbnail is already on the phone (the grid
+              // saved it, thumb_cache.dart), so the photo appears at once,
+              // soft, and sharpens in place instead of a spinner on black.
+              return PhotoViewGalleryPageOptions.customChild(
+                child: ProgressivePhoto(
+                  thumb: _photos[i].thumbUrl.isEmpty
+                      ? null
+                      : ThumbImage(
+                          thumbCacheKey(_photos[i].thumbUrl,
+                              edit: _photos[i].edit),
+                          _fullThumb(_photos[i]),
+                        ),
+                  full: NetworkImage(_full(_photos[i])),
+                ),
                 // Bounded so a photo cannot be flung off screen and lost, and
                 // covered at 4x which is enough to read a document photographed
                 // on a phone.

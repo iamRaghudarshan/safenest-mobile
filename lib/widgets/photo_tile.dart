@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 
 import '../session.dart';
 import '../theme.dart';
+import '../thumb_cache.dart';
 import '../screens/gallery_screen.dart';
 
 /// A media URL from the server, made absolute.
@@ -69,6 +70,8 @@ class PhotoTile extends StatelessWidget {
     }());
     final session = context.read<Session>();
     final url = absoluteMedia(photo.thumbUrl, session.baseUrl ?? '');
+    final key = thumbCacheKey(photo.thumbUrl, edit: photo.edit);
+    ThumbStore.instance.remember(key, url);
 
     return GestureDetector(
       onTap: onOpen,
@@ -81,13 +84,21 @@ class PhotoTile extends StatelessWidget {
           // instead of the screen cutting to it.
           Hero(
             tag: photo.id,
-            child: Image.network(
-              url,
-              fit: BoxFit.cover,
-              // cacheWidth caps the DECODED size in memory. Without it, Flutter
+            child: Image(
+              // Kept on the phone and keyed by the photo, not the signed URL
+              // — see thumb_cache.dart for why the URL cannot be the key.
+              // ResizeImage caps the DECODED size in memory. Without it, Flutter
               // decodes at full resolution regardless of how small it is drawn,
               // which is the usual reason a photo grid is killed by the OS.
-              cacheWidth: 320,
+              image: ResizeImage(
+                ThumbImage(
+                  key,
+                  url,
+                  maxAge: photo.isVideo ? ThumbStore.videoMaxAge : null,
+                ),
+                width: 320,
+              ),
+              fit: BoxFit.cover,
               gaplessPlayback: true,
               errorBuilder: (context, error, stack) => Icon(
                 Icons.broken_image_outlined,

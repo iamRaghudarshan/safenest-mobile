@@ -19,8 +19,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import 'api.dart';
+import 'grid_snapshot.dart';
 import 'push.dart';
 import 'masters.dart';
+import 'thumb_cache.dart';
 
 /// The password was right, and the account wants a code as well.
 ///
@@ -355,6 +357,10 @@ class Session extends ChangeNotifier {
     // per-user rows. Keeping them would show one household member the previous
     // one's lists, which is both wrong and a small leak of what they file.
     masters.forget();
+    // The saved photo timeline and thumbnails are this person's pictures;
+    // the next person to sign in on this phone must not see them.
+    unawaited(GridSnapshot.clearAll());
+    unawaited(ThumbStore.instance.clear());
     // The address is deliberately KEPT. Signing out is not forgetting which
     // computer is yours, and making somebody retype it every time is friction
     // with nothing behind it.

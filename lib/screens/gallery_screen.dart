@@ -34,6 +34,7 @@ import 'package:provider/provider.dart';
 
 import '../api.dart';
 import '../dates.dart';
+import '../grid_snapshot.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets/face_circle.dart';
@@ -42,6 +43,7 @@ import '../sharing.dart';
 import '../widgets/date_scrubber.dart';
 import '../widgets/selection_bar.dart';
 import '../widgets/photo_tile.dart';
+import '../thumb_cache.dart';
 import '../widgets/brand_button.dart';
 import 'photo_viewer.dart';
 
@@ -910,16 +912,22 @@ class _GalleryScreenState extends State<GalleryScreen>
                   child: Stack(
                     alignment: Alignment.bottomRight,
                     children: [
-                      Image.network(
-                        url,
+                      Image(
+                        // The same saved thumbnail the grid uses — see
+                        // thumb_cache.dart. 56 POINTS ON SCREEN, and without
+                        // ResizeImage Flutter decodes the whole thumbnail into
+                        // memory to draw it, once per row.
+                        image: ResizeImage(
+                          ThumbImage(
+                            thumbCacheKey(p.thumbUrl, edit: p.edit),
+                            url,
+                            maxAge: p.isVideo ? ThumbStore.videoMaxAge : null,
+                          ),
+                          width: 160,
+                        ),
                         width: 56,
                         height: 56,
                         fit: BoxFit.cover,
-                        // 56 POINTS ON SCREEN, and without this Flutter decodes
-                        // the whole photograph into memory to draw it — in a
-                        // scrolling list, once per row. cacheWidth caps the
-                        // DECODED size; the file fetched is the same either way.
-                        cacheWidth: 160,
                         gaplessPlayback: true,
                         errorBuilder: (_, _, _) => Container(
                           width: 56,
@@ -1725,10 +1733,31 @@ class _GalleryScreenState extends State<GalleryScreen>
     // was most taps. It looked exactly like the filter not being implemented.
     if (!reset && (_more || _done)) return;
     final seq = ++_loadSeq;
+    final snapshotable = reset && _plainView && _sort == 'newest';
+    // DRAW FROM THE PHONE FIRST, as Google Photos does: the last first page is
+    // saved after every load, so opening Photos shows the grid at once —
+    // thumbnails from the phone's own cache — and the network refresh then
+    // replaces it in place. Only for the plain timeline, and only when the
+    // grid is empty, so a filter never flashes the unfiltered library.
+    if (snapshotable && _photos.isEmpty) {
+      final snap = await GridSnapshot.read(context.read<Session>());
+      if (snap != null && seq == _loadSeq && mounted && _photos.isEmpty) {
+        setState(() {
+          _photos.addAll(snap.items.map(Photo.fromJson));
+          _total = snap.total;
+          _videoTotal = snap.videoTotal;
+          _offset = _photos.length;
+          _loading = false;
+        });
+      }
+    }
+    if (!mounted || seq != _loadSeq) return;
     setState(() {
       _more = true;
       if (reset) {
-        _loading = true;
+        // A grid already drawn from the saved snapshot stays up while the
+        // fresh page loads, rather than blanking to a spinner.
+        _loading = _photos.isEmpty || !snapshotable;
         _error = null;
       }
     });
@@ -1753,9 +1782,11 @@ class _GalleryScreenState extends State<GalleryScreen>
         // returns its default (newest) rather than erroring.
         if (_sort != 'newest') 'sort': _sort,
       });
-      final items = ((d as Map)['items'] as List)
-          .map((e) => Photo.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList();
+      final raw = [
+        for (final e in ((d as Map)['items'] as List))
+          Map<String, dynamic>.from(e as Map),
+      ];
+      final items = raw.map(Photo.fromJson).toList();
       // A response from a filter the person has already moved on from must not
       // be shown. Checked after the await, which is the only place it can be.
       if (seq != _loadSeq) return;
@@ -1782,6 +1813,10 @@ class _GalleryScreenState extends State<GalleryScreen>
           }
         } catch (_) {
           /* header count is cosmetic */
+        }
+        if (snapshotable && seq == _loadSeq && mounted) {
+          GridSnapshot.write(
+              context.read<Session>(), raw, _total, _videoTotal);
         }
       } else if (reset) {
         _videoTotal = 0;
@@ -2003,6 +2038,13 @@ class _GalleryScreenState extends State<GalleryScreen>
                 onRefresh: () => _load(reset: true),
                 child: CustomScrollView(
                   controller: _scroll,
+                  // LOAD AHEAD OF THE FINGER. Flutter builds 250 px past the
+                  // edge by default — under one row — so every tile scrolled
+                  // into view started its download at that moment. One and a
+                  // half screens beyond means the thumbnails are fetched (or
+                  // read from the phone) before they are reached, which is
+                  // what keeps Google Photos' grid full while scrolling.
+                  cacheExtent: MediaQuery.sizeOf(context).height * 1.5,
                   slivers: [
                     if (!widget.embedded)
                       SliverAppBar.large(title: const Text('Photos')),
