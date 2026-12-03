@@ -125,12 +125,16 @@ class _PhotosHomeState extends State<PhotosHome> {
     super.dispose();
   }
 
-  void _openBackup() {
+  Future<void> _openBackup() async {
     final s = _backup;
     if (s == null) return;
-    Navigator.of(
+    await Navigator.of(
       context,
     ).push(MaterialPageRoute(builder: (_) => BackupScreen(service: s)));
+    // What was just backed up belongs in the grid now, not after a restart.
+    if (!mounted) return;
+    setState(() {});
+    _options.reload?.call();
   }
 
   /// The Gallery's usual bar, shown whenever nothing is selected.

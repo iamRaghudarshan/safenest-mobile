@@ -29,9 +29,30 @@ class GridSnapshot {
   /// changed enough that the jump to the fresh list would be jarring.
   static const maxAge = Duration(days: 14);
 
+  /// Who is signed in, readable WITHOUT the network. `session.user` is filled
+  /// by /api/auth/me, which is exactly what fails offline — and offline is
+  /// when this snapshot matters most (found on the emulator with Wi-Fi off:
+  /// the grid fell to "No connection" with every thumbnail on the phone). The
+  /// token is held on the phone; its `sub` is the account id, and a token
+  /// that is not a JWT is identified by its own hash.
+  static String identityOf(String? token) {
+    final t = token ?? '';
+    if (t.isEmpty) return '';
+    final parts = t.split('.');
+    if (parts.length == 3) {
+      try {
+        final payload = jsonDecode(
+            utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+        final sub = payload is Map ? payload['sub'] : null;
+        if (sub != null && '$sub'.isNotEmpty) return 'u$sub';
+      } catch (_) {/* not a JWT after all */}
+    }
+    return 't${sha1.convert(utf8.encode(t)).toString().substring(0, 16)}';
+  }
+
   static Future<File?> _file(Session s) async {
     final base = s.baseUrl ?? '';
-    final who = '${s.user?['id'] ?? s.user?['email'] ?? ''}';
+    final who = identityOf(s.api.token);
     if (base.isEmpty || who.isEmpty) return null;
     final id = sha1.convert(utf8.encode('$base|$who')).toString().substring(0, 16);
     final dir = await getApplicationSupportDirectory();

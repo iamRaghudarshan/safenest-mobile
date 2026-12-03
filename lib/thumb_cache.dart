@@ -96,6 +96,13 @@ class ThumbStore {
         return d;
       }();
 
+  /// Tests point the store at a temporary folder instead of the app's cache.
+  @visibleForTesting
+  void debugUseDirectory(Directory d) => _dir = Future.value(d);
+
+  @visibleForTesting
+  String debugFileName(String key) => _fileName(key);
+
   String _fileName(String key) =>
       '${sha1.convert(utf8.encode(key)).toString()}.jpg';
 
@@ -104,7 +111,13 @@ class ThumbStore {
   Future<Uint8List> load(String key, String url, {Duration? maxAge}) {
     final running = _inFlight[key];
     if (running != null) return running;
-    final f = _load(key, url, maxAge).whenComplete(() => _inFlight.remove(key));
+    // A BLOCK BODY, NOT `=> _inFlight.remove(key)`. remove() returns the
+    // removed value — this very future — and whenComplete WAITS on a future
+    // its callback returns, so the arrow form made every load wait on itself
+    // for ever. Found on the emulator: 40 thumbnails read from disk, none drawn.
+    final f = _load(key, url, maxAge).whenComplete(() {
+      _inFlight.remove(key);
+    });
     _inFlight[key] = f;
     return f;
   }
@@ -282,8 +295,16 @@ class ThumbImage extends ImageProvider<ThumbImage> {
       );
 
   Future<ui.Codec> _decode(ThumbImage key, ImageDecoderCallback decode) async {
-    final bytes =
-        await ThumbStore.instance.load(key.cacheKey, key.url, maxAge: key.maxAge);
+    final Uint8List bytes;
+    try {
+      bytes = await ThumbStore.instance
+          .load(key.cacheKey, key.url, maxAge: key.maxAge);
+    } catch (e) {
+      // Logged, not swallowed: the tile shows its broken-image mark, and this
+      // line in logcat says which photo and why.
+      debugPrint('SafeNest thumb failed ${key.cacheKey}: $e');
+      rethrow;
+    }
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     return decode(buffer);
   }

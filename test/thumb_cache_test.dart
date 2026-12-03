@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:safenest/grid_snapshot.dart';
 import 'package:safenest/thumb_cache.dart';
 import 'package:safenest/widgets/progressive_photo.dart';
 
@@ -52,6 +53,20 @@ void main() {
     expect(const ThumbImage(k, 'u'), isNot(const ThumbImage('$k#x', 'u')));
   });
 
+  test('the saved grid is filed by the account in the token (works offline)',
+      () {
+    // {"sub":"1","exp":1}
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwiZXhwIjoxfQ.sig';
+    // {"sub":"1","exp":2} — a refreshed token for the same person
+    const jwt2 = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwiZXhwIjoyfQ.sig2';
+    expect(GridSnapshot.identityOf(jwt), 'u1');
+    expect(GridSnapshot.identityOf(jwt2), 'u1');
+    expect(GridSnapshot.identityOf('opaque-device-token'), startsWith('t'));
+    expect(GridSnapshot.identityOf('opaque-device-token'),
+        isNot(GridSnapshot.identityOf('another-token')));
+    expect(GridSnapshot.identityOf(null), '');
+  });
+
   test('expiryOf reads the signature stamp', () {
     expect(ThumbStore.expiryOf('/api/x.jpg?t=1764900000.deadbeef'), 1764900000);
     expect(ThumbStore.expiryOf('/api/x.jpg'), isNull);
@@ -71,6 +86,25 @@ void main() {
       expect(left.length, lessThanOrEqualTo(4)); // down to 80% of the limit
       expect(left, contains('9.jpg')); // newest kept
       expect(left, isNot(contains('0.jpg'))); // oldest gone
+    } finally {
+      dir.deleteSync(recursive: true);
+    }
+  });
+
+  test('a thumbnail already on disk FINISHES loading (it once waited on itself)',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('thumbs');
+    try {
+      final store = ThumbStore.instance..debugUseDirectory(dir);
+      const key = '/api/gallery/media/thumb/held.jpg';
+      File('${dir.path}/${store.debugFileName(key)}').writeAsBytesSync([1, 2, 3]);
+      final bytes = await store
+          .load(key, 'http://127.0.0.1:1/never')
+          .timeout(const Duration(seconds: 3));
+      expect(bytes, [1, 2, 3]);
+      // And a second ask after the first finished is answered too.
+      expect(await store.load(key, 'x').timeout(const Duration(seconds: 3)),
+          [1, 2, 3]);
     } finally {
       dir.deleteSync(recursive: true);
     }

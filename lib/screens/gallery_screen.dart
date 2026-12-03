@@ -158,6 +158,12 @@ class GallerySelection extends ChangeNotifier {
 /// badge and the search hint need.
 class GalleryOptions extends ChangeNotifier {
   VoidCallback? open;
+
+  /// Load the grid again from the top. PhotosHome calls it on the way back
+  /// from the backup screen: the grid is kept alive behind it, so without
+  /// this a backup that just added 40 photos came back to "No photos here
+  /// yet" until the app was restarted (seen on the emulator, 3 Dec 2026).
+  VoidCallback? reload;
   bool _smart = false;
   int _active = 0;
 
@@ -1478,7 +1484,11 @@ class _GalleryScreenState extends State<GalleryScreen>
     widget.selection
       ?..clear = _clearSelection
       ..selectAll = _selectAllLoaded;
-    widget.options?.open = _showOptions;
+    widget.options
+      ?..open = _showOptions
+      ..reload = () {
+        if (mounted) _load(reset: true);
+      };
     if (widget.searchController != null) {
       _search.addListener(_externalTyped);
     }
@@ -2044,7 +2054,7 @@ class _GalleryScreenState extends State<GalleryScreen>
                   // half screens beyond means the thumbnails are fetched (or
                   // read from the phone) before they are reached, which is
                   // what keeps Google Photos' grid full while scrolling.
-                  cacheExtent: MediaQuery.sizeOf(context).height * 1.5,
+                  scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
                   slivers: [
                     if (!widget.embedded)
                       SliverAppBar.large(title: const Text('Photos')),
@@ -2177,12 +2187,44 @@ class _GalleryScreenState extends State<GalleryScreen>
                     // `false` the child takes its own height and the sliver scrolls
                     // when the message is taller than the gap, instead of being
                     // clipped to it.
+                    // OFFLINE, BUT THE PHOTOS ARE ALREADY HERE. When the grid
+                    // was drawn from what the phone holds (grid_snapshot.dart,
+                    // thumb_cache.dart), a failed refresh is a one-line note
+                    // above it, not a screen that hides the pictures — which
+                    // is what Google Photos does with no signal.
+                    if (_error != null && _photos.isNotEmpty)
+                      SliverToBoxAdapter(
+                        key: const ValueKey('grid-offline-note'),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+                          child: Row(
+                            children: [
+                              Icon(Icons.cloud_off_outlined,
+                                  size: 18,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Offline — showing photos saved on this phone',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => _load(reset: true),
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     if (_loading)
                       const SliverFillRemaining(
                         hasScrollBody: false,
                         child: Center(child: CircularProgressIndicator()),
                       )
-                    else if (_error != null)
+                    else if (_error != null && _photos.isEmpty)
                       SliverFillRemaining(
                         hasScrollBody: false,
                         child: _Message(
