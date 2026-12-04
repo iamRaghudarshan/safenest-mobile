@@ -2057,7 +2057,7 @@ class _GalleryScreenState extends State<GalleryScreen>
                   scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
                   slivers: [
                     if (!widget.embedded)
-                      SliverAppBar.large(title: const Text('Photos')),
+                      SliverAppBar.large(title: const Text('Media')),
 
                     // THE STORAGE PANEL AND THE BACKED-UP TILES USED TO BE HERE, and
                     // they are in Collections now.

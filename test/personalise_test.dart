@@ -111,8 +111,8 @@ void main() {
       expect(byKey['expenses'], 'Expense');
       // Renamed: Gallery -> Photos, Documents -> Drive. Both still one word,
       // which is the rule this test actually guards.
-      expect(byKey['gallery'], 'Photos');
-      expect(byKey['documents'], 'Drive');
+      expect(byKey['gallery'], 'Media');
+      expect(byKey['documents'], 'Files');
       for (final label in byKey.values) {
         expect(label.contains(' '), isFalse, reason: '"$label" is two words');
       }

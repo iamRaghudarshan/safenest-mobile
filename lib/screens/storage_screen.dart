@@ -34,8 +34,8 @@ String formatBytes(num b) {
 }
 
 const _moduleLabels = <String, String>{
-  'gallery': 'Photos',
-  'documents': 'Drive',
+  'gallery': 'Media',
+  'documents': 'Files',
   'avatars': 'Profile pictures',
 };
 

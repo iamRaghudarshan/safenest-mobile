@@ -296,24 +296,18 @@ ModuleSpec? moduleByKey(String key) {
 /// gallery's album picker and vivid Home. Eight copies of a word is eight
 /// chances for a rename to be seven-eighths done.
 String moduleName(String key) => switch (key) {
-      // Drive, not Documents. It holds folders, versions and a trash, which is
-      // what people already understand by the word.
-      'documents' => 'Drive',
-      // The full name where there is room to say it.
-      'gallery' => 'Photos & videos',
+      // "Files" and "Media" everywhere, phone and web alike, at the owner's
+      // request (4 Dec 2026): Files holds folders, versions and a trash;
+      // Media holds photos and videos.
+      'documents' => 'Files',
+      'gallery' => 'Media',
       _ => _specName(key),
     };
 
 /// The same module in a space too tight for the full name — a navigation tab
-/// beside five one-word labels, or a chip.
-///
-/// Only differs where the full name is long. "Photos" rather than "Photos &
-/// videos": one word, it fits, and it is what Google Photos calls itself while
-/// holding both.
-String moduleShortName(String key) => switch (key) {
-      'gallery' => 'Photos',
-      _ => moduleName(key),
-    };
+/// beside five one-word labels, or a chip. Both names are one word now, so
+/// this matches moduleName; it stays so callers need not change.
+String moduleShortName(String key) => moduleName(key);
 
 String _specName(String key) {
   for (final m in kModules) {

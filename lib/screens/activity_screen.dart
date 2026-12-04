@@ -104,11 +104,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
   /// the server sent one, because it already knows the difference between a
   /// photo and a policy better than a lookup table here does.
   static const _moduleNames = <String, String>{
-    'photo': 'Photos',
-    'gallery': 'Photos',
-    'album': 'Photos',
-    'person': 'Photos',
-    'document': 'Drive',
+    'photo': 'Media',
+    'gallery': 'Media',
+    'album': 'Media',
+    'person': 'Media',
+    'document': 'Files',
     'vault': 'Vault',
     'card': 'Cards',
     'loan': 'Loans',

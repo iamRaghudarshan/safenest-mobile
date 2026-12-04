@@ -88,7 +88,7 @@ List<({String key, String label, IconData icon, Color colour})> shortcutChoices(
 String _short(String label) => switch (label) {
       'Expenses' => 'Expense',
       'Reminders' => 'Reminder',
-      // 'Drive' needs no shortening — it was 'Documents' => 'Files' before
+      // 'Files' needs no shortening — it was 'Documents' => 'Files' before
       // the rename, and a second name for the same thing is how a product
       // ends up called three things on three screens.
 

@@ -1052,7 +1052,7 @@ class _Counts extends StatelessWidget {
       child: Row(children: [
         _One(
             value: photos,
-            label: 'Photos',
+            label: 'Media',
             colour: t.module('gallery'),
             icon: Icons.photo_outlined,
             onTap: onPhotos),

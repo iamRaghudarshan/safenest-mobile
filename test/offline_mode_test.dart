@@ -192,9 +192,9 @@ void main() {
 
       expect(find.text('Expenses'), findsOneWidget);
       expect(find.text('Vault'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Photos'), 200,
+      await tester.scrollUntilVisible(find.text('Media'), 200,
           scrollable: find.byType(Scrollable).first);
-      expect(find.text('Photos'), findsOneWidget);
+      expect(find.text('Media'), findsOneWidget);
       expect(find.textContaining('too large to hold twice'), findsOneWidget);
     });
 

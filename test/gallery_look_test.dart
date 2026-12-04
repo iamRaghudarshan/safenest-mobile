@@ -308,14 +308,14 @@ void main() {
       await tester.pump();
 
       final tops = <String, double>{};
-      for (final label in ['Photos & videos', 'Drive', 'Expenses']) {
+      for (final label in ['Media', 'Files', 'Expenses']) {
         final f = find.text(label);
         expect(f, findsOneWidget, reason: '$label should be on the grid');
         tops[label] = tester.getTopLeft(f).dy;
       }
-      expect(tops['Expenses'], closeTo(tops['Drive']!, 0.5),
+      expect(tops['Expenses'], closeTo(tops['Files']!, 0.5),
           reason: 'a tile with no count must not sit lower than its row');
-      expect(tops['Photos & videos'], closeTo(tops['Drive']!, 0.5));
+      expect(tops['Media'], closeTo(tops['Files']!, 0.5));
     });
 
     testWidgets('the rows are packed, not spread', (tester) async {

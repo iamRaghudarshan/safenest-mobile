@@ -42,7 +42,7 @@ class PhotosHome extends StatefulWidget {
 class _PhotosHomeState extends State<PhotosHome> {
   int _tab = 0;
 
-  static const _labels = ['Photos', 'Collections'];
+  static const _labels = ['All', 'Collections'];
 
   /// The backup service is OWNED here, not by the backup screen, so the status
   /// strip below the tabs and the full screen show one and the same run. Created

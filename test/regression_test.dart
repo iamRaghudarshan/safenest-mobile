@@ -98,7 +98,7 @@ void main() {
       // and the backed-up grid's Photos tile — and the lazy fix is
       // `findsWidgets`, which would also pass if the TAB disappeared and only
       // the tile remained. Losing a tab is the exact bug this file exists for.
-      for (final label in ['Photos', 'Collections']) {
+      for (final label in ['All', 'Collections']) {
         expect(
             find.descendant(
                 of: find.byType(Segmented), matching: find.text(label)),

@@ -19,8 +19,8 @@ import 'package:safenest/widgets/home_shortcuts_sheet.dart';
 void main() {
   group('what the modules are called', () {
     test('Documents is Drive and Gallery is Photos & videos', () {
-      expect(moduleName('documents'), 'Drive');
-      expect(moduleName('gallery'), 'Photos & videos');
+      expect(moduleName('documents'), 'Files');
+      expect(moduleName('gallery'), 'Media');
     });
 
     test('but their keys are untouched', () {
@@ -35,11 +35,11 @@ void main() {
 
     test('the short name fits a tab, the full one does not', () {
       // Five one-word neighbours sit beside it in the bottom bar.
-      expect(moduleShortName('gallery'), 'Photos');
+      expect(moduleShortName('gallery'), 'Media');
       expect(moduleShortName('gallery').contains(' '), isFalse);
-      expect(moduleShortName('documents'), 'Drive');
-      expect(moduleName('gallery').contains(' '), isTrue,
-          reason: 'the full name is the one with room to say "videos"');
+      expect(moduleShortName('documents'), 'Files');
+      expect(moduleName('gallery'), 'Media',
+          reason: 'one word everywhere since the Media/Files rename');
     });
 
     test('a module with no special name falls back to its spec', () {
@@ -95,8 +95,8 @@ void main() {
 
     test('the shortcut labels follow the rename', () {
       final byKey = {for (final c in shortcutChoices()) c.key: c.label};
-      expect(byKey['gallery'], 'Photos');
-      expect(byKey['documents'], 'Drive');
+      expect(byKey['gallery'], 'Media');
+      expect(byKey['documents'], 'Files');
       // One word under an icon, which is all the width there is.
       for (final label in byKey.values) {
         expect(label.contains(' '), isFalse, reason: '"$label" is two words');

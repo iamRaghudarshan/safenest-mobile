@@ -77,7 +77,7 @@ const offlineModules = <OfflineNote>[
   OfflineNote('notes', 'Notes', null),
 
   // And these three, each for a reason that is not going to change.
-  OfflineNote('gallery', 'Photos',
+  OfflineNote('gallery', 'Media',
       'Your library is far too large to hold twice. Backing up photos already '
           'has its own screen.'),
   // Half offline, and the reason says which half. Scanning works with the
@@ -85,7 +85,7 @@ const offlineModules = <OfflineNote>[
   // the next sync. OPENING a document you saved earlier still needs the
   // computer, because those files are fetched when you tap them; holding the
   // whole library here is a different and much larger thing.
-  OfflineNote('documents', 'Drive',
+  OfflineNote('documents', 'Files',
       'You can scan without your computer — the pages wait here and go on the '
           'next sync. Opening documents you saved earlier still needs it.'),
 ];

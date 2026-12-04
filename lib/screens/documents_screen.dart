@@ -1500,7 +1500,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   static const _fileTypes = <(String, String)>[
     ('pdf', 'PDFs'),
     ('image', 'Images'),
-    ('doc', 'Drive'),
+    ('doc', 'Documents'),
     ('sheet', 'Spreadsheets'),
     ('slides', 'Slides'),
     ('archive', 'Archives'),

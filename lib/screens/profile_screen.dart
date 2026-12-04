@@ -312,7 +312,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
 
           SettingsGroup(
-            title: 'Photos',
+            title: 'Media',
             footer: 'Backing up copies everything on this phone to your own '
                 'computer. Photos already there are skipped.',
             children: [

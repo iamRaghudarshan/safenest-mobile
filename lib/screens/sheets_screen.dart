@@ -37,7 +37,7 @@ String sheetWhyNot(String ext) {
   final e = ext.toLowerCase();
   if (e == 'xls') return 'Old .xls — save it as .xlsx in Excel to edit it';
   if (e == 'ods' || e == 'numbers') return '.$e — export it as .xlsx to edit it';
-  return 'Can be opened from Drive';
+  return 'Can be opened from Files';
 }
 
 String _size(num? b) {
@@ -147,7 +147,7 @@ class _SheetsScreenState extends State<SheetsScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              'It is filed in Drive as an .xlsx, so you can open it in Excel '
+              'It is filed in Files as an .xlsx, so you can open it in Excel '
               'any time.',
               style: Theme.of(ctx).textTheme.bodySmall,
             ),
@@ -249,12 +249,12 @@ class _SheetsScreenState extends State<SheetsScreen> {
                   : _Empty(
                       icon: Icons.table_chart_outlined,
                       text: 'No spreadsheets yet.\n\nTap New to start one, or '
-                          'upload an Excel file in Drive and it appears here.',
+                          'upload an Excel file in Files and it appears here.',
                       action: OutlinedButton(
                         onPressed: () => Navigator.of(context).push(
                             MaterialPageRoute(
                                 builder: (_) => const DocumentsScreen())),
-                        child: const Text('Open Drive'),
+                        child: const Text('Open Files'),
                       ),
                     )
             else
