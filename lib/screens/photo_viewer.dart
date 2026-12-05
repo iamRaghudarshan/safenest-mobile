@@ -24,6 +24,7 @@ import 'package:provider/provider.dart';
 import '../api.dart';
 import '../sharing.dart';
 import '../widgets/pill.dart';
+import '../widgets/sn_name_dialog.dart' show showSnConfirm;
 import '../widgets/video_page.dart';
 import '../theme.dart';
 import '../thumb_cache.dart';
@@ -121,27 +122,16 @@ class _PhotoViewerState extends State<PhotoViewer> {
 
   Future<void> _trash() async {
     final p = _photos[_index];
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Move to trash?'),
-        content: const Text(
-          'It stays in the trash on your computer until you empty it, and it '
-          'is still on this phone either way.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Move to trash'),
-          ),
-        ],
-      ),
+    // The kit's small confirm, as every other "are you sure" in Media.
+    final ok = await showSnConfirm(
+      context,
+      title: 'Move to the bin?',
+      message: 'It stays in the bin on your computer for 30 days, and it is '
+          'still on this phone either way.',
+      confirmLabel: 'Move to bin',
+      cancelLabel: 'Keep',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     try {
       await context.read<Session>().api.delete('/api/gallery/${p.id}');
       widget.onChanged?.call();
@@ -817,27 +807,16 @@ class _InfoSheetState extends State<_InfoSheet> {
     final id = (person['id'] as num?)?.toInt();
     if (id == null) return;
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Remove ${person['name'] ?? 'them'} from this photo?'),
-        content: const Text(
-          'Only this photo stops being theirs. They stay in People, and '
+    final ok = await showSnConfirm(
+      context,
+      title: 'Remove ${person['name'] ?? 'them'} from this photo?',
+      message: 'Only this photo stops being theirs. They stay in People, and '
           'every other photo of them is untouched.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Remove',
+      cancelLabel: 'Keep',
+      danger: false,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     try {
       await widget.api.post('/api/gallery/${photo.id}/untag', {
         'person_id': id,

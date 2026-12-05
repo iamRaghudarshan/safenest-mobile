@@ -594,6 +594,20 @@ String backupLineText(
   return '${count}all backed up · ${_ago(lastRun, now ?? DateTime.now())}';
 }
 
+/// The Media banner's count line, as the web's band words it: "1,234 photos ·
+/// 56 videos", "1 photo", "No photos yet" — null while nothing is known, so
+/// the banner shows no line rather than a zero it has not measured.
+String? mediaCountLine(int? total, int? videos) {
+  if (total == null) return null;
+  if (total <= 0) return 'No photos yet';
+  final v = (videos ?? 0).clamp(0, total);
+  final p = total - v;
+  return [
+    if (p > 0) '${_thousands(p)} ${p == 1 ? 'photo' : 'photos'}',
+    if (v > 0) '${_thousands(v)} ${v == 1 ? 'video' : 'videos'}',
+  ].join(' · ');
+}
+
 String _thousands(int n) {
   final s = '$n';
   final b = StringBuffer();
@@ -650,7 +664,7 @@ class BackupStatusLine extends StatelessWidget {
                 const SizedBox(width: 5),
                 Flexible(
                   child: Text(
-                    backupLineText(total, p, lastRun),
+                    _capital(backupLineText(total, p, lastRun)),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white, fontSize: 13),
@@ -679,6 +693,11 @@ class BackupStatusLine extends StatelessWidget {
     );
   }
 }
+
+/// Without a count in front ("all backed up · 5 min ago") the line starts a
+/// sentence, so it starts with a capital.
+String _capital(String s) =>
+    s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
 /// The search box, shown IN PLACE OF the title once the search icon is tapped
 /// — as Google Photos does it. A full-width bar sat on the header all the

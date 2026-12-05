@@ -17,12 +17,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:safenest/screens/gallery_screen.dart';
 import 'package:safenest/theme.dart';
+import 'package:safenest/widgets/media_group.dart';
 
 GalleryStickyHeader _header({bool monthOnly = true, bool allSelected = false}) =>
     GalleryStickyHeader(
       day: DateTime(2026, 10),
       monthOnly: monthOnly,
       allSelected: allSelected,
+      // Not 0: the count pill would then match the first tile's "0" below.
+      count: 999,
       onToggle: () {},
     );
 
@@ -81,11 +84,13 @@ void main() {
       // Measured from the Material the header draws, which is the thing whose
       // height was 44. `find.byType(Material)` also matches the MaterialApp's
       // own, so this takes the one inside the header.
+      // Since the light Media bars (5 Dec 2026) the header is one
+      // MediaGroupHeader, whose root is the thing that must match.
       final inside = find.descendant(
           of: find.byType(SliverPersistentHeader),
-          matching: find.byType(Material));
-      expect(inside, findsWidgets);
-      expect(tester.getSize(inside.last).height, d.maxExtent,
+          matching: find.byType(MediaGroupHeader));
+      expect(inside, findsOneWidget);
+      expect(tester.getSize(inside).height, d.maxExtent,
           reason: 'the built content must be exactly the declared extent, '
               'not the 44 its text and padding happen to add up to');
     });
@@ -94,7 +99,8 @@ void main() {
         (tester) async {
       await tester.pumpWidget(_scroller(tiles: 5));
       await tester.pumpAndSettle();
-      expect(find.text('October'), findsOneWidget);
+      // Worded as the web words a month: name and year.
+      expect(find.text('October 2026'), findsOneWidget);
       expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
     });
 

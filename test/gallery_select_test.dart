@@ -265,9 +265,11 @@ void main() {
     });
   });
 
-  group('Recently deleted', () {
-    testWidgets('lays out and everything is selectable immediately',
-        (tester) async {
+  // The Media bin is the shared SnBinView since 5 Dec 2026 (the web's
+  // BinView): each photo carries its own Restore and Delete forever, and the
+  // banner has Restore all and Empty bin.
+  group('the bin', () {
+    testWidgets('lays out with its count and the photos', (tester) async {
       tester.view.physicalSize = const Size(375, 667);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -276,10 +278,10 @@ void main() {
       await tester.pump();
 
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('6 photos'), findsOneWidget);
-      // No long-press ceremony here: there is nothing else to do with a
-      // deleted photo but pick it.
+      expect(find.text('6 photos'), findsOneWidget);
       expect(find.byType(PhotoTile), findsWidgets);
+      expect(find.text('Restore all'), findsOneWidget);
+      expect(find.text('Empty bin'), findsOneWidget);
     });
 
     testWidgets('empty says the deletion is still reversible', (tester) async {
@@ -290,10 +292,10 @@ void main() {
       await tester.pumpWidget(_wrap(const TrashScreen(initialPhotos: [])));
       await tester.pump();
       expect(tester.takeException(), isNull);
-      expect(find.text('Nothing deleted'), findsOneWidget);
+      expect(find.text('The bin is empty'), findsOneWidget);
     });
 
-    testWidgets('selecting reveals Put back and Delete', (tester) async {
+    testWidgets('delete forever asks first, naming what goes', (tester) async {
       tester.view.physicalSize = const Size(375, 812);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -301,14 +303,13 @@ void main() {
       await tester.pumpWidget(_wrap(TrashScreen(initialPhotos: _photos(3))));
       await tester.pump();
 
-      await tester.tap(find.byType(PhotoTile).first);
-      await tester.pump();
-
-      expect(find.text('1 selected'), findsOneWidget);
-      // Restore is the FILLED button and permanent delete is the outlined one:
-      // the reversible action should be the easy one to hit.
-      expect(find.text('Put back'), findsOneWidget);
-      expect(find.text('Delete'), findsOneWidget);
+      await tester.tap(find.byTooltip('Delete forever').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete forever?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PhotoTile), findsNWidgets(3),
+          reason: 'cancelling removes nothing');
     });
   });
 

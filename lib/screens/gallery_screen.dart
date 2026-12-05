@@ -41,7 +41,10 @@ import '../widgets/face_circle.dart';
 import '../widgets/people_strip.dart';
 import '../sharing.dart';
 import '../widgets/date_scrubber.dart';
+import '../widgets/media_group.dart';
 import '../widgets/selection_bar.dart';
+import '../widgets/sn_name_dialog.dart' show showSnConfirm;
+import '../widgets/sn_selection_bar.dart';
 import '../widgets/photo_tile.dart';
 import '../thumb_cache.dart';
 import '../widgets/brand_button.dart';
@@ -396,6 +399,23 @@ class _GalleryScreenState extends State<GalleryScreen>
   /// each photo and dense enough to cover a day at a glance.
   static const _colChoices = [2, 3, 4, 5, 7];
   int _cols = 4;
+
+  /// Days, Months or Years (the web's GroupSwitch), remembered between visits.
+  MediaGroup _group = MediaGroup.day;
+
+  /// Columns actually drawn: the pinch's choice, a size denser per step from
+  /// days to months to years — a month or a year heads far more photos, and
+  /// keeping day-sized tiles under it is how a year becomes a long scroll.
+  int get _gridCols {
+    final i = _colChoices.indexOf(_cols) + mediaGroupDensityStep(_group);
+    return _colChoices[i.clamp(0, _colChoices.length - 1)];
+  }
+
+  void _setGroup(MediaGroup g) {
+    if (g == _group) return;
+    setState(() => _group = g);
+    MediaGroupPref.save(g);
+  }
 
   /// A one-per-row list instead of the grid — the "List" view. Pinch still works
   /// on the grid; this is the explicit alternative the view switcher offers.
@@ -1239,29 +1259,17 @@ class _GalleryScreenState extends State<GalleryScreen>
 
   Future<void> _deleteSelected() async {
     final n = _selected.length;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Delete $n ${n == 1 ? "photo" : "photos"}?'),
-        // Not destructive, and saying so is the difference between somebody
-        // tapping it and somebody backing out of a screen they wanted.
-        content: const Text(
-          'They go to Recently deleted, where you can put them back. '
+    final ok = await showSnConfirm(
+      context,
+      title: 'Delete $n ${n == 1 ? "photo" : "photos"}?',
+      // Not destructive, and saying so is the difference between somebody
+      // tapping it and somebody backing out of a screen they wanted.
+      message: 'They go to the bin, where you can put them back. '
           'Nothing is removed from this phone — only from your computer.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete',
+      cancelLabel: 'Keep',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     final api = context.read<Session>().api;
     await _run(
       'Deleted',
@@ -1360,27 +1368,15 @@ class _GalleryScreenState extends State<GalleryScreen>
   /// are untouched, and only the timeline stops showing it.
   Future<void> _archiveSelected() async {
     final n = _selected.length;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Archive $n ${n == 1 ? "photo" : "photos"}?'),
-        content: const Text(
-          'They leave the timeline and stay in your library — search, '
+    final ok = await showSnConfirm(
+      context,
+      title: 'Archive $n ${n == 1 ? "photo" : "photos"}?',
+      message: 'They leave the timeline and stay in your library — search, '
           'albums and people still find them. Nothing is deleted.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Archive'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Archive',
+      danger: false,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     final api = context.read<Session>().api;
     await _run('Archived', (ids) async {
       // Archive has its OWN bulk route rather than an action on /bulk, so it
@@ -1475,6 +1471,9 @@ class _GalleryScreenState extends State<GalleryScreen>
     });
     _load(reset: true);
     _loadPeople();
+    MediaGroupPref.load().then((g) {
+      if (mounted && g != _group) setState(() => _group = g);
+    });
     // AFTER THE FIRST FRAME, not during it. The panel is a header on a screen
     // whose job is photographs, and two more requests on the launch path is
     // exactly the kind of thing that was just taken off it.
@@ -1870,17 +1869,12 @@ class _GalleryScreenState extends State<GalleryScreen>
     }
   }
 
-  /// Photos into days. Anything without a date goes under "Undated" rather than
-  /// being dropped — a photo you cannot see is worse than one filed oddly.
-  /// Zoomed out, the grouping widens to the MONTH.
-  ///
-  /// Day headers are right at two or three across, where a day is a row or
-  /// two. At seven across a day is often a single half-empty row, so the
-  /// screen becomes more header than photograph and scrolling a year takes
-  /// hundreds of them. Pinching out is a request to see more at once, and
-  /// keeping day headers is the one thing that stops it delivering that.
-  bool get _byMonth => _cols >= 5;
-
+  /// Photos into days, months or years — the Days/Months/Years switch, which
+  /// replaced the old rule of widening to months once zoomed out to five
+  /// across. Anything without a date goes under "No date" rather than being
+  /// dropped — a photo you cannot see is worse than one filed oddly. The rule
+  /// itself is pure and tested: see media_group.dart.
+  //
   // Memoised, because build() reads it every frame. Grouping thousands of photos
   // into days and sorting the keys on each rebuild — and a rebuild fires on every
   // drag-select move, pinch and page-append — was the scroll stutter. The result
@@ -1889,7 +1883,7 @@ class _GalleryScreenState extends State<GalleryScreen>
   // reset that happens to return the same COUNT (different photos, same length).
   List<DayGroup>? _groupCache;
   int _groupKeyLen = -1;
-  bool _groupKeyByMonth = false;
+  MediaGroup _groupKeyGroup = MediaGroup.day;
   bool _groupKeyOldest = false;
   Photo? _groupKeyFirst;
   Photo? _groupKeyLast;
@@ -1900,31 +1894,23 @@ class _GalleryScreenState extends State<GalleryScreen>
     final last = n > 0 ? _photos.last : null;
     if (_groupCache != null &&
         _groupKeyLen == n &&
-        _groupKeyByMonth == _byMonth &&
+        _groupKeyGroup == _group &&
         _groupKeyOldest == _oldestFirst &&
         identical(_groupKeyFirst, first) &&
         identical(_groupKeyLast, last)) {
       return _groupCache!;
     }
-    final map = <DateTime, List<Photo>>{};
-    for (final p in _photos) {
-      final t = p.takenAt;
-      final d = t == null
-          ? DateTime.fromMillisecondsSinceEpoch(0)
-          : _byMonth
-          ? DateTime(t.year, t.month)
-          : DateTime(t.year, t.month, t.day);
-      map.putIfAbsent(d, () => []).add(p);
-    }
-    // Day/month headers run newest-first by default, oldest-first when that sort
-    // is chosen — matching the order the photos themselves came back in, so the
+    // Headers run newest-first by default, oldest-first when that sort is
+    // chosen — matching the order the photos themselves came back in, so the
     // headers and the tiles under them agree.
-    final keys = map.keys.toList()
-      ..sort((a, b) => _oldestFirst ? a.compareTo(b) : b.compareTo(a));
-    final result = [for (final k in keys) DayGroup(k, map[k]!)];
+    final result = [
+      for (final b in groupByDate<Photo>(_photos, (p) => p.takenAt, _group,
+          oldestFirst: _oldestFirst))
+        DayGroup(b.key, b.items),
+    ];
     _groupCache = result;
     _groupKeyLen = n;
-    _groupKeyByMonth = _byMonth;
+    _groupKeyGroup = _group;
     _groupKeyOldest = _oldestFirst;
     _groupKeyFirst = first;
     _groupKeyLast = last;
@@ -1963,22 +1949,6 @@ class _GalleryScreenState extends State<GalleryScreen>
         if (!didPop && _selecting) _clearSelection();
       },
       child: Scaffold(
-        // The action bar only exists while something is selected, and it sits at
-        // the BOTTOM — on a phone the top of the screen is out of thumb reach,
-        // and these are the actions you take repeatedly.
-        bottomNavigationBar: _selecting
-            ? SelectionBar(
-                count: _selected.length,
-                busy: _busy,
-                onClear: _clearSelection,
-                onSelectAll: _selectAllLoaded,
-                onDelete: _deleteSelected,
-                onAlbum: _addToAlbum,
-                onFavourite: _favouriteSelected,
-                onArchive: _archiveSelected,
-                onShare: _shareSelected,
-              )
-            : null,
         // PRESS AND DRAG TO SELECT, the way every photo app does it.
         //
         // Selecting a holiday meant tapping forty times. The long-press already
@@ -2287,12 +2257,20 @@ class _GalleryScreenState extends State<GalleryScreen>
                         ),
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+                          padding: const EdgeInsets.fromLTRB(12, 0, 8, 6),
                           child: Row(
                             children: [
+                              // Days | Months | Years — remembered, as on the web.
+                              MediaGroupSwitch(
+                                value: _group,
+                                onChanged: _setGroup,
+                              ),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
                                   _countLabel(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ),
@@ -2349,7 +2327,11 @@ class _GalleryScreenState extends State<GalleryScreen>
                               pinned: true,
                               delegate: GalleryStickyHeader(
                                 day: g.day,
-                                monthOnly: _byMonth,
+                                group: _group,
+                                count: g.photos.length,
+                                videos: _group == MediaGroup.day
+                                    ? 0
+                                    : g.photos.where((p) => p.isVideo).length,
                                 allSelected:
                                     g.photos.isNotEmpty &&
                                     g.photos.every(
@@ -2387,7 +2369,7 @@ class _GalleryScreenState extends State<GalleryScreen>
                                       // changing, which is the whole point.
                                       gridDelegate:
                                           SliverGridDelegateWithFixedCrossAxisCount(
-                                            crossAxisCount: _cols,
+                                            crossAxisCount: _gridCols,
                                             mainAxisSpacing: 2,
                                             crossAxisSpacing: 2,
                                           ),
@@ -2446,13 +2428,66 @@ class _GalleryScreenState extends State<GalleryScreen>
                             child: Center(child: CircularProgressIndicator()),
                           ),
                         ),
-                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                      // Room under the last row for the floating selection
+                      // bar, so it never sits over photos that cannot scroll
+                      // out from beneath it.
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: _selecting ? 104 : 24),
+                      ),
                     ],
                   ],
                 ),
               ),
             ),
             DateScrubber(controller: _scroll, labelAt: _dateAtFraction),
+            // THE FLOATING SELECTION BAR — the web's `.selbar` with labelled
+            // SelAct buttons. Only while selecting, and at the BOTTOM: on a
+            // phone the top of the screen is out of thumb reach, and these are
+            // the actions taken repeatedly. Every action carries its word, so
+            // nobody has to guess what a symbol does.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: SnSelectionBar(
+                key: const ValueKey('media-selection-bar'),
+                visible: _selecting,
+                count: _selected.length,
+                countLabel: _selected.isEmpty ? 'Select photos' : null,
+                busy: _busy,
+                onClose: _clearSelection,
+                onSelectAll: _selectAllLoaded,
+                actions: [
+                  SnSelAction(
+                    icon: Icons.ios_share,
+                    label: 'Share',
+                    onTap: _selected.isEmpty ? null : _shareSelected,
+                  ),
+                  SnSelAction(
+                    icon: Icons.photo_album_outlined,
+                    label: 'Album',
+                    onTap: _selected.isEmpty ? null : _addToAlbum,
+                  ),
+                  SnSelAction(
+                    icon: Icons.star_outline_rounded,
+                    // "Star", not "Favourite": five labels share a 360dp bar.
+                    label: 'Star',
+                    onTap: _selected.isEmpty ? null : _favouriteSelected,
+                  ),
+                  SnSelAction(
+                    icon: Icons.archive_outlined,
+                    label: 'Archive',
+                    onTap: _selected.isEmpty ? null : _archiveSelected,
+                  ),
+                  SnSelAction(
+                    icon: Icons.delete_outline_rounded,
+                    label: 'Delete',
+                    danger: true,
+                    onTap: _selected.isEmpty ? null : _deleteSelected,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -2470,127 +2505,66 @@ class _GalleryScreenState extends State<GalleryScreen>
 class GalleryStickyHeader extends SliverPersistentHeaderDelegate {
   GalleryStickyHeader({
     required this.day,
-    required this.monthOnly,
+    this.monthOnly = false,
+    MediaGroup? group,
     required this.allSelected,
     required this.onToggle,
-  });
+    this.count = 0,
+    this.videos = 0,
+  }) : group = group ?? (monthOnly ? MediaGroup.month : MediaGroup.day);
   final DateTime day;
+
+  /// Older spelling of `group: MediaGroup.month`, kept for callers and tests.
   final bool monthOnly;
+  final MediaGroup group;
   final bool allSelected;
   final VoidCallback onToggle;
 
+  /// How many items the group holds — the count pill and "Select all N".
+  final int count;
+
+  /// How many of them are videos, for the "312 photos · 14 videos" line under
+  /// a month or year (the web shows it only there, never per day).
+  final int videos;
+
+  /// Day bars are the compact size; a month or year heads far more photos and
+  /// is a size up, as on the web (32 vs 38 there, plus touch room here).
+  double get _extent => group == MediaGroup.day ? 44 : 48;
+
   @override
-  double get minExtent => 46;
+  double get minExtent => _extent;
   @override
-  double get maxExtent => 46;
+  double get maxExtent => _extent;
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlaps) {
-    final cs = Theme.of(context).colorScheme;
-    // THE CHILD MUST FILL THE EXTENT THIS DELEGATE DECLARES, and this SizedBox
-    // is what guarantees it rather than leaving the two to agree by arithmetic.
+    // THE CHILD MUST FILL THE EXTENT THIS DELEGATE DECLARES, and the header's
+    // own SizedBox is what guarantees it rather than leaving the two to agree
+    // by arithmetic.
     //
-    // Without it the row measured 44 against a declared maxExtent of 46 —
-    // titleMedium's 24, plus _DayHeader's 11 above and 9 below — and that
-    // two-point disagreement stopped the viewport laying out EVERY SLIVER
-    // AFTER THIS ONE. The photo grid and the trailing spacer came back with a
-    // null geometry, maxScrollExtent collapsed to 0, and NO EXCEPTION WAS
-    // THROWN ANYWHERE. The Gallery drew its header and not one photograph.
-    //
-    // A plain Container in place of this content behaves, because it expands to
-    // fill; that is the entire difference, and it is what made the defect look
-    // like a rendering fault rather than a sizing one.
-    return SizedBox(
+    // A row that measured 44 against a declared maxExtent of 46 once stopped
+    // the viewport laying out EVERY SLIVER AFTER THIS ONE: the photo grid came
+    // back with a null geometry, maxScrollExtent collapsed to 0, and NO
+    // EXCEPTION WAS THROWN ANYWHERE. The Gallery drew its header and not one
+    // photograph. sticky_header_test.dart pins it.
+    return MediaGroupHeader(
       height: maxExtent,
-      child: ClipRect(
-        child: Material(
-          color: cs.surface,
-          child: Row(
-            children: [
-              // Grab the whole section at once — every photo of this day (or month,
-              // zoomed out) — the way Google Photos lets you select a day from its
-              // header. Filled and coloured when the section is fully selected.
-              InkResponse(
-                onTap: onToggle,
-                radius: 22,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 2, 0),
-                  child: Icon(
-                    allSelected
-                        ? Icons.check_circle
-                        : Icons.radio_button_unchecked,
-                    size: 21,
-                    color: allSelected
-                        ? cs.primary
-                        : cs.outline.withValues(alpha: 0.55),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _DayHeader(day: day, monthOnly: monthOnly),
-              ),
-            ],
-          ),
-        ),
-      ),
+      label: mediaGroupLabel(day, group),
+      group: group,
+      count: count,
+      sub: group == MediaGroup.day ? null : mediaMixLabel(count - videos, videos),
+      allSelected: allSelected,
+      onToggle: onToggle,
     );
   }
 
   @override
   bool shouldRebuild(covariant GalleryStickyHeader old) =>
       old.day != day ||
-      old.monthOnly != monthOnly ||
+      old.group != group ||
+      old.count != count ||
+      old.videos != videos ||
       old.allSelected != allSelected;
-}
-
-class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.day, this.monthOnly = false});
-  final DateTime day;
-  final bool monthOnly;
-
-  @override
-  Widget build(BuildContext context) {
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final label = day.millisecondsSinceEpoch == 0
-        ? 'Undated'
-        : monthOnly
-        ? (day.year == now.year
-              ? months[day.month - 1]
-              : '${months[day.month - 1]} ${day.year}')
-        : day == today
-        ? 'Today'
-        : day == today.subtract(const Duration(days: 1))
-        ? 'Yesterday'
-        : day.year == now.year
-        ? '${day.day} ${months[day.month - 1]}'
-        : '${day.day} ${months[day.month - 1]} ${day.year}';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 11, 14, 9),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(
-          context,
-        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-      ),
-    );
-  }
 }
 
 /// One face along the top of the gallery.

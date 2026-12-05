@@ -26,6 +26,7 @@ import '../theme.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/photo_tile.dart' show absoluteMedia;
 import '../widgets/photos_bold.dart';
+import '../widgets/sn_banner.dart';
 import 'backup_screen.dart';
 import 'collections_home.dart';
 import 'gallery_screen.dart';
@@ -78,6 +79,7 @@ class _PhotosHomeState extends State<PhotosHome> {
   /// The library's size for the header, the albums for Memories, and when
   /// the phone last backed up. Each on its own: one failing blanks nothing.
   int? _total;
+  int? _videos;
   List<({String name, int count, String? cover})> _albums = const [];
   DateTime? _lastRun;
 
@@ -89,6 +91,11 @@ class _PhotosHomeState extends State<PhotosHome> {
       final g = await api.get('/api/gallery', {'limit': '1'});
       if (g is Map && mounted) {
         setState(() => _total = (g['total'] as num?)?.toInt());
+      }
+      // The banner says "N photos · M videos", as the web's Media band does.
+      final v = await api.get('/api/gallery', {'limit': '1', 'kind': 'videos'});
+      if (v is Map && mounted) {
+        setState(() => _videos = (v['total'] as num?)?.toInt());
       }
     } catch (_) {
       /* the header simply shows no count */
@@ -175,14 +182,21 @@ class _PhotosHomeState extends State<PhotosHome> {
       // Collections; kept here because this is where you are standing when
       // you have just deleted something.
       IconButton(
-        tooltip: 'Recently deleted',
+        tooltip: 'Bin',
         icon: const Icon(Icons.delete_outline),
-        onPressed: () => Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => const TrashScreen())),
+        onPressed: _openBin,
       ),
     ],
   );
+
+  /// The bin, and the grid reloaded on the way back — something restored from
+  /// it belongs in the timeline straight away, not after a restart.
+  Future<void> _openBin() async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const TrashScreen()));
+    if (!mounted) return;
+    _options.reload?.call();
+  }
 
   void _openPeople() => Navigator.of(context).push(
     MaterialPageRoute(
@@ -231,11 +245,9 @@ class _PhotosHomeState extends State<PhotosHome> {
     ),
     GalleryTool(
       Icons.delete_outline,
-      'Recently deleted',
+      'Bin',
       const Color(0xFF64748B),
-      () => Navigator.of(
-        context,
-      ).push(MaterialPageRoute(builder: (_) => const TrashScreen())),
+      _openBin,
     ),
   ];
 
@@ -256,170 +268,101 @@ class _PhotosHomeState extends State<PhotosHome> {
     ),
   );
 
-  /// PHOTOS IN BOLD+, DESIGN A (chosen 2 Dec 2026): a calm header and the
-  /// photos straight after it.
+  /// THE MEDIA BANNER — the web's `.files-band.media-band` (Gallery.tsx),
+  /// ported 5 Dec 2026 over Bold+ design A.
   ///
-  /// It was seven layers before the first photo — three header buttons and a
-  /// ⋮ menu, the switch, a backup card, Memories, a search box and a row of
-  /// four small round buttons. Now: the title with ONE line saying how many
-  /// and whether they are backed up (a thin bar while a backup runs), one
-  /// search bar with one options button, the switch, and the photos. Every
-  /// option is still there, in the one sheet the options button opens.
+  /// One colourful card, the same shape as every module's banner: the photo
+  /// icon on a frosted tile, the name and its count ("1,234 photos · 56
+  /// videos"), and three frosted buttons — search, the bin, options. Under it,
+  /// whether the library is backed up (tap it to back up) and the All |
+  /// Collections switch. Search opens IN PLACE of the backup line, so the
+  /// banner is the same height either way and the photos do not jump.
+  ///
+  /// A selection no longer swaps this banner for a "3 selected" bar: the grid
+  /// floats its own labelled selection bar at the bottom, where the thumb is,
+  /// as the web's `.selbar` does.
   Widget _buildBold(BuildContext context) {
+    const colours = SnBannerColours.media;
     final c = context.skin.module('gallery');
-    final top = MediaQuery.of(context).padding.top;
+    final onGrid = _tab == 0;
     return Scaffold(
       body: Column(
         children: [
-          ListenableBuilder(
-            listenable: _selection,
-            builder: (context, _) {
-              if (_selection.active && _tab == 0) {
-                return Material(
-                  color: c,
-                  child: SafeArea(
-                    bottom: false,
-                    child: SizedBox(
-                      height: kToolbarHeight,
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Leave selection',
-                            color: Colors.white,
-                            icon: const Icon(Icons.close),
-                            onPressed: _selection.clear,
-                          ),
-                          Expanded(
-                            child: Text(
-                              _selection.count < 0
-                                  ? 'Select photos'
-                                  : '${_selection.count} selected',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.white,
-                            ),
-                            onPressed: _selection.selectAll,
-                            child: const Text('All'),
-                          ),
-                        ],
-                      ),
+          SafeArea(
+            bottom: false,
+            child: ListenableBuilder(
+              listenable: _options,
+              builder: (context, _) => SnModuleBanner(
+                key: const ValueKey('media-banner'),
+                title: moduleName('gallery'),
+                icon: Icons.photo_library_rounded,
+                colours: colours,
+                subtitle: mediaCountLine(_total, _videos),
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                actions: [
+                  if (onGrid && !_searching)
+                    SnBannerButton(
+                      key: const ValueKey('photo-search'),
+                      label: 'Search',
+                      icon: Icons.search_rounded,
+                      showLabel: false,
+                      onTap: () => setState(() => _searching = true),
+                    ),
+                  SnBannerButton(
+                    key: const ValueKey('media-bin'),
+                    label: 'Bin',
+                    icon: Icons.delete_outline_rounded,
+                    showLabel: false,
+                    onTap: _openBin,
+                  ),
+                  _Badged(
+                    count: onGrid ? _options.active : 0,
+                    ink: colours.ink,
+                    child: SnBannerButton(
+                      key: ValueKey(onGrid ? 'photo-options' : 'photo-more'),
+                      label: onGrid ? 'Options' : 'More',
+                      icon: onGrid ? Icons.tune_rounded : Icons.more_horiz_rounded,
+                      showLabel: false,
+                      onTap: onGrid ? () => _options.open?.call() : _toolsSheet,
                     ),
                   ),
-                );
-              }
-              return Container(
-                padding: EdgeInsets.fromLTRB(20, top + 12, 12, 14),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color.lerp(c, Colors.white, 0.12)!,
-                      c,
-                      const Color(0xFF4338CA),
-                    ],
-                    stops: const [0, 0.6, 1],
-                  ),
-                  borderRadius: const BorderRadius.vertical(
-                    bottom: Radius.circular(28),
-                  ),
-                ),
-                child: Column(
+                ],
+                bottom: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (_searching && _tab == 0)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ListenableBuilder(
-                          listenable: _options,
-                          builder: (context, _) => PhotoSearchField(
-                            controller: _search,
-                            smart: _options.smart,
-                            onClose: _closeSearch,
-                          ),
-                        ),
+                    if (_searching && onGrid)
+                      PhotoSearchField(
+                        controller: _search,
+                        smart: _options.smart,
+                        onClose: _closeSearch,
                       )
-                    else
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                moduleName('gallery'),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 27,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.5,
-                                ),
-                              ),
-                              if (_backup != null)
-                                ListenableBuilder(
-                                  listenable: _backup!,
-                                  builder: (context, _) => BackupStatusLine(
-                                    total: _total,
-                                    progress: _backup!.progress,
-                                    lastRun: _lastRun,
-                                    onTap: _openBackup,
-                                  ),
-                                ),
-                            ],
-                          ),
+                    else if (_backup != null)
+                      ListenableBuilder(
+                        listenable: _backup!,
+                        builder: (context, _) => BackupStatusLine(
+                          // The count is the line above; this one is only
+                          // whether it is all safely copied.
+                          total: null,
+                          progress: _backup!.progress,
+                          lastRun: _lastRun,
+                          onTap: _openBackup,
                         ),
-                        // Two round buttons, as Google Photos has them: search
-                        // opens a box in place of the title; options opens the
-                        // one sheet with every choice and tool. On Collections
-                        // there is nothing to search or filter, so only ⋮.
-                        if (_tab == 0) ...[
-                          PhotoHeaderButton(
-                            key: const ValueKey('photo-search'),
-                            tooltip: 'Search',
-                            icon: Icons.search,
-                            onTap: () => setState(() => _searching = true),
-                          ),
-                          ListenableBuilder(
-                            listenable: _options,
-                            builder: (context, _) => PhotoHeaderButton(
-                              key: const ValueKey('photo-options'),
-                              tooltip: 'Options',
-                              icon: Icons.tune,
-                              badge: _options.active,
-                              onTap: () => _options.open?.call(),
-                            ),
-                          ),
-                        ] else
-                          PhotoHeaderButton(
-                            tooltip: 'More',
-                            icon: Icons.more_vert,
-                            onTap: _toolsSheet,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: PhotoHeaderSegments(
-                        labels: _labels,
-                        index: _tab,
-                        colour: c,
-                        onChanged: (i) {
-                          setState(() => _tab = i);
-                          if (i == 1) _collections.currentState?.load();
-                        },
                       ),
+                    const SizedBox(height: 8),
+                    PhotoHeaderSegments(
+                      labels: _labels,
+                      index: _tab,
+                      colour: c,
+                      onChanged: (i) {
+                        setState(() => _tab = i);
+                        if (i == 1) _collections.currentState?.load();
+                      },
                     ),
                   ],
                 ),
-              );
-            },
+              ),
+            ),
           ),
           Expanded(
             child: IndexedStack(
@@ -628,5 +571,35 @@ class _PhotosHomeState extends State<PhotosHome> {
         ),
       ),
     );
+  }
+}
+
+/// A count in a white dot on a banner button's corner — how many filters are
+/// on, so a filtered grid never looks like a library that has lost photos.
+class _Badged extends StatelessWidget {
+  const _Badged({required this.count, required this.ink, required this.child});
+  final int count;
+  final Color ink;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 0) return child;
+    return Stack(clipBehavior: Clip.none, children: [
+      child,
+      Positioned(
+        right: -3,
+        top: -3,
+        child: IgnorePointer(
+          child: Container(
+            width: 18,
+            height: 18,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+            child: Text('$count', style: TextStyle(color: ink, fontSize: 11, fontWeight: FontWeight.w800)),
+          ),
+        ),
+      ),
+    ]);
   }
 }

@@ -10,7 +10,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
-import 'brand_button.dart';
+import 'sn_name_dialog.dart';
 
 class SelectionBar extends StatelessWidget {
   const SelectionBar({
@@ -144,19 +144,25 @@ class AlbumPicker extends StatefulWidget {
 }
 
 class _AlbumPickerState extends State<AlbumPicker> {
-  final _name = TextEditingController();
-  bool _creating = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _create() {
-    final v = _name.text.trim();
-    if (v.isEmpty) return;
-    Navigator.pop(context, {'new': true, 'name': v});
+  /// Name the new album in the kit's small dialog (the web's NameDialog), then
+  /// hand the name back. Cancelling leaves the picker open.
+  Future<void> _create() async {
+    final n = widget.count;
+    final name = await showSnNameDialog(
+      context,
+      title: 'New album',
+      label: 'Album name',
+      placeholder: 'e.g. Goa trip 2026',
+      hint: '$n ${n == 1 ? "photo goes" : "photos go"} in',
+      cta: 'Create',
+      icon: SnNameKind.album.icon,
+      iconBg: SnNameKind.album.bg,
+      iconFg: SnNameKind.album.fg,
+      tone: kModuleColours['gallery'],
+      maxLength: 120,
+    );
+    if (name == null || !mounted) return;
+    Navigator.pop(context, {'new': true, 'name': name});
   }
 
   @override
@@ -173,21 +179,7 @@ class _AlbumPickerState extends State<AlbumPicker> {
               style: theme.textTheme.titleMedium),
         ),
         const SizedBox(height: 14),
-        if (_creating) ...[
-          TextField(
-            controller: _name,
-            autofocus: true,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(labelText: 'Name of the album'),
-            onSubmitted: (_) => _create(),
-          ),
-          const SizedBox(height: 14),
-          BrandButton(label: 'Create and add', block: true, onPressed: _create),
-          const SizedBox(height: 4),
-          TextButton(
-              onPressed: () => setState(() => _creating = false),
-              child: const Text('Choose an existing album instead')),
-        ] else ...[
+        ...[
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Container(
@@ -201,7 +193,7 @@ class _AlbumPickerState extends State<AlbumPicker> {
             ),
             title: const Text('New album',
                 style: TextStyle(fontWeight: FontWeight.w700)),
-            onTap: () => setState(() => _creating = true),
+            onTap: _create,
           ),
           if (widget.albums.isNotEmpty) ...[
             const Divider(),
