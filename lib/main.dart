@@ -91,7 +91,10 @@ class _SafeNestAppState extends State<SafeNestApp> {
   /// Light, dark, or follow the phone. Remembered — a theme that resets on every
   /// launch is one nobody bothers to set. Not a secret, so SharedPreferences
   /// rather than the secure store.
-  ThemeMode _themeMode = ThemeMode.system;
+  // Light by default (the blue Bold+ look), at the owner's request on
+  // 5 Dec 2026. Dark stays one tap away in Profile, and a choice already
+  // saved is kept.
+  ThemeMode _themeMode = ThemeMode.light;
 
   Future<void> _loadThemeMode() async {
     final prefs = await SharedPreferences.getInstance();
@@ -99,7 +102,7 @@ class _SafeNestAppState extends State<SafeNestApp> {
     if (!mounted) return;
     setState(() => _themeMode = ThemeMode.values.firstWhere(
           (m) => m.name == saved,
-          orElse: () => ThemeMode.system,
+          orElse: () => ThemeMode.light,
         ));
   }
 
