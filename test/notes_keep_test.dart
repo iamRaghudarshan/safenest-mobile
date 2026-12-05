@@ -23,6 +23,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:safenest/memory/reminders.dart';
 import 'package:safenest/screens/notes_screen.dart';
 import 'package:safenest/theme.dart';
+import 'package:safenest/widgets/sn_banner.dart';
+import 'package:safenest/widgets/sn_selection_bar.dart';
 
 Map<String, dynamic> _note(
   int id,
@@ -47,11 +49,15 @@ Map<String, dynamic> _note(
       'reminder_at': remindAt?.toIso8601String(),
     };
 
-/// Scoped to the selection bar. Every card carries its own Pin and Archive
-/// buttons, so a bare tooltip finder matches two widgets and the test fails
-/// for a reason that has nothing to do with what it is checking.
-Finder _bar(String tooltip) => find.descendant(
-    of: find.byType(AppBar), matching: find.byTooltip(tooltip));
+/// Scoped to the floating selection bar. The chip row also says "Archive",
+/// so a bare text finder matches two widgets and the test fails for a reason
+/// that has nothing to do with what it is checking.
+Finder _bar(String label) => find.descendant(
+    of: find.byType(SnSelectionBar), matching: find.text(label));
+
+/// The banner's title, which the old app bar used to carry.
+Finder get _title => find.descendant(
+    of: find.byType(SnModuleBanner), matching: find.text('Notes'));
 
 Widget _app({
   required List<Map<String, dynamic>> notes,
@@ -114,7 +120,7 @@ void main() {
       expect(find.text('Rice'), findsOneWidget);
       expect(find.text('Dal'), findsOneWidget);
       expect(find.text('Oil'), findsOneWidget);
-      expect(find.text('9 ticked items'), findsOneWidget);
+      expect(find.text('+ 9 checked items'), findsOneWidget);
     });
 
     testWidgets('a finished list says so rather than showing nothing',
@@ -128,7 +134,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('All done'), findsOneWidget);
-      expect(find.text('2 ticked items'), findsOneWidget);
+      expect(find.text('+ 2 checked items'), findsOneWidget);
     });
 
     testWidgets('a reminder is on the card, not only inside the editor',
@@ -180,9 +186,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('1 selected'), findsNothing);
-      // Scoped: "Notes" is the app bar title AND a bucket chip below it.
-      expect(find.descendant(of: find.byType(AppBar), matching: find.text('Notes')),
-          findsOneWidget);
+      // Scoped: "Notes" is the banner title AND a bucket chip below it.
+      expect(_title, findsOneWidget);
     });
 
     testWidgets('the whole selection is acted on in ONE request',
@@ -233,11 +238,10 @@ void main() {
 
       await tester.longPress(find.text('One'));
       await tester.pumpAndSettle();
-      await tester.tap(_bar('Stop selecting'));
+      await tester.tap(find.byTooltip('Clear selection'));
       await tester.pumpAndSettle();
 
-      expect(find.descendant(of: find.byType(AppBar), matching: find.text('Notes')),
-          findsOneWidget);
+      expect(_title, findsOneWidget);
       expect(find.text('1 selected'), findsNothing);
     });
 
@@ -248,7 +252,7 @@ void main() {
       await tester.longPress(find.text('One'));
       await tester.pumpAndSettle();
 
-      for (final tip in ['Pin', 'Colour', 'Label', 'Archive', 'Bin']) {
+      for (final tip in ['Pin', 'Colour', 'Label', 'Archive', 'Delete']) {
         expect(_bar(tip), findsOneWidget, reason: '$tip is missing');
       }
     });
