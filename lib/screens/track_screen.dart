@@ -32,6 +32,7 @@ import '../theme.dart';
 import '../track/day.dart';
 import '../track/recorder.dart';
 import '../track/story.dart';
+import '../widgets/sn_pickers.dart';
 
 const kTrackTint = Color(0xFF1B6B50);
 
@@ -147,11 +148,11 @@ class _TrackScreenState extends State<TrackScreen> {
   }
 
   Future<void> _pickDay() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _day,
-      firstDate: DateTime(2020),
-      lastDate: _today,
+    final picked = await showSnDatePicker(
+      context,
+      initial: _day,
+      first: DateTime(2020),
+      last: _today,
     );
     if (picked == null || !mounted) return;
     setState(() => _day = DateTime(picked.year, picked.month, picked.day));
@@ -166,18 +167,18 @@ class _TrackScreenState extends State<TrackScreen> {
   /// are not looking at would leave the map and the list disagreeing with the
   /// sentence.
   Future<void> _askWhere() async {
-    final day = await showDatePicker(
-      context: context,
-      initialDate: _day,
-      firstDate: DateTime(2020),
-      lastDate: _today,
-      helpText: 'Which day?',
+    final day = await showSnDatePicker(
+      context,
+      initial: _day,
+      first: DateTime(2020),
+      last: _today,
+      label: 'Which day?',
     );
     if (day == null || !mounted) return;
-    final at = await showTimePicker(
-      context: context,
-      initialTime: const TimeOfDay(hour: 15, minute: 0),
-      helpText: 'At what time?',
+    final at = await showSnTimePicker(
+      context,
+      initial: const TimeOfDay(hour: 15, minute: 0),
+      label: 'At what time?',
     );
     if (at == null || !mounted) return;
 

@@ -29,6 +29,7 @@ import '../push.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../screens/profile_screen.dart' show SettingsGroup, SettingsRow;
+import 'sn_pickers.dart';
 
 class NotificationSettingsSection extends StatefulWidget {
   const NotificationSettingsSection({super.key, this.initial});
@@ -95,15 +96,8 @@ class _NotificationSettingsSectionState
   Future<void> _pickTime() async {
     final h = (_s?['sendHour'] as num?)?.toInt() ?? 9;
     final m = (_s?['sendMinute'] as num?)?.toInt() ?? 0;
-    final picked = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay(hour: h, minute: m),
-        // 12-hour AM/PM dial even on a 24-hour phone, matching the rest of the app.
-        builder: (context, child) => MediaQuery(
-              data:
-                  MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
-              child: child!,
-            ));
+    final picked =
+        await showSnTimePicker(context, initial: TimeOfDay(hour: h, minute: m));
     if (picked == null) return;
     await _save({'sendHour': picked.hour, 'sendMinute': picked.minute});
   }

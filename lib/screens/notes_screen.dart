@@ -15,6 +15,7 @@ import '../offline/records.dart';
 import '../theme.dart';
 import '../widgets/bold_empty.dart';
 import '../session.dart';
+import '../widgets/sn_pickers.dart';
 
 // Keep's pastels; text on a coloured card is forced dark to suit them.
 const _colors = <String, Color?>{
@@ -1358,20 +1359,20 @@ class _NoteEditorState extends State<_NoteEditor> {
 
   Future<void> _pickReminder() async {
     final now = DateTime.now();
-    final day = await showDatePicker(
-      context: context,
-      initialDate: _remindAt ?? now.add(const Duration(days: 1)),
+    final day = await showSnDatePicker(
+      context,
+      initial: _remindAt ?? now.add(const Duration(days: 1)),
       // YESTERDAY IS NOT OFFERED. A reminder in the past cannot ring, and
       // flutter_local_notifications would otherwise fire it the instant it is
       // set — which reads as the app being broken rather than the date being
       // impossible.
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: DateTime(now.year + 5),
+      first: DateTime(now.year, now.month, now.day),
+      last: DateTime(now.year + 5),
     );
     if (day == null || !mounted) return;
-    final at = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(
+    final at = await showSnTimePicker(
+      context,
+      initial: TimeOfDay.fromDateTime(
         _remindAt ?? DateTime(now.year, now.month, now.day, 9),
       ),
     );

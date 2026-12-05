@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../widgets/bold_empty.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/skeleton.dart';
+import '../widgets/sn_pickers.dart';
 
 // The server stores the accent as the web app's CSS variable so a habit looks
 // the same on both. The phone cannot read a CSS var, so map the eight offered
@@ -800,16 +801,9 @@ class _HabitEditorState extends State<_HabitEditor> {
                   ),
                 TextButton(
                   onPressed: () async {
-                    final picked = await showTimePicker(
-                      context: context,
-                      initialTime: _time ?? const TimeOfDay(hour: 8, minute: 0),
-                      // 12-hour AM/PM dial even on a 24-hour phone.
-                      builder: (context, child) => MediaQuery(
-                        data: MediaQuery.of(
-                          context,
-                        ).copyWith(alwaysUse24HourFormat: false),
-                        child: child!,
-                      ),
+                    final picked = await showSnTimePicker(
+                      context,
+                      initial: _time ?? const TimeOfDay(hour: 8, minute: 0),
                     );
                     if (picked != null) setState(() => _time = picked);
                   },

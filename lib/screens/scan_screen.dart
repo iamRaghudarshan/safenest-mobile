@@ -40,6 +40,7 @@ import '../dates.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets/brand_button.dart';
+import '../widgets/sn_pickers.dart';
 
 class ScanScreen extends StatefulWidget {
   const ScanScreen({super.key, this.initialPages});
@@ -341,11 +342,11 @@ class _ScanScreenState extends State<ScanScreen> {
                   trailing: const Icon(Icons.event_outlined, size: 18),
                   onTap: () async {
                     final now = DateTime.now();
-                    final d = await showDatePicker(
-                      context: context,
-                      initialDate: _expiry ?? now,
-                      firstDate: DateTime(now.year - 30),
-                      lastDate: DateTime(now.year + 50),
+                    final d = await showSnDatePicker(
+                      context,
+                      initial: _expiry ?? now,
+                      first: DateTime(now.year - 30),
+                      last: DateTime(now.year + 50),
                     );
                     if (d != null) setState(() => _expiry = d);
                   },

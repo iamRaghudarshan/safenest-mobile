@@ -36,6 +36,7 @@ import '../widgets/expense_calendar.dart';
 import '../widgets/master_picker.dart';
 import '../widgets/pill.dart';
 import '../widgets/skeleton.dart';
+import '../widgets/sn_pickers.dart';
 
 class ModuleListScreen extends StatefulWidget {
   const ModuleListScreen({
@@ -1130,22 +1131,15 @@ class _RecordSheetState extends State<_RecordSheet> {
           ),
           onTap: () async {
             final parts = (tv ?? '').split(':');
-            final picked = await showTimePicker(
-              context: context,
-              initialTime: parts.length >= 2
+            final picked = await showSnTimePicker(
+              context,
+              initial: parts.length >= 2
                   ? TimeOfDay(
                       hour: int.tryParse(parts[0]) ?? 9,
                       minute: int.tryParse(parts[1]) ?? 0,
                     )
                   : const TimeOfDay(hour: 9, minute: 0),
-              // Always the 12-hour AM/PM dial, even on a phone set to 24-hour —
-              // the app reads times as AM/PM everywhere, so the picker should too.
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(alwaysUse24HourFormat: false),
-                child: child!,
-              ),
+              tone: widget.spec.colour,
             );
             if (picked != null) {
               // Sent as 24-hour "HH:MM" whatever the phone's clock is set to —
@@ -1176,11 +1170,12 @@ class _RecordSheetState extends State<_RecordSheet> {
           ),
           trailing: const Icon(Icons.calendar_today, size: 18),
           onTap: () async {
-            final picked = await showDatePicker(
-              context: context,
-              initialDate: DateTime.tryParse(v ?? '') ?? DateTime.now(),
-              firstDate: DateTime(2000),
-              lastDate: DateTime(2100),
+            final picked = await showSnDatePicker(
+              context,
+              initial: DateTime.tryParse(v ?? '') ?? DateTime.now(),
+              first: DateTime(2000),
+              last: DateTime(2100),
+              tone: widget.spec.colour,
             );
             if (picked != null) {
               // wireDate, not the display format. Sending dd-mm-yyyy here is

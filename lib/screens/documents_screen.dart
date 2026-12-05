@@ -53,6 +53,7 @@ import '../widgets/bold_empty.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/pill.dart';
 import '../widgets/skeleton.dart';
+import '../widgets/sn_pickers.dart';
 
 class DocumentsScreen extends StatefulWidget {
   const DocumentsScreen({super.key});
@@ -1640,11 +1641,11 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     return OutlinedButton(
       onPressed: () async {
         final now = DateTime.now();
-        final picked = await showDatePicker(
-          context: context,
-          initialDate: DateTime.tryParse(value) ?? now,
-          firstDate: DateTime(now.year - 30),
-          lastDate: DateTime(now.year + 1),
+        final picked = await showSnDatePicker(
+          context,
+          initial: DateTime.tryParse(value) ?? now,
+          first: DateTime(now.year - 30),
+          last: DateTime(now.year + 1),
         );
         if (picked == null) return;
         // ISO, because that is what the server parses; anything else is
