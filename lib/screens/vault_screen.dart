@@ -43,6 +43,11 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets/bold_empty.dart';
 import '../widgets/brand_button.dart';
+import '../widgets/money_banner.dart';
+import '../widgets/money_form.dart';
+import '../widgets/sn_banner.dart';
+import '../widgets/sn_menu.dart';
+import '../widgets/sn_name_dialog.dart';
 import '../widgets/pill.dart';
 import '../widgets/skeleton.dart';
 
@@ -143,10 +148,12 @@ class _VaultScreenState extends State<VaultScreen> {
   /// the server has POST /api/vault, the phone just never called it, so the vault
   /// could be revealed and searched but never filled. This is that missing door.
   Future<void> _openEdit([Map<String, dynamic>? existing]) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    final saved = await showMoneyForm<bool>(
+      context,
+      tone: _tone,
+      icon: Icons.key_outlined,
+      title: existing == null ? 'New password' : 'Edit ${existing['title'] ?? 'entry'}',
+      subtitle: 'Encrypted on your computer',
       builder: (_) => _VaultEditSheet(existing: existing),
     );
     if (saved == true) {
@@ -163,6 +170,28 @@ class _VaultScreenState extends State<VaultScreen> {
     }
   }
 
+  Color get _tone => kModuleColours['vault']!;
+
+  /// Delete one entry, after asking (web: the edit form's Delete).
+  Future<void> _delete(Map<String, dynamic> v) async {
+    final ok = await showSnConfirm(
+      context,
+      title: 'Delete this password?',
+      message: '“${v['title'] ?? 'This entry'}” is removed from the vault on your computer. '
+          'This cannot be undone.',
+      tone: _tone,
+    );
+    if (!ok || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await context.read<Session>().api.delete('/api/vault/${v['id']}');
+      await _load();
+      messenger.showSnackBar(const SnackBar(content: Text('Deleted'), behavior: SnackBarBehavior.floating));
+    } on ApiError catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final shown = _filter.isEmpty
@@ -175,21 +204,21 @@ class _VaultScreenState extends State<VaultScreen> {
               )
               .toList();
 
+    final info = moduleBannerInfo('vault', _items);
     return Scaffold(
-      appBar: AppBar(title: const Text('Vault')),
       floatingActionButton: Container(
         width: 58,
         height: 58,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [kBrand, kBrand2],
+            colors: [snMixVault(_tone), _tone],
           ),
           boxShadow: [
             BoxShadow(
-              color: kBrand.withValues(alpha: 0.44),
+              color: _tone.withValues(alpha: 0.44),
               blurRadius: 28,
               offset: const Offset(0, 12),
             ),
@@ -211,17 +240,22 @@ class _VaultScreenState extends State<VaultScreen> {
           ),
         ),
       ),
-      body: Column(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-            child: TextField(
-              onChanged: (v) => setState(() => _filter = v),
-              decoration: const InputDecoration(
-                hintText: 'Find an entry',
-                prefixIcon: Icon(Icons.search),
-              ),
-            ),
+          // The banner (web `.mod-band`), with the search inside it.
+          SnModuleBanner(
+            key: const ValueKey('module-banner'),
+            title: 'Vault',
+            icon: Icons.key_outlined,
+            subtitle: info.subtitle,
+            colours: SnBannerColours.fromTone(_tone),
+            onBack: Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
+            onNew: () => _openEdit(),
+            stats: info.stats,
+            searchHint: 'Find an entry',
+            onSearchChanged: (v) => setState(() => _filter = v),
           ),
           // The vault is the one list where a stale copy can send somebody to a
           // login box with last month's password, so say it plainly.
@@ -331,6 +365,21 @@ class _VaultScreenState extends State<VaultScreen> {
                                   onPressed: () => _reveal(v),
                                   child: const Text('Reveal'),
                                 ),
+                                SnMoreButton<String>(
+                                  tooltip: 'Actions',
+                                  icon: Icons.more_vert_rounded,
+                                  title: '${v['title'] ?? 'Entry'}',
+                                  items: [
+                                    SnMenuItem(label: 'Reveal', icon: SnActIcons.eye, onTap: () => _reveal(v)),
+                                    SnMenuItem(label: 'Edit', icon: SnActIcons.edit, onTap: () => _openEdit(v)),
+                                    SnMenuItem(
+                                      label: 'Delete',
+                                      icon: SnActIcons.trash,
+                                      danger: true,
+                                      onTap: () => _delete(v),
+                                    ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
@@ -341,9 +390,13 @@ class _VaultScreenState extends State<VaultScreen> {
           ),
         ],
       ),
+      ),
     );
   }
 }
+
+/// The FAB's darker gradient stop.
+Color snMixVault(Color c) => Color.lerp(Colors.black, c, 0.8)!;
 
 class _RevealSheet extends StatefulWidget {
   const _RevealSheet({
@@ -713,19 +766,14 @@ class _VaultEditSheetState extends State<_VaultEditSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final editing = widget.existing != null;
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    // Inside the toned popup (showMoneyForm), which scrolls and pads.
     return Padding(
-      padding: EdgeInsets.fromLTRB(18, 4, 18, bottom + 20),
+      padding: EdgeInsets.zero,
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              editing ? 'Edit entry' : 'New password',
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 14),
             TextField(
               controller: _title,
               autofocus: !editing,
@@ -818,7 +866,7 @@ class _VaultEditSheetState extends State<_VaultEditSheet> {
               ),
               const SizedBox(height: 10),
             ],
-            BrandButton(
+            MoneySaveButton(
               label: editing ? 'Save changes' : 'Save to vault',
               busy: _busy,
               onPressed: _busy ? null : _save,

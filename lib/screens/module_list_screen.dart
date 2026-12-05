@@ -29,13 +29,17 @@ import '../offline/sync.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets/bold_empty.dart';
-import '../widgets/bold_summary.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/card_face.dart';
 import '../widgets/expense_calendar.dart';
 import '../widgets/master_picker.dart';
+import '../widgets/money_banner.dart';
+import '../widgets/money_form.dart';
 import '../widgets/pill.dart';
 import '../widgets/skeleton.dart';
+import '../widgets/sn_banner.dart';
+import '../widgets/sn_menu.dart';
+import '../widgets/sn_name_dialog.dart';
 import '../widgets/sn_pickers.dart';
 
 class ModuleListScreen extends StatefulWidget {
@@ -66,7 +70,11 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   bool _loading = true;
   ApiError? _err;
   String _filter = '';
-  bool _calendar = false;
+
+  /// Expenses: the month on the calendar (first of it), and the live rows the
+  /// day popup re-reads after each save so it never shows a stale day.
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  final ValueNotifier<List<Map<String, dynamic>>> _live = ValueNotifier(const []);
 
   /// True when the computer could not be reached and this list is what the
   /// phone last saw. Shown, never hidden: figures presented as current when
@@ -83,9 +91,9 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   /// dropped silently without it, so this is the fix for "reminders don't ring".
   static bool _askedAlarmPermission = false;
 
-  /// Only Expenses gets a calendar: it is the one module where "what did a day
-  /// cost" is a question, and it has a real date to hang a grid on. Guarding on
-  /// the date field alone would put an empty calendar on Documents.
+  /// Only Expenses is a calendar: it is the one module where "what did a day
+  /// cost" is a question, and it has a real date to hang a grid on. As on the
+  /// web, it IS the page — the latest entries sit under it instead of a list.
   bool get _hasCalendar => widget.spec.key == 'expenses';
 
   /// Cards and loans can be marked paid; the others have no such idea.
@@ -112,13 +120,17 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
     super.initState();
     if (widget.initialRows != null) {
       _rows = widget.initialRows!;
+      _live.value = _rows;
       _loading = false;
       return;
     }
-    // Expenses opens on the calendar — "what did a day cost" is the question this
-    // module is most often asked. The list is a tap away on the toggle.
-    _calendar = _hasCalendar;
     _load();
+  }
+
+  @override
+  void dispose() {
+    _live.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -144,6 +156,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
       // deleted on the computer from still going off on the phone, and
       // "the user navigated away while it loaded" is no reason to keep ringing.
       _rows = loaded.rows;
+      if (mounted) _live.value = _rows;
       if (mounted) {
         setState(() {
           _fromCache = loaded.fromCache;
@@ -238,28 +251,123 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
     // `saved == true` was false, the list never reloaded, and a record saved
     // offline simply did not appear. It was queued correctly the whole time;
     // nothing showed it. Reported as "saving offline does not work".
-    final saved = await showModalBottomSheet<Object?>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _RecordSheet(spec: widget.spec, existing: existing),
+    // Expenses add and edit through the day popup, as on the web: one place
+    // for a date's entries rather than a second, different form.
+    if (_hasCalendar) {
+      final d = existing == null ? null : parseDate('${existing[widget.spec.dateField] ?? ''}');
+      return _openDay(d ?? _defaultDay(), editing: existing);
+    }
+    final s = widget.spec;
+    final title = '${existing?[s.titleField] ?? ''}'.trim();
+    final saved = await showMoneyForm<Object?>(
+      context,
+      tone: _tone,
+      icon: s.icon,
+      title: existing == null ? 'Add to ${s.label}' : (title.isEmpty ? 'Edit' : 'Edit $title'),
+      subtitle: existing == null ? s.blurb : s.label,
+      builder: (_) => _RecordSheet(spec: s, existing: existing, tone: _tone),
     );
     if (saved == null || saved == false) return;
+    _afterWrite(saved == 'queued', existing == null ? 'Added' : 'Saved');
+  }
 
-    final queued = saved == 'queued';
-    _load();
+  /// The module's colour, as the skin paints it (web `--mod`).
+  Color get _tone => _hasCalendar ? kExpenseTone : context.skin.module(widget.spec.key);
+
+  /// Today on this month, otherwise the 1st of the month on screen (web: the
+  /// banner's Add entry).
+  DateTime _defaultDay() {
+    final n = DateTime.now();
+    return n.year == _month.year && n.month == _month.month
+        ? DateTime(n.year, n.month, n.day)
+        : _month;
+  }
+
+  Future<void> _openDay(DateTime day, {Map<String, dynamic>? editing}) {
+    return showExpenseDayPopup(
+      context,
+      date: day,
+      rows: _live,
+      editing: editing,
+      onSave: _saveExpense,
+      onDelete: (r) => _remove(r, reload: true),
+      // The user's own expense categories (Masters), with their emoji; income
+      // has no master list, so it keeps the web's fixed chips.
+      categoryBuilder: (ctx, kind, value, onChanged) => kind == 'income'
+          ? _IncomeCategories(value: value, onChanged: onChanged)
+          : MasterPicker(
+              key: const ValueKey('exp-cat-master'),
+              type: 'expense_category',
+              label: 'Category',
+              value: value,
+              onChanged: onChanged,
+            ),
+    );
+  }
+
+  Future<String?> _saveExpense(Map<String, dynamic> body, Map<String, dynamic>? existing) async {
+    try {
+      final where = await context.read<OfflineRecords>().save(
+        context.read<Session>().api,
+        'expenses',
+        id: existing == null ? null : (existing['id'] as num).toInt(),
+        body: body,
+        baseUpdatedAt: '${existing?['updated_at'] ?? ''}'.isEmpty ? null : '${existing!['updated_at']}',
+      );
+      await _load();
+      _afterWrite(
+        where == Saved.queued,
+        existing != null ? 'Entry updated' : '${body['kind'] == 'income' ? 'Income' : 'Expense'} added',
+        reload: false,
+      );
+      return null;
+    } on ApiError catch (e) {
+      return e.message;
+    }
+  }
+
+  /// Delete one record, through the offline layer. Returns the refusal, if any.
+  Future<String?> _remove(Map<String, dynamic> row, {bool reload = true}) async {
+    try {
+      final where = await context.read<OfflineRecords>().remove(
+        context.read<Session>().api,
+        widget.spec.key,
+        (row['id'] as num).toInt(),
+      );
+      if (reload) await _load();
+      _afterWrite(where == Saved.queued, 'Deleted', reload: false);
+      return null;
+    } on ApiError catch (e) {
+      return e.message;
+    }
+  }
+
+  /// Confirm, then delete — the row's ⋮ menu.
+  Future<void> _confirmDelete(Map<String, dynamic> row) async {
+    final s = widget.spec;
+    final name = '${row[s.titleField] ?? ''}'.trim();
+    final ok = await showSnConfirm(
+      context,
+      title: 'Delete this?',
+      message: '${name.isEmpty ? 'This record' : '“$name”'} is removed from your computer as well.',
+      tone: _tone,
+    );
+    if (!ok || !mounted) return;
+    final err = await _remove(row);
+    if (err != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+    }
+  }
+
+  /// After any write: reload, and say where it went. Two different promises,
+  /// and they must not read the same — "Saved" when the computer has it,
+  /// something that mentions this phone when it does not.
+  void _afterWrite(bool queued, String done, {bool reload = true}) {
+    if (reload) _load();
     if (!mounted) return;
-    // Two different promises, and they must not read the same. "Saved" when the
-    // computer has it; something that mentions this phone when it does not.
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          queued
-              ? 'Saved on this phone — send it with Sync'
-              : existing == null
-              ? 'Added'
-              : 'Saved',
-        ),
+        content: Text(queued ? 'Saved on this phone — send it with Sync' : done),
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: queued ? 4 : 2),
       ),
@@ -386,48 +494,61 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bold = context.skin.isBold;
     final body = _body(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.spec.label),
-        automaticallyImplyLeading: !widget.embedded,
-        // Square-bottomed in Bold+: the summary panel below carries the
-        // module colour on and rounds off instead.
-        shape: bold ? const RoundedRectangleBorder() : null,
-        actions: [
-          if (_hasCalendar)
-            IconButton(
-              tooltip: _calendar ? 'List' : 'Calendar',
-              icon: Icon(
-                _calendar
-                    ? Icons.view_list_outlined
-                    : Icons.calendar_month_outlined,
-              ),
-              onPressed: () => setState(() => _calendar = !_calendar),
-            ),
-        ],
-      ),
       floatingActionButton: _fab(context),
-      // BOLD+: the coloured summary scrolls away with the list rather than
-      // holding a third of a small phone's height for ever.
-      body: bold && !_loading && _err == null
-          ? NestedScrollView(
-              headerSliverBuilder: (_, _) => [
-                SliverToBoxAdapter(
-                  child: BoldSummary(
-                    key: const ValueKey('bold-summary'),
-                    moduleKey: widget.spec.key,
-                    rows: _rows,
-                    dateField: widget.spec.dateField,
-                    amountField: widget.spec.amountField,
-                    isDone: _tickable ? _isDone : null,
-                  ),
-                ),
-              ],
-              body: body,
-            )
-          : body,
+      // The banner IS the header (web `.mod-band`): name, the figures that
+      // matter for this module, and Add. It scrolls away with the list rather
+      // than holding a third of a small phone's height for ever.
+      body: SafeArea(
+        bottom: false,
+        child: NestedScrollView(
+          headerSliverBuilder: (_, _) => [SliverToBoxAdapter(child: _banner(context))],
+          body: body,
+        ),
+      ),
+    );
+  }
+
+  /// `.mod-band` / `.exp-band` — the module's coloured banner.
+  Widget _banner(BuildContext context) {
+    final s = widget.spec;
+    final onBack = widget.embedded ? null : () => Navigator.of(context).maybePop();
+    if (_hasCalendar) {
+      final t = expenseMonthTotals(
+        _rows,
+        month: _month,
+        dateField: s.dateField ?? 'txn_date',
+        amountField: s.amountField ?? 'amount',
+      );
+      return SnModuleBanner(
+        key: const ValueKey('module-banner'),
+        title: s.label,
+        icon: Icons.account_balance_wallet_outlined,
+        subtitle: 'Tap any day to add or see entries',
+        colours: SnBannerColours.expenses,
+        onBack: onBack,
+        onNew: () => _openDay(_defaultDay()),
+        newLabel: 'Add entry',
+        stats: expenseBannerStats(t),
+        bottom: ExpenseMonthBar(month: _month, onChanged: (m) => setState(() => _month = m)),
+      );
+    }
+    final info = moduleBannerInfo(s.key, _rows);
+    return SnModuleBanner(
+      key: const ValueKey('module-banner'),
+      title: s.label,
+      icon: s.icon,
+      subtitle: info.subtitle,
+      colours: SnBannerColours.fromTone(_tone),
+      onBack: onBack,
+      onNew: () => _openSheet(),
+      newLabel: 'Add',
+      stats: info.stats,
+      // Search only once there is enough to search through; on a short list
+      // the field is just height.
+      searchHint: 'Search ${s.label.toLowerCase()}',
+      onSearchChanged: _rows.length > 5 ? (v) => setState(() => _filter = v.trim()) : null,
     );
   }
 
@@ -438,12 +559,12 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
       height: 58,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        // In the MODULE's colour (Bold+): the Add button on Expenses is
-        // orange like its header, not the app's blue.
-        gradient: boldFill(context.skin.module(widget.spec.key)),
+        // In the MODULE's colour: the Add button on Expenses is orange like
+        // its banner, not the app's blue.
+        gradient: boldFill(_tone),
         boxShadow: [
           BoxShadow(
-            color: context.skin.module(widget.spec.key).withValues(alpha: 0.40),
+            color: _tone.withValues(alpha: 0.40),
             blurRadius: 28,
             offset: const Offset(0, 12),
           ),
@@ -477,7 +598,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
         // Pending / Completed — two separate lists, defaulting to Pending. Only
         // for the tickable modules (reminders, to-dos); the others have no
         // "done" idea.
-        if (_tickable && !_calendar && _rows.isNotEmpty)
+        if (_tickable && _rows.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
             child: Wrap(
@@ -499,18 +620,6 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                   onSelected: (_) => setState(() => _showCompleted = true),
                 ),
               ],
-            ),
-          ),
-        if (!_calendar && _rows.length > 5)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
-            child: TextField(
-              onChanged: (v) => setState(() => _filter = v.trim()),
-              decoration: InputDecoration(
-                hintText: 'Search ${s.label.toLowerCase()}',
-                prefixIcon: const Icon(Icons.search),
-                isDense: true,
-              ),
             ),
           ),
         // Said out loud whenever this list did not come from the computer.
@@ -546,16 +655,16 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
               ? const SkeletonList()
               : _err != null
               ? _LoadError(message: _err!.message, onRetry: _load)
-              : _calendar
+              : _hasCalendar
               ? RefreshIndicator(
                   onRefresh: _load,
                   child: ExpenseCalendar(
+                    key: const ValueKey('expense-calendar'),
                     rows: _rows,
+                    month: _month,
                     dateField: s.dateField!,
                     amountField: s.amountField!,
-                    titleField: s.titleField,
-                    subtitleField: s.subtitleField,
-                    onTapRow: (r) => _openSheet(r),
+                    onDayTap: (d) => _openDay(d),
                   ),
                 )
               : rows.isEmpty
@@ -777,6 +886,38 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                                       ),
                                       onPressed: () => _pay(r, paid: !paid),
                                     ),
+                                  // ⋮ — every action in one sheet, delete
+                                  // last and confirmed (web row-acts).
+                                  SnMoreButton<String>(
+                                    tooltip: 'Actions',
+                                    icon: Icons.more_vert_rounded,
+                                    title: '${r[s.titleField] ?? s.label}',
+                                    items: [
+                                      SnMenuItem(
+                                        label: 'Edit',
+                                        icon: SnActIcons.edit,
+                                        onTap: () => _openSheet(r),
+                                      ),
+                                      if (_payable)
+                                        SnMenuItem(
+                                          label: paid ? 'Mark not paid' : 'Mark paid',
+                                          icon: paid ? Icons.undo_rounded : Icons.check_circle_outline,
+                                          onTap: () => _pay(r, paid: !paid),
+                                        ),
+                                      if (_tickable)
+                                        SnMenuItem(
+                                          label: done ? 'Not done yet' : 'Mark done',
+                                          icon: done ? Icons.undo_rounded : Icons.check_circle_outline,
+                                          onTap: () => _toggle(r),
+                                        ),
+                                      SnMenuItem(
+                                        label: 'Delete',
+                                        icon: SnActIcons.trash,
+                                        danger: true,
+                                        onTap: () => _confirmDelete(r),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
                               if (badges.isNotEmpty) ...[
@@ -811,8 +952,9 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
 
 /// Add or edit — the same sheet, because an empty one is an add.
 class _RecordSheet extends StatefulWidget {
-  const _RecordSheet({required this.spec, this.existing});
+  const _RecordSheet({required this.spec, required this.tone, this.existing});
   final ModuleSpec spec;
+  final Color tone;
   final Map<String, dynamic>? existing;
 
   @override
@@ -928,24 +1070,13 @@ class _RecordSheetState extends State<_RecordSheet> {
   }
 
   Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete this?'),
-        content: const Text('It is removed from your computer as well.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final ok = await showSnConfirm(
+      context,
+      title: 'Delete this?',
+      message: 'It is removed from your computer as well.',
+      tone: widget.tone,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     try {
       final where = await context.read<OfflineRecords>().remove(
         context.read<Session>().api,
@@ -963,105 +1094,30 @@ class _RecordSheetState extends State<_RecordSheet> {
   @override
   Widget build(BuildContext context) {
     final s = widget.spec;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        0,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                // The same solid tile the rows and the empty state use. A 14% wash
-                // was the odd one out, and the sheet is the screen you look at
-                // longest.
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: s.colour,
-                    borderRadius: BorderRadius.circular(13),
-                    boxShadow: [
-                      BoxShadow(
-                        color: s.colour.withValues(alpha: 0.34),
-                        blurRadius: 12,
-                        offset: const Offset(0, 5),
-                      ),
-                    ],
-                  ),
-                  child: Icon(s.icon, size: 20, color: Colors.white),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _editing ? 'Edit' : 'Add to ${s.label}',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                if (_editing)
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, color: kDanger),
-                    onPressed: _delete,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            for (final f in s.fields) ...[
-              _field(f),
-              const SizedBox(height: 12),
-            ],
-            if (_error != null) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.error.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(kRadiusSm),
-                  border: Border.all(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.error.withValues(alpha: 0.4),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.error_outline,
-                      color: Theme.of(context).colorScheme.error,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            BrandButton(
-              label: _editing ? 'Save changes' : 'Add it',
-              busy: _busy,
-              onPressed: _busy ? null : _save,
-            ),
-          ],
+    // The title and the module's icon are in the popup's coloured header
+    // (showMoneyForm); this is only the fields and the buttons.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final f in s.fields) ...[
+          _field(f),
+          const SizedBox(height: 12),
+        ],
+        if (_error != null) ...[
+          MoneyError(_error!),
+          const SizedBox(height: 10),
+        ],
+        MoneySaveButton(
+          label: _editing ? 'Save changes' : 'Add it',
+          busy: _busy,
+          onPressed: _busy ? null : _save,
         ),
-      ),
+        if (_editing) ...[
+          const SizedBox(height: 8),
+          MoneyDangerButton(label: 'Delete', onPressed: _busy ? null : _delete),
+        ],
+      ],
     );
   }
 
@@ -1077,18 +1133,25 @@ class _RecordSheetState extends State<_RecordSheet> {
   Widget _field(ModuleField f) {
     switch (f.kind) {
       case FieldKind.choice:
-        return DropdownButtonFormField<String>(
-          initialValue: _values[f.key] as String?,
-          decoration: InputDecoration(labelText: f.label, helperText: f.hint),
-          items: [
-            // The VALUE stays exactly what the column accepts; only the label is
-            // tidied. Showing 'half_yearly' raw was the giveaway that these were
-            // database strings leaking onto the screen.
+        // Chips in the module's tone rather than a dropdown (web `.chips`):
+        // every option visible, the chosen one filled. The VALUE stays
+        // exactly what the column accepts; only the label is tidied.
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          MoneyLabel(f.label),
+          Wrap(spacing: 6, runSpacing: 6, children: [
             for (final c in f.choices)
-              DropdownMenuItem(value: c, child: Text(prettyChoice(c))),
-          ],
-          onChanged: (v) => setState(() => _values[f.key] = v),
-        );
+              MoneyChip(
+                label: prettyChoice(c),
+                selected: _values[f.key] == c,
+                onTap: () => setState(() => _values[f.key] = c),
+              ),
+          ]),
+          if (f.hint != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 2),
+              child: Text(f.hint!, style: Theme.of(context).textTheme.bodySmall),
+            ),
+        ]);
       case FieldKind.master:
         return MasterPicker(
           type: f.masterType!,
@@ -1105,84 +1168,43 @@ class _RecordSheetState extends State<_RecordSheet> {
           onChanged: (v) => setState(() => _values[f.key] = v),
         );
       case FieldKind.time:
+        // A set time can be taken back off (the field's ✕) — an alarm you
+        // cannot cancel is worse than one you never set. Sent as 24-hour
+        // "HH:MM" whatever the phone's clock shows.
         final tv = _values[f.key] as String?;
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-            side: BorderSide(color: Theme.of(context).dividerColor),
+        final parts = (tv ?? '').split(':');
+        final tod = parts.length >= 2
+            ? TimeOfDay(hour: int.tryParse(parts[0]) ?? 9, minute: int.tryParse(parts[1]) ?? 0)
+            : null;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SnTimeField(
+            label: f.label,
+            value: tod,
+            tone: widget.tone,
+            placeholder: 'Not set',
+            onChanged: (t) => setState(() => _values[f.key] = t == null
+                ? null
+                : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}'),
           ),
-          title: Text(f.label, style: const TextStyle(fontSize: 14)),
-          subtitle: Text(tv == null ? (f.hint ?? 'Not set') : _readTime(tv)),
-          // A set time can be taken back off. Without this the only way to undo
-          // one is to delete the reminder and write it again — and an alarm you
-          // cannot cancel is worse than one you never set.
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (tv != null)
-                IconButton(
-                  tooltip: 'Clear the time',
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: () => setState(() => _values[f.key] = null),
-                ),
-              const Icon(Icons.schedule, size: 18),
-            ],
-          ),
-          onTap: () async {
-            final parts = (tv ?? '').split(':');
-            final picked = await showSnTimePicker(
-              context,
-              initial: parts.length >= 2
-                  ? TimeOfDay(
-                      hour: int.tryParse(parts[0]) ?? 9,
-                      minute: int.tryParse(parts[1]) ?? 0,
-                    )
-                  : const TimeOfDay(hour: 9, minute: 0),
-              tone: widget.spec.colour,
-            );
-            if (picked != null) {
-              // Sent as 24-hour "HH:MM" whatever the phone's clock is set to —
-              // the server stores that form and the picker's own am/pm is only
-              // how this device happens to show it.
-              setState(
-                () => _values[f.key] =
-                    '${picked.hour.toString().padLeft(2, '0')}:'
-                    '${picked.minute.toString().padLeft(2, '0')}',
-              );
-            }
-          },
-        );
+          if (f.hint != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 2),
+              child: Text(tv == null ? f.hint! : _readTime(tv), style: Theme.of(context).textTheme.bodySmall),
+            ),
+        ]);
       case FieldKind.date:
+        // Shown in words; STORED as yyyy-MM-dd (wireDate) — sending the
+        // display form is how a date reaches the database as another day.
         final v = _values[f.key] as String?;
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-            side: BorderSide(color: Theme.of(context).dividerColor),
-          ),
-          title: Text(f.label, style: const TextStyle(fontSize: 14)),
-          // Shown as dd-mm-yyyy; STORED as yyyy-MM-dd below. The field used to
-          // print its own wire value, so a form asked people to read the date
-          // in the database's spelling rather than their own.
-          subtitle: Text(
-            (v ?? '').isEmpty ? 'Not set' : (fmtDate(parseDate(v))),
-          ),
-          trailing: const Icon(Icons.calendar_today, size: 18),
-          onTap: () async {
-            final picked = await showSnDatePicker(
-              context,
-              initial: DateTime.tryParse(v ?? '') ?? DateTime.now(),
-              first: DateTime(2000),
-              last: DateTime(2100),
-              tone: widget.spec.colour,
-            );
-            if (picked != null) {
-              // wireDate, not the display format. Sending dd-mm-yyyy here is
-              // how a date reaches the database meaning a different day.
-              setState(() => _values[f.key] = wireDate(picked));
-            }
-          },
+        return SnDateField(
+          label: f.label,
+          value: (v ?? '').isEmpty ? null : parseDate(v),
+          tone: widget.tone,
+          placeholder: 'Not set',
+          clearable: !f.required,
+          first: DateTime(2000),
+          last: DateTime(2100),
+          onChanged: (d) => setState(() => _values[f.key] = d == null ? null : wireDate(d)),
         );
       default:
         return TextField(
@@ -1199,6 +1221,28 @@ class _RecordSheetState extends State<_RecordSheet> {
         );
     }
   }
+}
+
+/// Income has no master list, so its category keeps the web's fixed chips.
+class _IncomeCategories extends StatelessWidget {
+  const _IncomeCategories({required this.value, required this.onChanged});
+  final String? value;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const MoneyLabel('Category'),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final c in kIncomeCats)
+            MoneyChip(
+              label: c,
+              leading: expenseCatMeta(c).emoji,
+              colour: expenseCatMeta(c).colour,
+              selected: value == c,
+              onTap: () => onChanged(c),
+            ),
+        ]),
+      ]);
 }
 
 /// `.mod-empty` — the module's own icon on its OWN colour, its purpose, and the

@@ -158,7 +158,11 @@ void main() {
             reason: '${spec.label}\'s add sheet overflowed');
         // Proof the sheet is really open and showing this module's fields,
         // rather than the test passing on an empty screen.
-        expect(find.text(spec.fields.first.label), findsWidgets);
+        // Expenses add through the day popup (web Expenses.tsx), whose kind
+        // is a − Expense / + Income segment rather than a labelled field.
+        expect(
+            find.text(spec.key == 'expenses' ? 'Amount' : spec.fields.first.label),
+            findsWidgets);
       });
     }
   });

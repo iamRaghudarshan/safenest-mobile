@@ -25,8 +25,14 @@ import '../masters.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets/brand_button.dart';
+import '../widgets/money_form.dart';
+import '../widgets/sn_name_dialog.dart';
 import '../widgets/pill.dart';
 import '../widgets/skeleton.dart';
+
+/// The tone of the lists' forms and confirms — the app's blue, as the web's
+/// Masters dropdown (`tone="#2563eb"`).
+const _kTone = Color(0xFF2563EB);
 
 class MastersScreen extends StatefulWidget {
   const MastersScreen({super.key, this.initialLists});
@@ -75,10 +81,11 @@ class _MastersScreenState extends State<MastersScreen> {
   }
 
   Future<void> _newList() async {
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    final result = await showMoneyForm<Map<String, dynamic>>(
+      context,
+      tone: _kTone,
+      icon: Icons.list_alt_rounded,
+      title: 'Add a list',
       builder: (_) => const _ListSheet(),
     );
     if (result == null || !mounted) return;
@@ -92,10 +99,12 @@ class _MastersScreenState extends State<MastersScreen> {
   }
 
   Future<void> _renameList(MasterType t) async {
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    final result = await showMoneyForm<Map<String, dynamic>>(
+      context,
+      tone: _kTone,
+      icon: Icons.list_alt_rounded,
+      title: 'Rename this list',
+      subtitle: t.label,
       builder: (_) => _ListSheet(existing: t),
     );
     if (result == null || !mounted) return;
@@ -109,26 +118,17 @@ class _MastersScreenState extends State<MastersScreen> {
   }
 
   Future<void> _deleteList(MasterType t) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Delete “${t.label}”?'),
-        content: Text(t.count == 0
-            ? 'The list is empty, so nothing goes with it.'
-            : 'Everything in it goes too — ${t.count} '
-                '${t.count == 1 ? "entry" : "entries"}. Records already filed '
-                'under those names keep them.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete')),
-        ],
-      ),
+    final ok = await showSnConfirm(
+      context,
+      title: 'Delete “${t.label}”?',
+      message: t.count == 0
+          ? 'The list is empty, so nothing goes with it.'
+          : 'Everything in it goes too — ${t.count} '
+              '${t.count == 1 ? "entry" : "entries"}. Records already filed '
+              'under those names keep them.',
+      tone: _kTone,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     // Taken before the await, not after. Reaching for the context once the
     // request has come back is reading a widget that may no longer be mounted.
@@ -319,16 +319,9 @@ class _ListSheetState extends State<_ListSheet> {
     final theme = Theme.of(context);
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-          20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 24),
+      padding: EdgeInsets.zero,
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(editing ? 'Rename this list' : 'Add a list',
-                style: theme.textTheme.titleMedium),
-          ),
-          const SizedBox(height: 6),
           Align(
             alignment: Alignment.centerLeft,
             child: Text(
@@ -383,12 +376,12 @@ class _ListSheetState extends State<_ListSheet> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: _icon == e
-                        ? kBrand.withValues(alpha: 0.16)
+                        ? _kTone.withValues(alpha: 0.16)
                         : theme.scaffoldBackgroundColor,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                         color: _icon == e
-                            ? kBrand
+                            ? _kTone
                             : theme.colorScheme.outlineVariant,
                         width: 1.5),
                   ),
@@ -405,10 +398,11 @@ class _ListSheetState extends State<_ListSheet> {
             ),
           ],
           const SizedBox(height: 18),
-          BrandButton(
-              label: editing ? 'Save changes' : 'Create the list',
-              block: true,
-              onPressed: _save),
+          SizedBox(
+              width: double.infinity,
+              child: MoneySaveButton(
+                  label: editing ? 'Save changes' : 'Create the list',
+                  onPressed: _save)),
         ]),
       ),
     );
@@ -535,34 +529,26 @@ class _MasterListScreenState extends State<MasterListScreen> {
       });
 
   Future<void> _delete(MasterItem m) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Delete “${m.label}”?'),
-        content: const Text(
-            'Records already filed under it keep the name — it just stops '
-            'being offered. Hiding it does the same and can be undone.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete')),
-        ],
-      ),
+    final ok = await showSnConfirm(
+      context,
+      title: 'Delete “${m.label}”?',
+      message: 'Records already filed under it keep the name — it just stops '
+          'being offered. Hiding it does the same and can be undone.',
+      tone: _kTone,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await _write(() async {
       await context.read<Session>().api.delete('/api/masters/${m.id}');
     });
   }
 
   Future<void> _edit([MasterItem? existing]) async {
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    final result = await showMoneyForm<Map<String, dynamic>>(
+      context,
+      tone: _kTone,
+      icon: Icons.sell_outlined,
+      title: existing == null ? 'Add to ${widget.type.label}' : 'Rename',
+      subtitle: existing?.label ?? widget.type.label,
       builder: (_) => _MasterSheet(type: widget.type, existing: existing),
     );
     if (result == null || !mounted) return;
@@ -741,16 +727,9 @@ class _MasterSheetState extends State<_MasterSheet> {
   Widget build(BuildContext context) {
     final editing = widget.existing != null;
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-          20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 24),
+      padding: EdgeInsets.zero,
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(editing ? 'Rename' : 'Add to ${widget.type.label}',
-                style: Theme.of(context).textTheme.titleMedium),
-          ),
-          const SizedBox(height: 14),
           TextField(
             controller: _label,
             autofocus: true,
@@ -778,12 +757,12 @@ class _MasterSheetState extends State<_MasterSheet> {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: _emoji == e
-                          ? kBrand.withValues(alpha: 0.16)
+                          ? _kTone.withValues(alpha: 0.16)
                           : Theme.of(context).scaffoldBackgroundColor,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                           color: _emoji == e
-                              ? kBrand
+                              ? _kTone
                               : Theme.of(context).colorScheme.outlineVariant,
                           width: 1.5),
                     ),
@@ -824,10 +803,11 @@ class _MasterSheetState extends State<_MasterSheet> {
             ),
           ],
           const SizedBox(height: 18),
-          BrandButton(
-              label: editing ? 'Save changes' : 'Add it',
-              block: true,
-              onPressed: _save),
+          SizedBox(
+              width: double.infinity,
+              child: MoneySaveButton(
+                  label: editing ? 'Save changes' : 'Add it',
+                  onPressed: _save)),
         ]),
       ),
     );

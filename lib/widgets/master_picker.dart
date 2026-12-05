@@ -24,7 +24,6 @@ import 'package:provider/provider.dart';
 
 import '../masters.dart';
 import '../session.dart';
-import '../theme.dart';
 
 class MasterPicker extends StatefulWidget {
   const MasterPicker({
@@ -162,7 +161,7 @@ class _MasterPickerState extends State<MasterPicker> {
     // A bank carries its own brand colour; a category carries an emoji and
     // takes the brand purple when chosen. Selected is a FILL, not a border —
     // a 1.5px outline is not a state you can see at arm's length.
-    final accent = m.tint ?? kBrand;
+    final accent = m.tint ?? theme.colorScheme.primary;
 
     return Material(
       color: on ? accent : theme.scaffoldBackgroundColor,
@@ -211,7 +210,7 @@ class _MasterPickerState extends State<MasterPicker> {
   Widget _customChip(ThemeData theme) {
     final on = _custom;
     return Material(
-      color: on ? kBrand : theme.scaffoldBackgroundColor,
+      color: on ? theme.colorScheme.primary : theme.scaffoldBackgroundColor,
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
@@ -224,7 +223,7 @@ class _MasterPickerState extends State<MasterPicker> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-                color: on ? kBrand : theme.colorScheme.outlineVariant,
+                color: on ? theme.colorScheme.primary : theme.colorScheme.outlineVariant,
                 width: 1.5),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [

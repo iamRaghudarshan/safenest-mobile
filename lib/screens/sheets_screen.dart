@@ -12,6 +12,9 @@ import 'package:provider/provider.dart';
 import '../api.dart';
 import '../session.dart';
 import '../theme.dart';
+import '../widgets/sn_banner.dart';
+import '../widgets/sn_menu.dart';
+import '../widgets/sn_name_dialog.dart';
 import 'documents_screen.dart';
 import 'sheet_editor_screen.dart';
 
@@ -115,51 +118,46 @@ class _SheetsScreenState extends State<SheetsScreen> {
     if (changed == true && mounted) _load();
   }
 
+  /// `.sheets-band` — teal (web --fb1/--fb2/--fb3/--fbt).
+  static const _band = SnBannerColours(Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF2DD4BF), Color(0xFF0F766E));
+
+  void _openFiles() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DocumentsScreen()));
+
+  /// A spreadsheet is a file, so removing one sends it to the Files recycle
+  /// bin, where it can be restored (web Sheets.tsx `trash`).
+  Future<void> _trash(Map<String, dynamic> d) async {
+    final ok = await showSnConfirm(
+      context,
+      title: 'Move to recycle bin?',
+      message: '“${d['title'] ?? 'Spreadsheet'}” goes to the Files recycle bin, where it can be restored.',
+      confirmLabel: 'Move to bin',
+      tone: _band.c2,
+    );
+    if (!ok || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await context.read<Session>().api.delete('/api/documents/${d['id']}');
+      if (!mounted) return;
+      setState(() => _items.removeWhere((x) => x['id'] == d['id']));
+      messenger.showSnackBar(const SnackBar(content: Text('Moved to recycle bin')));
+    } on ApiError catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _create() async {
-    final name = TextEditingController();
-    final title = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            20, 0, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('New spreadsheet',
-                style: Theme.of(ctx)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 14),
-            TextField(
-              key: const ValueKey('sheet-new-name'),
-              controller: name,
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(
-                labelText: 'Name',
-                hintText: 'Household budget',
-              ),
-              onSubmitted: (v) => Navigator.pop(ctx, v),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'It is filed in Files as an .xlsx, so you can open it in Excel '
-              'any time.',
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const ValueKey('sheet-new-create'),
-              onPressed: () => Navigator.pop(ctx, name.text),
-              child: const Text('Create and open'),
-            ),
-          ],
-        ),
-      ),
+    final title = await showSnNameDialog(
+      context,
+      title: 'New spreadsheet',
+      label: 'Spreadsheet name',
+      placeholder: 'Household budget',
+      cta: 'Create and open',
+      allowSame: true,
+      icon: SnNameKind.sheet.icon,
+      iconBg: const Color(0xFFCCFBF1),
+      iconFg: const Color(0xFF0D9488),
+      tone: _band.c2,
+      hint: 'Saved in Files as an .xlsx you can open in Excel',
     );
     if (title == null || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -193,22 +191,6 @@ class _SheetsScreenState extends State<SheetsScreen> {
     final n = _items.length;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Sheets'),
-            Text(
-              _loading
-                  ? 'Loading…'
-                  : '$n spreadsheet${n == 1 ? '' : 's'} · edits save as you type',
-              style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.appBarTheme.foregroundColor?.withValues(
-                      alpha: 0.8)),
-            ),
-          ],
-        ),
-      ),
       floatingActionButton: _error == null
           ? FloatingActionButton.extended(
               key: const ValueKey('sheet-new'),
@@ -219,22 +201,29 @@ class _SheetsScreenState extends State<SheetsScreen> {
               label: const Text('New'),
             )
           : null,
-      body: RefreshIndicator(
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
           children: [
-            if (_items.length > 6)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: TextField(
-                  controller: _q,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'Search spreadsheets',
-                  ),
-                ),
-              ),
+            // The same banner as Files and Media, in teal (web `.sheets-band`).
+            SnModuleBanner(
+              key: const ValueKey('module-banner'),
+              margin: const EdgeInsets.only(bottom: 12),
+              title: 'Sheets',
+              icon: Icons.table_chart_outlined,
+              subtitle: _loading ? 'Loading…' : '$n spreadsheet${n == 1 ? '' : 's'} · saves as you type',
+              colours: _band,
+              onBack: Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
+              onNew: _error == null ? _create : null,
+              actions: [
+                SnBannerButton(label: 'Files', icon: SnActIcons.folder, onTap: _openFiles, showLabel: false),
+              ],
+              searchHint: 'Search spreadsheets',
+              searchController: _q,
+            ),
             if (_loading)
               const Padding(
                 padding: EdgeInsets.only(top: 80),
@@ -251,9 +240,7 @@ class _SheetsScreenState extends State<SheetsScreen> {
                       text: 'No spreadsheets yet.\n\nTap New to start one, or '
                           'upload an Excel file in Files and it appears here.',
                       action: OutlinedButton(
-                        onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                                builder: (_) => const DocumentsScreen())),
+                        onPressed: _openFiles,
                         child: const Text('Open Files'),
                       ),
                     )
@@ -261,6 +248,7 @@ class _SheetsScreenState extends State<SheetsScreen> {
               for (final d in shown) _row(d, colour, theme),
           ],
         ),
+      ),
       ),
     );
   }
@@ -335,8 +323,21 @@ class _SheetsScreenState extends State<SheetsScreen> {
                     ],
                   ),
                 ),
-                if (ok)
-                  Icon(Icons.edit_outlined, color: colour, size: 20),
+                SnMoreButton<String>(
+                  tooltip: 'Actions for ${d['title'] ?? 'spreadsheet'}',
+                  icon: Icons.more_vert_rounded,
+                  title: '${d['title'] ?? 'Spreadsheet'}',
+                  items: [
+                    ok ? SnMenuItem(label: 'Open', icon: SnActIcons.edit, onTap: () => _edit(d)) : null,
+                    SnMenuItem(label: 'Show in Files', icon: SnActIcons.folder, onTap: _openFiles),
+                    SnMenuItem(
+                      label: 'Move to recycle bin',
+                      icon: SnActIcons.trash,
+                      danger: true,
+                      onTap: () => _trash(d),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),

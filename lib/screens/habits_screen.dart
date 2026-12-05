@@ -14,6 +14,11 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets/bold_empty.dart';
 import '../widgets/brand_button.dart';
+import '../widgets/money_banner.dart';
+import '../widgets/money_form.dart';
+import '../widgets/sn_banner.dart';
+import '../widgets/sn_menu.dart';
+import '../widgets/sn_name_dialog.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/sn_pickers.dart';
 
@@ -30,6 +35,9 @@ const _kHabitColours = <String, Color>{
   'var(--c-loans)': Color(0xFF6366F1),
   'var(--c-expenses)': Color(0xFFF59E0B),
 };
+/// The habits module colour — banner, form header and confirm buttons.
+const _kTone = Color(0xFFF97316);
+
 Color _colour(String css) => _kHabitColours[css] ?? const Color(0xFFF97316);
 
 const _kEmojis = [
@@ -132,10 +140,12 @@ class _HabitsScreenState extends State<HabitsScreen> {
   }
 
   Future<void> _edit([Map<String, dynamic>? existing]) async {
-    final body = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    final body = await showMoneyForm<Map<String, dynamic>>(
+      context,
+      tone: _kTone,
+      icon: Icons.local_fire_department,
+      title: existing != null ? 'Edit habit' : 'New habit',
+      subtitle: existing != null ? _str(existing['name']) : 'Keep the streak going',
       builder: (_) => _HabitEditor(existing: existing),
     );
     if (body == null || !mounted) return;
@@ -181,29 +191,13 @@ class _HabitsScreenState extends State<HabitsScreen> {
   }
 
   Future<void> _delete(Map<String, dynamic> h) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Delete “${_str(h['name'])}”?'),
-        content: const Text(
-          'Its whole history goes with it. This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              'Delete',
-              style: TextStyle(color: Theme.of(ctx).colorScheme.error),
-            ),
-          ),
-        ],
-      ),
+    final ok = await showSnConfirm(
+      context,
+      title: 'Delete “${_str(h['name'])}”?',
+      message: 'Its whole history goes with it. This cannot be undone.',
+      tone: _kTone,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await context.read<OfflineRecords>().remove(
       context.read<Session>().api,
       'habits',
@@ -214,31 +208,41 @@ class _HabitsScreenState extends State<HabitsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final doneToday = _items.where((h) => _bool(h['done_today'])).length;
-    final dueToday = _items.where((h) => _bool(h['active_today'])).length;
+    final info = moduleBannerInfo('habits', _items);
+    final banner = SnModuleBanner(
+      key: const ValueKey('module-banner'),
+      title: 'Habits',
+      icon: Icons.local_fire_department,
+      subtitle: info.subtitle,
+      colours: SnBannerColours.fromTone(_kTone),
+      onBack: Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
+      onNew: () => _edit(),
+      newLabel: 'New habit',
+      stats: info.stats,
+    );
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Habits'),
-        bottom: _items.isEmpty || _loading
-            ? null
-            : PreferredSize(
-                preferredSize: const Size.fromHeight(30),
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    '$doneToday of $dueToday done today',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              ),
-      ),
       floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: _kTone,
+        foregroundColor: Colors.white,
         onPressed: () => _edit(),
         icon: const Icon(Icons.add),
         label: const Text('New habit'),
       ),
-      body: _loading
+      // The banner (web `.mod-band`) is the header and scrolls away with
+      // the list.
+      body: SafeArea(
+        bottom: false,
+        child: NestedScrollView(
+          headerSliverBuilder: (_, _) => [SliverToBoxAdapter(child: banner)],
+          body: _body(),
+        ),
+      ),
+    );
+  }
+
+  Widget _body() {
+    return _loading
           ? const SkeletonList()
           : _error != null
           ? _Problem(message: _error!, onRetry: _load)
@@ -261,8 +265,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                   ),
                 ),
               ),
-            ),
-    );
+            );
   }
 
   void _openDetail(Map<String, dynamic> h) {
@@ -385,21 +388,18 @@ class _HabitCard extends StatelessWidget {
                 ),
               ),
               _WeekStrip(week: (h['week'] as List? ?? const []), colour: c),
-              PopupMenuButton<String>(
-                onSelected: (v) {
-                  if (v == 'edit') onEdit();
-                  if (v == 'archive') onArchive();
-                  if (v == 'delete') onDelete();
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem(
-                    value: 'archive',
-                    child: Text(
-                      _bool(h['archived']) ? 'Un-archive' : 'Archive',
-                    ),
+              SnMoreButton<String>(
+                tooltip: 'Actions',
+                icon: Icons.more_vert_rounded,
+                title: _str(h['name']),
+                items: [
+                  SnMenuItem(label: 'Edit', icon: SnActIcons.edit, onTap: onEdit),
+                  SnMenuItem(
+                    label: _bool(h['archived']) ? 'Un-archive' : 'Archive',
+                    icon: SnActIcons.archive,
+                    onTap: onArchive,
                   ),
-                  const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  SnMenuItem(label: 'Delete', icon: SnActIcons.trash, danger: true, onTap: onDelete),
                 ],
               ),
             ],
@@ -582,19 +582,14 @@ class _HabitEditorState extends State<_HabitEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    // Inside the toned popup (showMoneyForm), which scrolls and pads.
     return Padding(
-      padding: EdgeInsets.fromLTRB(18, 4, 18, bottom + 20),
+      padding: EdgeInsets.zero,
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.existing != null ? 'Edit habit' : 'New habit',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 14),
             TextField(
               controller: _name,
               autofocus: widget.existing == null,
@@ -626,12 +621,12 @@ class _HabitEditorState extends State<_HabitEditor> {
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: _icon == e
-                              ? kBrand
+                              ? _kTone
                               : Theme.of(context).dividerColor,
                           width: _icon == e ? 2 : 1,
                         ),
                         color: _icon == e
-                            ? kBrand.withValues(alpha: 0.1)
+                            ? _kTone.withValues(alpha: 0.1)
                             : null,
                       ),
                       child: Text(e, style: const TextStyle(fontSize: 20)),
@@ -707,12 +702,12 @@ class _HabitEditorState extends State<_HabitEditor> {
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: _days.contains(d.$1)
-                                    ? kBrand
+                                    ? _kTone
                                     : Theme.of(context).dividerColor,
                                 width: _days.contains(d.$1) ? 2 : 1,
                               ),
                               color: _days.contains(d.$1)
-                                  ? kBrand.withValues(alpha: 0.1)
+                                  ? _kTone.withValues(alpha: 0.1)
                                   : null,
                             ),
                             child: Text(
@@ -804,6 +799,7 @@ class _HabitEditorState extends State<_HabitEditor> {
                     final picked = await showSnTimePicker(
                       context,
                       initial: _time ?? const TimeOfDay(hour: 8, minute: 0),
+                      tone: _kTone,
                     );
                     if (picked != null) setState(() => _time = picked);
                   },
@@ -820,7 +816,7 @@ class _HabitEditorState extends State<_HabitEditor> {
               ),
             ),
             const SizedBox(height: 18),
-            BrandButton(
+            MoneySaveButton(
               label: widget.existing != null ? 'Save changes' : 'Add habit',
               onPressed: _save,
             ),
