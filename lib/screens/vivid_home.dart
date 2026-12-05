@@ -27,6 +27,7 @@ import '../widgets/home_shortcuts_sheet.dart';
 import '../widgets/library_growth.dart';
 import '../widgets/memory_hero.dart';
 import '../widgets/photo_tile.dart' show absoluteMedia;
+import '../widgets/your_safenest.dart';
 import 'backup_screen.dart';
 import 'scan_screen.dart';
 
@@ -207,6 +208,7 @@ String? vividWhen(DateTime? taken, DateTime now) {
 
 class _VividHomeState extends State<VividHome> {
   VividHomeData _d = const VividHomeData();
+  final _ysn = GlobalKey<YourSafeNestState>();
 
   @override
   void initState() {
@@ -400,6 +402,9 @@ class _VividHomeState extends State<VividHome> {
           if (_d.people.isNotEmpty) ...[
             _SectionHead(
                 title: 'People',
+                sub: 'Faces found in your photos',
+                icon: Icons.people_alt_outlined,
+                colour: const Color(0xFFDB2777),
                 trailing: 'See all ${_d.people.length}',
                 onTap: widget.onOpenPhotos),
             SizedBox(
@@ -417,6 +422,9 @@ class _VividHomeState extends State<VividHome> {
           if (_d.albums.isNotEmpty) ...[
             _SectionHead(
                 title: 'Places & days',
+                sub: 'Your albums and trips',
+                icon: Icons.place_outlined,
+                colour: const Color(0xFF0D9488),
                 trailing: 'See all',
                 onTap: widget.onOpenPhotos),
             SizedBox(
@@ -474,7 +482,7 @@ extension on _VividHomeState {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: () async { await Future.wait([_load(), _ysn.currentState?.reload() ?? Future<void>.value()]); },
         child: ListView(padding: EdgeInsets.zero, children: [
           _Header(
             brand: widget.brand,
@@ -591,6 +599,9 @@ extension on _VividHomeState {
           if (_d.people.isNotEmpty) ...[
             _SectionHead(
                 title: 'People',
+                sub: 'Faces found in your photos',
+                icon: Icons.people_alt_outlined,
+                colour: const Color(0xFFDB2777),
                 trailing: 'See all ${_d.people.length}',
                 onTap: widget.onOpenPhotos),
             SizedBox(
@@ -607,6 +618,9 @@ extension on _VividHomeState {
           if (_d.albums.isNotEmpty) ...[
             _SectionHead(
                 title: 'Places & days',
+                sub: 'Your albums and trips',
+                icon: Icons.place_outlined,
+                colour: const Color(0xFF0D9488),
                 trailing: 'See all',
                 onTap: widget.onOpenPhotos),
             SizedBox(
@@ -622,11 +636,26 @@ extension on _VividHomeState {
           ],
           _SectionHead(
               title: 'Everything else',
+              sub: 'Money, reminders, notes and more',
+              icon: Icons.apps_rounded,
+              colour: const Color(0xFF4F46E5),
               trailing: 'All modules',
               onTap: () => widget.onOpen?.call('modules')),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
             child: _BoldShortcuts(allowed: allowed, onOpen: widget.onOpen),
+          ),
+          // Licence, storage and the computer it runs on — the same section the
+          // web dashboard ends with.
+          const _SectionHead(
+              title: 'Your SafeNest',
+              sub: 'Licence, storage and this computer',
+              icon: Icons.shield_outlined,
+              colour: Color(0xFF059669)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
+            child: YourSafeNest(
+                key: _ysn, onOpenSettings: () => widget.onOpen?.call('profile')),
           ),
           // Clear of the floating bar, which sits over the bottom of the page.
           const SizedBox(height: 110),
@@ -1132,35 +1161,78 @@ class _One extends StatelessWidget {
 }
 
 class _SectionHead extends StatelessWidget {
-  const _SectionHead({required this.title, this.trailing, this.onTap});
+  const _SectionHead(
+      {required this.title, this.sub, this.icon, this.colour, this.trailing, this.onTap});
 
   final String title;
+  final String? sub;
+  final IconData? icon;
+  final Color? colour;
   final String? trailing;
   final VoidCallback? onTap;
 
+  /// A coloured icon, the title with a short line under it, and the "see all"
+  /// link as a pill in the same colour — the shape the web Home cards use.
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 22, 10, 10),
-        child: Row(children: [
-          Expanded(
-            child: Text(title,
-                style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3)),
-          ),
-          if (trailing != null)
-            TextButton(
-              onPressed: onTap,
-              style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 8)),
-              child: Text(trailing!,
-                  style: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w700)),
+  Widget build(BuildContext context) {
+    final c = colour ?? Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 22, 14, 10),
+      child: Row(children: [
+        if (icon != null) ...[
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color.lerp(c, Colors.white, .25)!, c]),
+              boxShadow: [
+                BoxShadow(
+                    color: c.withValues(alpha: .35),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4))
+              ],
             ),
-        ]),
-      );
+            child: Icon(icon, color: Colors.white, size: 18),
+          ),
+          const SizedBox(width: 11),
+        ],
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title,
+                style: const TextStyle(
+                    fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.3)),
+            if (sub != null)
+              Text(sub!,
+                  style: TextStyle(
+                      fontSize: 12, color: Theme.of(context).hintColor)),
+          ]),
+        ),
+        if (trailing != null)
+          InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(99),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(11, 6, 8, 6),
+              decoration: BoxDecoration(
+                color: c.withValues(alpha: .1),
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(color: c.withValues(alpha: .25)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(trailing!,
+                    style: TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700, color: c)),
+                Icon(Icons.chevron_right, size: 16, color: c),
+              ]),
+            ),
+          ),
+      ]),
+    );
+  }
 }
 
 /// A face with its count under the name.
