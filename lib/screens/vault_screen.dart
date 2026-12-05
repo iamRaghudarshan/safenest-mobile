@@ -560,8 +560,8 @@ class _RevealSheetState extends State<_RevealSheet> {
             ],
             const SizedBox(height: 12),
             Text(
-              'Closing this forgets it. Nothing from your vault is stored on '
-              'this phone.',
+              'Closing this hides it again. The offline copy on this phone '
+              'stays encrypted.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
