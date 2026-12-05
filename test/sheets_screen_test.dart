@@ -22,6 +22,6 @@ void main() {
   test('sheetWhyNot names the fix for each format', () {
     expect(sheetWhyNot('XLS'), contains('.xlsx'));
     expect(sheetWhyNot('ods'), contains('export'));
-    expect(sheetWhyNot('pdf'), 'Can be opened from Drive');
+    expect(sheetWhyNot('pdf'), 'Can be opened from Files');
   });
 }
