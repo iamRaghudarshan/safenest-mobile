@@ -56,6 +56,7 @@ class _VideoPageState extends State<VideoPage> {
       await c.initialize();
       if (!mounted) return;
       await c.play(); // opening it IS the intent to watch — don't wait for a tap
+      if (!mounted) return;
       setState(() {});
       _armHide();
     } catch (_) {

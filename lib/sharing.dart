@@ -8,18 +8,18 @@
 /// written to a temporary file, and THAT is shared. What leaves the app is a
 /// file, not a way in.
 ///
-/// The temporary copy lives in the OS cache directory, which the system clears
-/// on its own. Deleting it ourselves the moment the sheet returns would be
+/// The temporary copy lives in the OS cache directory, swept after a day and at
+/// sign-out (temp_files.dart). Deleting it the moment the sheet returns would be
 /// wrong: on iOS the share sheet is still reading the file while the app has
 /// already been given control back, and some targets copy it lazily.
 library;
 
 import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
+import 'temp_files.dart';
 
 /// Fetches each path and hands the lot to the platform share sheet.
 ///
@@ -33,11 +33,9 @@ Future<String?> shareFromServer(
 }) async {
   if (items.isEmpty) return null;
   try {
-    final dir = await getTemporaryDirectory();
     // Its own folder, so a share of thirty photos does not scatter files
-    // among whatever else is cached.
-    final out = Directory('${dir.path}/share');
-    if (!await out.exists()) await out.create(recursive: true);
+    // among whatever else is cached — and so it is swept (temp_files.dart).
+    final out = await privateTempDir('share');
 
     final files = <XFile>[];
     for (var i = 0; i < items.length; i++) {

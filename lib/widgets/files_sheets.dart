@@ -127,6 +127,12 @@ Future<(int?, String)?> showFilesMovePicker(
   required Future<List<Map<String, dynamic>>> Function() load,
   Set<int> Function(List<Map<String, dynamic>> all)? exclude,
 }) {
+  // Fetched once, outside the sheet's builder: DraggableScrollableSheet calls
+  // that builder again as the sheet is dragged, and a future created there
+  // re-fetched the folder list (and flashed empty) on every drag.
+  // ..ignore() only marks a fast failure as handled; the FutureBuilder below
+  // still receives it.
+  final folders = load()..ignore();
   return showModalBottomSheet<(int?, String)>(
     context: context,
     useSafeArea: true,
@@ -139,7 +145,7 @@ Future<(int?, String)?> showFilesMovePicker(
       minChildSize: 0.35,
       maxChildSize: 0.92,
       builder: (ctx, scroll) => FutureBuilder<List<Map<String, dynamic>>>(
-        future: load(),
+        future: folders,
         builder: (ctx, snap) {
           final theme = Theme.of(ctx);
           final all = snap.data ?? const <Map<String, dynamic>>[];

@@ -33,6 +33,7 @@ import 'offline/records.dart';
 import 'offline/store.dart';
 import 'offline/sync.dart';
 import 'session.dart';
+import 'temp_files.dart';
 import 'theme.dart';
 import 'screens/sign_in_screen.dart';
 import 'background.dart';
@@ -50,6 +51,8 @@ Future<void> main() async {
   // never calls. Before runApp because iOS requires every BGTask identifier to
   // be registered during launch, not after the first frame.
   await BackgroundBackup.initialise();
+  // Decrypted copies left behind by "open" and "share" (see temp_files.dart).
+  unawaited(sweepPrivateTemp(olderThan: const Duration(days: 1)));
   runApp(const SafeNestApp());
 }
 

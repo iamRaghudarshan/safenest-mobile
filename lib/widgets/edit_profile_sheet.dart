@@ -67,7 +67,7 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
         withData: true,
       );
       final f = res?.files.firstOrNull;
-      if (f == null) return;
+      if (f == null || !mounted) return;
       final bytes = f.bytes;
       if (bytes == null) {
         setState(() => _error = 'That image could not be read from your phone.');
@@ -88,6 +88,7 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
         _error = null;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = 'Could not open your photos.');
     }
   }
@@ -173,7 +174,7 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
                 clipBehavior: Clip.antiAlias,
                 child: _picked != null
                     ? Image.memory(_picked!,
-                        fit: BoxFit.cover, width: 96, height: 96)
+                        fit: BoxFit.cover, width: 96, height: 96, cacheWidth: 384)
                     : hasServerPhoto
                         ? Image.network(
                             avatarUrl.startsWith('http')
@@ -182,6 +183,7 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
                             fit: BoxFit.cover,
                             width: 96,
                             height: 96,
+                            cacheWidth: 384,
                             errorBuilder: (_, _, _) => _initials(user, 96),
                           )
                         : _initials(user, 96),

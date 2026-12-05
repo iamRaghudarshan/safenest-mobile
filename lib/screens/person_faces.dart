@@ -107,6 +107,7 @@ class _PersonFacesScreenState extends State<PersonFacesScreen> {
       final n = ((r as Map)['moved'] as num?)?.toInt() ?? _picked.length;
       messenger.showSnackBar(SnackBar(
           content: Text('$n face${n == 1 ? '' : 's'} moved to a new person')));
+      if (!mounted) return;
       setState(_picked.clear);
       await _load();
     } on ApiError catch (e) {
@@ -133,6 +134,7 @@ class _PersonFacesScreenState extends State<PersonFacesScreen> {
       _changed = true;
       messenger.showSnackBar(SnackBar(
           content: Text('Moved to ${target.$2}')));
+      if (!mounted) return;
       setState(_picked.clear);
       await _load();
     } on ApiError catch (e) {
@@ -171,6 +173,7 @@ class _PersonFacesScreenState extends State<PersonFacesScreen> {
             .post('/api/people/faces/$id/assign', {'person_id': null});
       }
       _changed = true;
+      if (!mounted) return;
       setState(_picked.clear);
       await _load();
     } on ApiError catch (e) {

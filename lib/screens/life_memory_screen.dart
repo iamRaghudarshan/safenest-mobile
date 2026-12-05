@@ -617,6 +617,8 @@ class _Pending extends StatelessWidget {
               width: 44,
               height: 44,
               fit: BoxFit.cover,
+              // A camera photo, decoded at thumbnail size, not 12 MP.
+              cacheWidth: 176,
               // A thumbnail that cannot be drawn must not take the composer
               // down with it — the words are the thing being kept.
               errorBuilder: (_, _, _) => Container(
@@ -724,21 +726,44 @@ class _PhotoSheet extends StatelessWidget {
   }
 }
 
-class _SnapTile extends StatelessWidget {
+class _SnapTile extends StatefulWidget {
   const _SnapTile({required this.snap, required this.onTap});
   final Snap snap;
   final VoidCallback onTap;
 
   @override
+  State<_SnapTile> createState() => _SnapTileState();
+}
+
+class _SnapTileState extends State<_SnapTile> {
+  // Asked for ONCE. `future: snap.thumb()` inside build() went back to the
+  // photo library — a platform call and a JPEG encode — on every rebuild of
+  // the picker, and flashed the placeholder each time.
+  // Kept as one Uint8List too, so the MemoryImage key is stable and a rebuild
+  // does not decode the tile again.
+  late Future<Uint8List?> _thumb = _fetch();
+
+  Future<Uint8List?> _fetch() async {
+    final b = await widget.snap.thumb();
+    return b == null ? null : Uint8List.fromList(b);
+  }
+
+  @override
+  void didUpdateWidget(_SnapTile old) {
+    super.didUpdateWidget(old);
+    if (old.snap.id != widget.snap.id) _thumb = _fetch();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return InkWell(
-      onTap: onTap,
+      onTap: widget.onTap,
       borderRadius: BorderRadius.circular(10),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: FutureBuilder<List<int>?>(
-          future: snap.thumb(),
+        child: FutureBuilder<Uint8List?>(
+          future: _thumb,
           builder: (_, snapshot) {
             final bytes = snapshot.data;
             if (bytes == null) {
@@ -747,7 +772,7 @@ class _SnapTile extends StatelessWidget {
                 child: const Icon(Icons.image_outlined, size: 20),
               );
             }
-            return Image.memory(Uint8List.fromList(bytes),
+            return Image.memory(bytes,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => Container(
                     color: theme.colorScheme.surfaceContainerHighest));
@@ -839,6 +864,7 @@ class _MemoryCard extends StatelessWidget {
                   width: 58,
                   height: 58,
                   fit: BoxFit.cover,
+                  cacheWidth: 232,
                   errorBuilder: (_, _, _) => const SizedBox.shrink()),
             ),
             const SizedBox(width: 11),
@@ -980,6 +1006,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
                       width: 52,
                       height: 52,
                       fit: BoxFit.cover,
+                      cacheWidth: 208,
                       errorBuilder: (_, _, _) => const SizedBox.shrink()),
                 ),
                 const SizedBox(width: 11),

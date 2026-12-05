@@ -49,10 +49,20 @@ void main() {
           'https://safenest.example.com');
     });
 
-    test('an explicit scheme is respected', () {
-      // Somebody who typed http:// for a public host has said what they meant.
+    test('an explicit scheme is respected for a home address', () {
       expect(Session.normaliseAddress('http://192.168.0.170:8080'),
           'http://192.168.0.170:8080');
+      expect(Session.normaliseAddress('https://192.168.0.170:8443'),
+          'https://192.168.0.170:8443');
+    });
+
+    test('an explicit http:// to a PUBLIC host is refused', () {
+      // Typing the scheme used to be a way round the rule above: the password
+      // then crossed the internet in the clear on Android.
+      expect(() => Session.normaliseAddress('http://safenest.example.com'),
+          throwsA(isA<Object>()));
+      expect(() => Session.normaliseAddress('http://8.8.8.8:8080'),
+          throwsA(isA<Object>()));
     });
   });
 

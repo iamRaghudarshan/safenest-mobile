@@ -643,7 +643,7 @@ class _NotesScreenState extends State<NotesScreen> {
       message: '${ids.length} note${ids.length == 1 ? '' : 's'} will be removed for good. This can’t be undone.',
       confirmLabel: 'Delete forever',
     );
-    if (!ok) return;
+    if (!ok || !mounted) return;
     setState(() => _picked.clear());
     if (_debug) {
       _dropLocal(ids);

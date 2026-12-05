@@ -33,12 +33,16 @@
 /// installation that never syncs behaves exactly as it always did.
 library;
 
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api.dart';
 import '../offline/records.dart';
+import '../secure_screen.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets/bold_empty.dart';
@@ -66,7 +70,16 @@ class _VaultScreenState extends State<VaultScreen> {
   @override
   void initState() {
     super.initState();
+    // Passwords are on this screen: keep it out of screenshots, recordings
+    // and the Recents thumbnail (Android FLAG_SECURE; a no-op elsewhere).
+    SecureScreen.acquire();
     _load();
+  }
+
+  @override
+  void dispose() {
+    SecureScreen.release();
+    super.dispose();
   }
 
   /// True when this list came from the phone rather than the computer.
@@ -91,6 +104,7 @@ class _VaultScreenState extends State<VaultScreen> {
         _error = null;
       });
     } on ApiError catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.message;
         _loading = false;
@@ -395,6 +409,25 @@ class _VaultScreenState extends State<VaultScreen> {
   }
 }
 
+/// Wipe a copied password from the clipboard a minute later — but only if it
+/// is still the thing on it, so whatever the person copied since is left
+/// alone. Android only: reading the clipboard on iOS raises a paste-permission
+/// prompt, which would be a worse surprise than the password lingering.
+void _clearClipboardLater(String secret) {
+  if (kIsWeb || !Platform.isAndroid) return;
+  Future<void>.delayed(const Duration(seconds: 60), () async {
+    try {
+      final now = await Clipboard.getData(Clipboard.kTextPlain);
+      if (now?.text == secret) {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      }
+    } catch (_) {
+      // The app may be in the background, where Android refuses clipboard
+      // reads. Nothing more can be done from here.
+    }
+  });
+}
+
 /// The FAB's darker gradient stop.
 Color snMixVault(Color c) => Color.lerp(Colors.black, c, 0.8)!;
 
@@ -507,6 +540,7 @@ class _RevealSheetState extends State<_RevealSheet> {
                   TextButton.icon(
                     onPressed: () async {
                       await Clipboard.setData(ClipboardData(text: s));
+                      _clearClipboardLater(s);
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(

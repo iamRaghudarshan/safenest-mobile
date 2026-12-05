@@ -1375,6 +1375,54 @@ class _BackupScreenState extends State<BackupScreen> {
 /// that these files never reached the computer, so the library is the only
 /// place a thumbnail of them exists. A video carries a small marker so a stuck
 /// clip is not mistaken for a photo.
+/// The 34 dp picture on a failed row, asked of the photo library ONCE.
+///
+/// It was a FutureBuilder whose future was created in build(), and this
+/// screen rebuilds on every progress tick of a running backup — so each failed
+/// row went back to the library for its thumbnail several times a second.
+class _FailedThumb extends StatefulWidget {
+  const _FailedThumb({required this.asset});
+  final AssetEntity asset;
+
+  @override
+  State<_FailedThumb> createState() => _FailedThumbState();
+}
+
+class _FailedThumbState extends State<_FailedThumb> {
+  late Future<Uint8List?> _bytes = _fetch();
+
+  Future<Uint8List?> _fetch() =>
+      widget.asset.thumbnailDataWithSize(const ThumbnailSize.square(200));
+
+  @override
+  void didUpdateWidget(_FailedThumb old) {
+    super.didUpdateWidget(old);
+    if (old.asset.id != widget.asset.id) _bytes = _fetch();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FutureBuilder<Uint8List?>(
+      future: _bytes,
+      builder: (ctx, snap) => snap.data == null
+          ? Container(
+              color: theme.colorScheme.surfaceContainerHighest,
+              child: Icon(
+                Icons.photo_outlined,
+                color: theme.colorScheme.outline,
+                size: 16,
+              ),
+            )
+          : Image.memory(
+              snap.data!,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+            ),
+    );
+  }
+}
+
 class _FailedRow extends StatelessWidget {
   const _FailedRow(
     this.asset, {
@@ -1526,26 +1574,7 @@ class _FailedRow extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        FutureBuilder<Uint8List?>(
-                          future: asset.thumbnailDataWithSize(
-                            const ThumbnailSize.square(200),
-                          ),
-                          builder: (ctx, snap) => snap.data == null
-                              ? Container(
-                                  color:
-                                      theme.colorScheme.surfaceContainerHighest,
-                                  child: Icon(
-                                    Icons.photo_outlined,
-                                    color: theme.colorScheme.outline,
-                                    size: 16,
-                                  ),
-                                )
-                              : Image.memory(
-                                  snap.data!,
-                                  fit: BoxFit.cover,
-                                  gaplessPlayback: true,
-                                ),
-                        ),
+                        _FailedThumb(asset: asset),
                         if (asset.type == AssetType.video)
                           const Positioned(
                             left: 1,

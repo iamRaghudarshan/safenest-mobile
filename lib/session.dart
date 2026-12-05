@@ -22,6 +22,7 @@ import 'api.dart';
 import 'grid_snapshot.dart';
 import 'push.dart';
 import 'masters.dart';
+import 'temp_files.dart';
 import 'thumb_cache.dart';
 
 /// The password was right, and the account wants a code as well.
@@ -361,6 +362,8 @@ class Session extends ChangeNotifier {
     // the next person to sign in on this phone must not see them.
     unawaited(GridSnapshot.clearAll());
     unawaited(ThumbStore.instance.clear());
+    // Documents opened and photos shared are decrypted copies on disk.
+    unawaited(sweepPrivateTemp());
     // The address is deliberately KEPT. Signing out is not forgetting which
     // computer is yours, and making somebody retype it every time is friction
     // with nothing behind it.
@@ -383,15 +386,31 @@ class Session extends ChangeNotifier {
     // the sign-in screen.
     var s = raw.trim().toLowerCase().replaceAll(RegExp(r'/+$'), '');
     if (s.isEmpty) throw ApiError(0, 'Type the address of your SafeNest.');
-    if (!s.startsWith('http://') && !s.startsWith('https://')) {
-      final host = s.split(':').first;
-      final private = host == 'localhost' ||
-          RegExp(r'^10\.').hasMatch(host) ||
-          RegExp(r'^192\.168\.').hasMatch(host) ||
-          RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(host) ||
-          RegExp(r'^127\.').hasMatch(host);
-      s = '${private ? 'http' : 'https'}://$s';
+    if (s.startsWith('http://')) {
+      // AN EXPLICIT http:// IS STILL ONLY FOR HOME. This used to be passed
+      // through as typed, so "http://my-domain.com" sent the password over the
+      // internet in the clear on Android (dart:io does not apply the network
+      // security config) while iOS refused it with an unexplained failure.
+      final host = Uri.tryParse(s)?.host ?? '';
+      if (!_isPrivateHost(host)) {
+        throw ApiError(0,
+            'Plain http:// only works for a computer on your own Wi-Fi. Over '
+            'the internet use https:// so your password is not sent in the clear.');
+      }
+      return s;
+    }
+    if (!s.startsWith('https://')) {
+      final host = s.split(':').first.split('/').first;
+      s = '${_isPrivateHost(host) ? 'http' : 'https'}://$s';
     }
     return s;
   }
+
+  static bool _isPrivateHost(String host) =>
+      host == 'localhost' ||
+      host.endsWith('.local') ||
+      RegExp(r'^10\.').hasMatch(host) ||
+      RegExp(r'^192\.168\.').hasMatch(host) ||
+      RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(host) ||
+      RegExp(r'^127\.').hasMatch(host);
 }

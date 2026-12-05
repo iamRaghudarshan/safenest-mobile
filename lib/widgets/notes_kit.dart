@@ -619,6 +619,7 @@ class _EditLabelsSheetState extends State<_EditLabelsSheet> {
     if (to == null || to == l) return;
     await _run(() async {
       await widget.onRename(l, to);
+      if (!mounted) return;
       setState(() {
         final i = _labels.indexOf(l);
         if (_labels.contains(to)) {
@@ -640,7 +641,7 @@ class _EditLabelsSheetState extends State<_EditLabelsSheet> {
     if (!ok) return;
     await _run(() async {
       await widget.onDelete(l);
-      setState(() => _labels.remove(l));
+      if (mounted) setState(() => _labels.remove(l));
     });
   }
 

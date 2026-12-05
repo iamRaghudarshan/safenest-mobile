@@ -222,6 +222,7 @@ class _SuggestionsStripState extends State<SuggestionsStrip> {
                     width: 44,
                     height: 44,
                     fit: BoxFit.cover,
+                    cacheWidth: 176,
                     gaplessPlayback: true,
                     errorBuilder: (_, _, _) => Container(
                       width: 44,

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android Auto Backup, Android 11 and below (fullBackupContent). The same intent
+  as data_extraction_rules.xml, which Android 12+ reads instead; keep the two in
+  step.
+
+  Settings (plain SharedPreferences) may travel to Google's backup. Nothing else
+  may:
+    * FlutterSecureStorage.xml holds the session token and the offline payload
+      key, wrapped by a Keystore key that never leaves this phone. Restored
+      elsewhere it cannot be decrypted, and flutter_secure_storage then fails on
+      read — so backing it up buys nothing and breaks the restored app.
+    * offline.db holds Life Memory text and Track Me location fixes in plain
+      columns. Copying a location history into somebody's Google Drive is
+      exactly what this product promises not to do.
+    * files/ and app_flutter/ hold photo thumbnails, the saved timeline and
+      memory attachments.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <exclude domain="database" path="." />
+    <exclude domain="file" path="." />
+</full-backup-content>

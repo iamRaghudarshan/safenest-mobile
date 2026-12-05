@@ -1062,6 +1062,7 @@ class _RecordSheetState extends State<_RecordSheet> {
         Navigator.pop(context, where == Saved.queued ? 'queued' : true);
       }
     } on ApiError catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.message;
         _busy = false;

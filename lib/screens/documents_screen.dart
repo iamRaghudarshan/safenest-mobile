@@ -26,7 +26,6 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,6 +34,7 @@ import '../api.dart';
 import '../modules.dart';
 import '../session.dart';
 import '../sharing.dart';
+import '../temp_files.dart';
 import '../widgets/files_kit.dart';
 import '../widgets/files_sheets.dart';
 import '../widgets/skeleton.dart';
@@ -307,7 +307,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     _say('Opening…');
     try {
       final bytes = await _api.download('${d['file_url']}');
-      final dir = await getTemporaryDirectory();
+      final dir = await privateTempDir('open');
       final name = '${d['title'] ?? 'document'}.${d['ext'] ?? 'bin'}'.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
       final f = File('${dir.path}/$name');
       await f.writeAsBytes(bytes);
@@ -343,10 +343,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         'ids': ?ids,
         'folder_id': ?folderId,
       });
-      final dir = await getTemporaryDirectory();
-      final out = Directory('${dir.path}/share');
-      if (!await out.exists()) await out.create(recursive: true);
-      final file = '${name ?? 'documents-${filesIsoDay(DateTime.now())}'}.zip'.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+      final out = await privateTempDir('share');
+      final file ='${name ?? 'documents-${filesIsoDay(DateTime.now())}'}.zip'.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
       final f = File('${out.path}/$file');
       await f.writeAsBytes(bytes);
       if (!mounted) return;
@@ -409,6 +407,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     if (target == null || !mounted) return;
     try {
       await _api.post('/api/documents/move', {'ids': ids, 'folder_id': target.$1});
+      if (!mounted) return;
       _say('${ids.length == 1 ? 'Moved' : '${ids.length} moved'} to ${target.$2}');
       setState(_picked.clear);
       await _reload();
@@ -428,6 +427,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       } else {
         await api.post('/api/documents/bulk', {'ids': ids, 'action': 'trash'});
       }
+      if (!mounted) return;
       setState(_picked.clear);
       _say(
         '$what moved to the recycle bin',
@@ -902,6 +902,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       // Reports what CHANGED, not what was asked for — "4 starred" over 2 real
       // changes is the kind of small lie that makes people stop believing counts.
       final n = (r is Map ? (r['changed'] as num?)?.toInt() : null) ?? 0;
+      if (!mounted) return;
       _say('$n ${on ? 'starred' : 'unstarred'}');
       setState(_picked.clear);
       await _reload();

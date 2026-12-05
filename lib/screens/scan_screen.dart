@@ -180,6 +180,7 @@ class _ScanScreenState extends State<ScanScreen> {
         if (!await f.exists()) continue;
         files.add((name: 'page${i + 1}.jpg', bytes: await f.readAsBytes()));
       }
+      if (!mounted) return;
       if (files.isEmpty) {
         setState(() {
           _error = 'The scanned pages could not be read back.';
@@ -236,6 +237,7 @@ class _ScanScreenState extends State<ScanScreen> {
                   '${files.length == 1 ? "page" : "pages"} in one document'),
           duration: Duration(seconds: queued ? 4 : 2)));
     } on ApiError catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.message;
         _busy = false;
@@ -450,6 +452,8 @@ class _Page extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: Image.file(File(path),
             fit: BoxFit.cover,
+            // A full camera page is ~12 MP; this tile is 130 dp wide.
+            cacheWidth: 400,
             errorBuilder: (_, _, _) => ColoredBox(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 child: const Center(child: Icon(Icons.description_outlined)))),

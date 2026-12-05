@@ -18,9 +18,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
-
 import '../api.dart';
+import '../temp_files.dart';
 import '../dates.dart';
 
 class DocVersionsScreen extends StatefulWidget {
@@ -86,7 +85,7 @@ class _DocVersionsScreenState extends State<DocVersionsScreen> {
     try {
       final bytes = await widget.api.download(
           '/api/documents/${widget.id}/versions/${v['version']}/file');
-      final dir = await getTemporaryDirectory();
+      final dir = await privateTempDir('open');
       final name = ('${v['orig_name'] ?? '${widget.title} (v${v['version']})'
           '.${v['ext'] ?? 'bin'}'}')
           .replaceAll(RegExp(r'[\\/:*?"<>|\r\n]'), '_');

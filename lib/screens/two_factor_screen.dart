@@ -90,6 +90,7 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
       _code.clear();
       _focus.requestFocus();
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = '$e';
         _busy = false;

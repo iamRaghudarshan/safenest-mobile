@@ -59,6 +59,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
         _error = null;
       });
     } on ApiError catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.message;
         _loading = false;

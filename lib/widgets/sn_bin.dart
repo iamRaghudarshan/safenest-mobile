@@ -167,7 +167,11 @@ class _SnBinViewState<K> extends State<SnBinView<K>> {
     final edit = widget.canEdit && count > 0;
     final theme = Theme.of(context);
 
-    final children = <Widget>[
+    // LAZY. A bin is where a whole year of deleted photos can sit, and the
+    // first version built every row (and every thumbnail) up front inside a
+    // plain ListView/Wrap — a few hundred photos was a few hundred image
+    // decodes before the first frame. Slivers build only what is on screen.
+    final header = <Widget>[
       SnModuleBanner(
         title: widget.title,
         icon: Icons.delete_outline_rounded,
@@ -222,65 +226,167 @@ class _SnBinViewState<K> extends State<SnBinView<K>> {
         ),
       ),
       if (_busy) const Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: LinearProgressIndicator(minHeight: 2)),
-      if (items == null)
-        const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
-      else if (count == 0)
-        _EmptyState(retentionDays: widget.retentionDays)
-      else if (widget.layout == SnBinLayout.list)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: Material(
-            color: theme.colorScheme.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: theme.colorScheme.outlineVariant),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(children: [
-              for (var i = 0; i < items.length; i++) ...[
-                if (i > 0) Divider(height: 1, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6)),
-                _BinRow<K>(
-                  item: items[i],
-                  canEdit: widget.canEdit,
-                  busy: _busy,
-                  onRestore: () => _run(() => widget.onRestore(items[i].id)),
-                  onDelete: () => _confirmDelete(items[i]),
-                ),
-              ],
-            ]),
-          ),
-        )
-      else
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: LayoutBuilder(builder: (context, c) {
-            final cols = (c.maxWidth / 130).floor().clamp(2, 6);
-            final w = (c.maxWidth - (cols - 1) * 8) / cols;
-            return Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final it in items)
-                SizedBox(
-                  width: w,
-                  child: _BinTile<K>(
-                    item: it,
-                    canEdit: widget.canEdit,
-                    busy: _busy,
-                    onRestore: () => _run(() => widget.onRestore(it.id)),
-                    onDelete: () => _confirmDelete(it),
-                  ),
-                ),
-            ]);
-          }),
-        ),
-      SizedBox(height: 24 + MediaQuery.of(context).viewPadding.bottom),
     ];
 
-    final list = ListView(
+    final Widget body;
+    if (items == null) {
+      body = const SliverToBoxAdapter(
+        child: Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+      );
+    } else if (count == 0) {
+      body = SliverToBoxAdapter(child: _EmptyState(retentionDays: widget.retentionDays));
+    } else if (widget.layout == SnBinLayout.list) {
+      // One card around the whole list, drawn a slice per row so the rows can
+      // be built lazily: the first slice carries the top corners, the last
+      // the bottom ones, and every slice the two sides.
+      final side = BorderSide(color: theme.colorScheme.outlineVariant);
+      final divider = theme.colorScheme.outlineVariant.withValues(alpha: 0.6);
+      body = SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        sliver: SliverList.builder(
+          itemCount: items.length,
+          itemBuilder: (context, i) {
+            final it = items[i];
+            return Material(
+              color: theme.colorScheme.surface,
+              shape: _SliceBorder(
+                side: side,
+                radius: 16,
+                first: i == 0,
+                last: i == items.length - 1,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (i > 0) Divider(height: 1, color: divider),
+                _BinRow<K>(
+                  item: it,
+                  canEdit: widget.canEdit,
+                  busy: _busy,
+                  onRestore: () => _run(() => widget.onRestore(it.id)),
+                  onDelete: () => _confirmDelete(it),
+                ),
+              ]),
+            );
+          },
+        ),
+      );
+    } else {
+      // A grid built a ROW at a time, so each row keeps the natural height
+      // its tiles ask for (as the Wrap it replaces did) while off-screen rows
+      // are never built.
+      body = SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        sliver: SliverLayoutBuilder(builder: (context, c) {
+          final width = c.crossAxisExtent;
+          final cols = (width / 130).floor().clamp(2, 6);
+          final w = (width - (cols - 1) * 8) / cols;
+          final rows = (items.length + cols - 1) ~/ cols;
+          return SliverList.builder(
+            itemCount: rows,
+            itemBuilder: (context, r) => Padding(
+              padding: EdgeInsets.only(top: r == 0 ? 0 : 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (var k = 0; k < cols; k++) ...[
+                  if (k > 0) const SizedBox(width: 8),
+                  SizedBox(
+                    width: w,
+                    child: r * cols + k < items.length
+                        ? _BinTile<K>(
+                            item: items[r * cols + k],
+                            canEdit: widget.canEdit,
+                            busy: _busy,
+                            onRestore: () => _run(() => widget.onRestore(items[r * cols + k].id)),
+                            onDelete: () => _confirmDelete(items[r * cols + k]),
+                          )
+                        : null,
+                  ),
+                ],
+              ]),
+            ),
+          );
+        }),
+      );
+    }
+
+    final list = CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      children: children,
+      slivers: [
+        SliverList.list(children: header),
+        body,
+        SliverToBoxAdapter(child: SizedBox(height: 24 + MediaQuery.of(context).viewPadding.bottom)),
+      ],
     );
     return widget.onRefresh == null ? list : RefreshIndicator(onRefresh: widget.onRefresh!, child: list);
   }
+}
+
+/// One horizontal slice of a rounded, outlined card: both sides always, the
+/// top edge and corners only on the [first] slice, the bottom only on the
+/// [last]. Stacked, the slices draw exactly the single card the bin list used
+/// to be, without needing every row built at once.
+class _SliceBorder extends ShapeBorder {
+  const _SliceBorder({required this.side, required this.radius, required this.first, required this.last});
+  final BorderSide side;
+  final double radius;
+  final bool first, last;
+
+  @override
+  EdgeInsetsGeometry get dimensions => EdgeInsets.zero;
+
+  RRect _rrect(Rect r) => RRect.fromRectAndCorners(
+        r,
+        topLeft: first ? Radius.circular(radius) : Radius.zero,
+        topRight: first ? Radius.circular(radius) : Radius.zero,
+        bottomLeft: last ? Radius.circular(radius) : Radius.zero,
+        bottomRight: last ? Radius.circular(radius) : Radius.zero,
+      );
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => Path()..addRRect(_rrect(rect));
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      Path()..addRRect(_rrect(rect.deflate(side.width)));
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    if (side.style == BorderStyle.none || side.width == 0) return;
+    final paint = side.toPaint();
+    final h = side.width / 2;
+    final r = rect.deflate(h);
+    final rad = radius - h;
+    final p = Path();
+    if (first) {
+      p.moveTo(r.left, r.top + rad);
+      p.arcToPoint(Offset(r.left + rad, r.top), radius: Radius.circular(rad));
+      p.lineTo(r.right - rad, r.top);
+      p.arcToPoint(Offset(r.right, r.top + rad), radius: Radius.circular(rad));
+    } else {
+      p.moveTo(r.right, rect.top);
+    }
+    if (last) {
+      p.lineTo(r.right, r.bottom - rad);
+      p.arcToPoint(Offset(r.right - rad, r.bottom), radius: Radius.circular(rad));
+      p.lineTo(r.left + rad, r.bottom);
+      p.arcToPoint(Offset(r.left, r.bottom - rad), radius: Radius.circular(rad));
+    } else {
+      p.lineTo(r.right, rect.bottom);
+      p.moveTo(r.left, rect.bottom);
+    }
+    p.lineTo(r.left, first ? r.top + rad : rect.top);
+    canvas.drawPath(p, paint);
+  }
+
+  @override
+  ShapeBorder scale(double t) =>
+      _SliceBorder(side: side.scale(t), radius: radius * t, first: first, last: last);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _SliceBorder && other.side == side && other.radius == radius && other.first == first && other.last == last;
+
+  @override
+  int get hashCode => Object.hash(side, radius, first, last);
 }
 
 class _Thumb extends StatelessWidget {

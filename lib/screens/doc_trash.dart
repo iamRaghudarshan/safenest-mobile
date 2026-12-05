@@ -65,7 +65,10 @@ class _DocTrashScreenState extends State<DocTrashScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  void _drop(int id) => setState(() => _items = _items?.where((d) => (d['id'] as num).toInt() != id).toList());
+  void _drop(int id) {
+    if (!mounted) return;
+    setState(() => _items = _items?.where((d) => (d['id'] as num).toInt() != id).toList());
+  }
 
   void _back() => Navigator.of(context).pop(_changed);
 
@@ -127,6 +130,7 @@ class _DocTrashScreenState extends State<DocTrashScreen> {
         final ids = [for (final d in _items ?? const <Map<String, dynamic>>[]) (d['id'] as num).toInt()];
         final r = await widget.api.post('/api/documents/bulk', {'ids': ids, 'action': 'restore'});
         _changed = true;
+        if (!mounted) return;
         setState(() => _items = []);
         _say('${(r is Map ? (r['changed'] as num?)?.toInt() : null) ?? ids.length} restored');
       },
@@ -134,6 +138,7 @@ class _DocTrashScreenState extends State<DocTrashScreen> {
         final r = await widget.api.post('/api/documents/trash/empty', const {});
         _changed = true;
         final n = (r is Map ? (r['deleted'] as num?)?.toInt() : null) ?? 0;
+        if (!mounted) return;
         setState(() => _items = []);
         _say('Deleted ${filesCount(n, 'file')} forever');
       },

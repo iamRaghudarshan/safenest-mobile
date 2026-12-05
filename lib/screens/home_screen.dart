@@ -211,6 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadPermissions() async {
     try {
       final me = await context.read<Session>().api.get('/api/auth/me');
+      if (!mounted) return;
       final map = me is Map ? Map<String, dynamic>.from(me) : <String, dynamic>{};
       final user =
           map['user'] is Map ? Map<String, dynamic>.from(map['user'] as Map) : map;
@@ -240,6 +241,7 @@ class _HomeScreenState extends State<HomeScreen> {
       // Unreachable is not the same as forbidden. Showing everything means the
       // server still refuses what it should; hiding everything would leave a
       // person staring at two tabs wondering what happened to their app.
+      if (!mounted) return;
       setState(() => _allowed = kAllModuleKeys);
     }
   }

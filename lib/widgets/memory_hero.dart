@@ -207,6 +207,7 @@ class _FaceStack extends StatelessWidget {
                 child: ClipOval(
                   child: Image.network(urls[i],
                       fit: BoxFit.cover,
+                      cacheWidth: 96,
                       errorBuilder: (_, _, _) => const SizedBox.shrink()),
                 ),
               ),

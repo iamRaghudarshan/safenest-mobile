@@ -138,6 +138,7 @@ class PeopleStrip extends StatelessWidget {
                                     fit: BoxFit.cover,
                                     width: 56,
                                     height: 56,
+                                    cacheWidth: 224,
                                     errorBuilder: (_, _, _) => Icon(
                                         Icons.person,
                                         size: 26,

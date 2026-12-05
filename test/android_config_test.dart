@@ -83,5 +83,35 @@ void main() {
       expect(File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
           contains('android.permission.RECEIVE_BOOT_COMPLETED'));
     });
+
+    test('Auto Backup keeps the token, the database and files on the phone',
+        () {
+      // allowBackup defaults to true. Without rules, Google's backup takes the
+      // secure-storage file (useless off this phone and a crash on restore)
+      // and offline.db, whose Life Memory text and Track Me fixes are plain
+      // columns. Both rule files are needed: Android picks one by version.
+      final src = manifest.readAsStringSync();
+      expect(src, contains('android:fullBackupContent="@xml/backup_rules"'));
+      expect(src,
+          contains('android:dataExtractionRules="@xml/data_extraction_rules"'));
+      for (final f in [
+        'android/app/src/main/res/xml/backup_rules.xml',
+        'android/app/src/main/res/xml/data_extraction_rules.xml',
+      ]) {
+        final rules = File(f).readAsStringSync();
+        expect(rules, contains('path="FlutterSecureStorage.xml"'), reason: f);
+        expect(rules, contains('domain="database"'), reason: f);
+      }
+    });
+
+    test('the main activity is the only exported component', () {
+      // A receiver or service exported by accident is reachable by any app on
+      // the phone. The launcher activity has to be exported; nothing else here
+      // should be.
+      final src = manifest.readAsStringSync();
+      expect(RegExp(r'android:exported="true"').allMatches(src).length, 1);
+      expect(src, isNot(contains('android:debuggable="true"')));
+      expect(src, isNot(contains('usesCleartextTraffic="true"')));
+    });
   });
 }

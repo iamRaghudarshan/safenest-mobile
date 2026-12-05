@@ -264,6 +264,7 @@ class _AlbumsTabState extends State<AlbumsTab> {
         _error = null;
       });
     } on ApiError catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.message;
         _loading = false;
@@ -818,6 +819,7 @@ class _PeopleTabState extends State<PeopleTab> {
         _error = null;
       });
     } on ApiError catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.message;
         _loading = false;
@@ -1104,6 +1106,7 @@ class _MemoriesTabState extends State<MemoriesTab> {
         _error = null;
       });
     } on ApiError catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.message;
         _loading = false;
