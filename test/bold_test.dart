@@ -2,7 +2,7 @@
 //
 // What is checked is what the design PROMISED: every module colour carries
 // white text, a module's screen really wears that colour (not the brand blue),
-// and Home leads with search, Photos, Drive and the quick actions.
+// and Home leads with search, the Media and Files tiles and the quick actions.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -86,7 +86,9 @@ void main() {
     expect(find.byKey(const ValueKey('bold-search')), findsOneWidget);
     expect(find.byKey(const ValueKey('bold-photos')), findsOneWidget);
     expect(find.byKey(const ValueKey('bold-files')), findsOneWidget);
-    expect(find.text('12,480 photos'), findsOneWidget);
+    // The Media tile carries the count; the new Home sections follow.
+    expect(find.text('12,480'), findsOneWidget);
+    expect(find.text('Recent media'), findsOneWidget);
     for (final a in ['Back up', 'Scan', 'Expense', 'Note']) {
       expect(find.text(a), findsOneWidget, reason: 'quick action "$a"');
     }

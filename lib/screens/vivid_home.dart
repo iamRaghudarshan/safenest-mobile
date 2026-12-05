@@ -19,15 +19,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../backup.dart';
-import '../customize.dart';
 import '../session.dart';
 import '../modules.dart';
 import '../theme.dart';
-import '../widgets/home_shortcuts_sheet.dart';
 import '../widgets/library_growth.dart';
 import '../widgets/memory_hero.dart';
 import '../widgets/photo_tile.dart' show absoluteMedia;
-import '../widgets/your_safenest.dart';
+import '../widgets/home_dash.dart';
 import 'backup_screen.dart';
 import 'scan_screen.dart';
 
@@ -208,7 +206,7 @@ String? vividWhen(DateTime? taken, DateTime now) {
 
 class _VividHomeState extends State<VividHome> {
   VividHomeData _d = const VividHomeData();
-  final _ysn = GlobalKey<YourSafeNestState>();
+  final _dash = GlobalKey<HomeDashState>();
 
   @override
   void initState() {
@@ -482,7 +480,7 @@ extension on _VividHomeState {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: RefreshIndicator(
-        onRefresh: () async { await Future.wait([_load(), _ysn.currentState?.reload() ?? Future<void>.value()]); },
+        onRefresh: () async { await Future.wait([_load(), _dash.currentState?.reload() ?? Future<void>.value()]); },
         child: ListView(padding: EdgeInsets.zero, children: [
           _Header(
             brand: widget.brand,
@@ -495,38 +493,6 @@ extension on _VividHomeState {
                 ? null
                 : (_d.photos ?? 0) + (_d.documents ?? 0),
             lastRun: _d.lastRun,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
-            child: Row(children: [
-              Expanded(
-                child: _BigTile(
-                  key: const ValueKey('bold-photos'),
-                  colour: t.module('gallery'),
-                  icon: Icons.photo_library_outlined,
-                  title: moduleShortName('gallery'),
-                  sub: _d.photos == null
-                      ? 'Your photos'
-                      : '${vividCount(_d.photos)} photos'
-                          '${(_d.videos ?? 0) > 0 ? ' · ${vividCount(_d.videos)} videos' : ''}',
-                  onTap: widget.onOpenPhotos,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _BigTile(
-                  key: const ValueKey('bold-files'),
-                  colour: t.module('documents'),
-                  icon: Icons.folder_outlined,
-                  title: moduleName('documents'),
-                  sub: _d.documents == null
-                      ? 'Your files'
-                      : '${vividCount(_d.documents)} files'
-                          '${(_d.kinds['sheet'] ?? 0) > 0 ? ' · ${_d.kinds['sheet']} sheets' : ''}',
-                  onTap: widget.onOpenFiles,
-                ),
-              ),
-            ]),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
@@ -579,167 +545,20 @@ extension on _VividHomeState {
               ],
             ]),
           ),
-          if (_d.memory != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
-              child: MemoryHero(
-                title: _d.memory!.title,
-                subtitle: _d.memory!.sub,
-                imageUrl: _d.memory!.imageUrl,
-                faceUrls: _d.memoryFaces,
-                pips: _d.memory!.count > 1 ? 4 : 0,
-                onTap: widget.onOpenPhotos,
-              ),
-            ),
-          if (_d.months.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-              child: LibraryGrowth(months: _d.months),
-            ),
-          if (_d.people.isNotEmpty) ...[
-            _SectionHead(
-                title: 'People',
-                sub: 'Faces found in your photos',
-                icon: Icons.people_alt_outlined,
-                colour: const Color(0xFFDB2777),
-                trailing: 'See all ${_d.people.length}',
-                onTap: widget.onOpenPhotos),
-            SizedBox(
-              height: 96,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                itemCount: _d.people.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 13),
-                itemBuilder: (_, i) => _Face(card: _d.people[i]),
-              ),
-            ),
-          ],
-          if (_d.albums.isNotEmpty) ...[
-            _SectionHead(
-                title: 'Places & days',
-                sub: 'Your albums and trips',
-                icon: Icons.place_outlined,
-                colour: const Color(0xFF0D9488),
-                trailing: 'See all',
-                onTap: widget.onOpenPhotos),
-            SizedBox(
-              height: 158,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                itemCount: _d.albums.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (_, i) => _Album(card: _d.albums[i]),
-              ),
-            ),
-          ],
-          _SectionHead(
-              title: 'Everything else',
-              sub: 'Money, reminders, notes and more',
-              icon: Icons.apps_rounded,
-              colour: const Color(0xFF4F46E5),
-              trailing: 'All modules',
-              onTap: () => widget.onOpen?.call('modules')),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
-            child: _BoldShortcuts(allowed: allowed, onOpen: widget.onOpen),
-          ),
-          // Licence, storage and the computer it runs on — the same section the
-          // web dashboard ends with.
-          const _SectionHead(
-              title: 'Your SafeNest',
-              sub: 'Licence, storage and this computer',
-              icon: Icons.shield_outlined,
-              colour: Color(0xFF059669)),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
-            child: YourSafeNest(
-                key: _ysn, onOpenSettings: () => widget.onOpen?.call('profile')),
+          // The sections the web dashboard shows, laid out for a phone:
+          // tiles, Recent media, Coming up, Money, Recent files, Your SafeNest.
+          HomeDash(
+            key: _dash,
+            allowed: allowed,
+            onOpen: widget.onOpen,
+            onOpenPhotos: widget.onOpenPhotos,
+            onOpenFiles: widget.onOpenFiles,
+            photoTotal: _d.photos,
+            docTotal: _d.documents,
           ),
           // Clear of the floating bar, which sits over the bottom of the page.
           const SizedBox(height: 110),
         ]),
-      ),
-    );
-  }
-}
-
-/// Photos or Drive, as a big gradient tile.
-class _BigTile extends StatelessWidget {
-  const _BigTile({
-    super.key,
-    required this.colour,
-    required this.icon,
-    required this.title,
-    required this.sub,
-    this.onTap,
-  });
-
-  final Color colour;
-  final IconData icon;
-  final String title;
-  final String sub;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: boldFill(colour),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-              color: colour.withValues(alpha: 0.30),
-              blurRadius: 18,
-              offset: const Offset(0, 8)),
-        ],
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
-          child: SizedBox(
-            height: 128,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                        child: Icon(icon, color: Colors.white, size: 22),
-                      ),
-                      const Spacer(),
-                      const Icon(Icons.chevron_right,
-                          color: Colors.white70, size: 20),
-                    ]),
-                    const Spacer(),
-                    Text(title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white)),
-                    Text(sub,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white)),
-                  ]),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -794,72 +613,6 @@ class _QuickAction extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-/// The person's Home shortcuts (Profile → Shortcuts on Home), as coloured
-/// cards, three across. Anything already on Home is left out — Photos and
-/// Drive are the two big tiles, Expenses and Notes are quick actions — because
-/// the same place twice on one screen reads as clutter (a test caught
-/// "Expense" appearing twice).
-class _BoldShortcuts extends StatelessWidget {
-  const _BoldShortcuts({this.allowed, this.onOpen});
-
-  static const _onHomeAlready = {'gallery', 'documents', 'expenses', 'notes'};
-
-  final Set<String>? allowed;
-  final void Function(String key)? onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.skin;
-    final byKey = {for (final c in shortcutChoices(allowed: allowed)) c.key: c};
-    final items = [
-      for (final k in Customize.homeShortcuts)
-        if (!_onHomeAlready.contains(k) && byKey[k] != null) byKey[k]!,
-    ];
-    if (items.isEmpty) return const SizedBox.shrink();
-    return LayoutBuilder(builder: (context, c) {
-      final w = (c.maxWidth - 20) / 3;
-      return Wrap(spacing: 10, runSpacing: 10, children: [
-        for (final s in items)
-          SizedBox(
-            width: w,
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: boldFill(t.module(s.key)),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  onTap: () => onOpen?.call(s.key),
-                  borderRadius: BorderRadius.circular(20),
-                  child: SizedBox(
-                    height: 84,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(s.icon, color: Colors.white, size: 22),
-                            const Spacer(),
-                            Text(s.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white)),
-                          ]),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ]);
-    });
   }
 }
 
