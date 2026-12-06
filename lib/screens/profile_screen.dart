@@ -38,6 +38,9 @@ import 'package:provider/provider.dart';
 
 import '../api.dart';
 import '../customize.dart';
+import '../lock/app_lock.dart';
+import '../widgets/owned_controllers.dart';
+import 'app_lock_settings_screen.dart';
 import '../widgets/home_shortcuts_sheet.dart';
 import '../dates.dart';
 import '../session.dart';
@@ -116,6 +119,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
+    final appLock = context.watch<AppLock?>();
     final user = session.user;
     final theme = Theme.of(context);
 
@@ -227,6 +231,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
               label: 'Change password',
               onTap: () => _changePassword(context),
             ),
+            // Absent only where no AppLock is provided (some widget tests).
+            if (appLock != null)
+              SettingsRow(
+                icon: Icons.pin_outlined,
+                tint: kBrand,
+                label: 'App lock',
+                value: appLock.enabled ? 'On' : 'Off — recommended',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const AppLockSettingsScreen())),
+              ),
           ]),
 
           SettingsGroup(
@@ -542,15 +556,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _changeAddress(BuildContext context, String current) async {
-    final controller = TextEditingController(text: current);
     final session = context.read<Session>();
     final messenger = ScaffoldMessenger.of(context);
 
-    final go = await showModalBottomSheet<bool>(
+    final typed = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => Padding(
+      builder: (ctx) => OwnedControllers(
+        initial: [current],
+        builder: (ctx, c) => Padding(
         padding: EdgeInsets.fromLTRB(
             22, 0, 22, MediaQuery.of(ctx).viewInsets.bottom + 24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -566,7 +581,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 16),
           TextField(
-            controller: controller,
+            controller: c[0],
             autofocus: true,
             keyboardType: TextInputType.url,
             autocorrect: false,
@@ -577,13 +592,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 18),
           BrandButton(label: 'Use this address',
-              onPressed: () => Navigator.pop(ctx, true)),
+              onPressed: () => Navigator.pop(ctx, c[0].text)),
         ]),
       ),
+      ),
     );
-    if (go != true) return;
+    if (typed == null) return;
     try {
-      final kept = await session.changeAddress(controller.text);
+      final kept = await session.changeAddress(typed);
       messenger.showSnackBar(SnackBar(
         content: Text(kept
             ? 'Now using that address'
@@ -614,16 +630,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _changePassword(BuildContext context) async {
-    final cur = TextEditingController();
-    final next = TextEditingController();
     final session = context.read<Session>();
     final messenger = ScaffoldMessenger.of(context);
 
-    final go = await showModalBottomSheet<bool>(
+    final typed = await showModalBottomSheet<({String cur, String next})>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => Padding(
+      builder: (ctx) => OwnedControllers(
+        initial: const ['', ''],
+        builder: (ctx, c) => Padding(
         padding: EdgeInsets.fromLTRB(
             22, 0, 22, MediaQuery.of(ctx).viewInsets.bottom + 24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -637,26 +653,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 16),
           TextField(
-            controller: cur,
+            controller: c[0],
             obscureText: true,
             decoration: const InputDecoration(labelText: 'Current password'),
           ),
           const SizedBox(height: 12),
           TextField(
-            controller: next,
+            controller: c[1],
             obscureText: true,
             decoration: const InputDecoration(labelText: 'New password'),
           ),
           const SizedBox(height: 18),
-          BrandButton(label: 'Change it', onPressed: () => Navigator.pop(ctx, true)),
+          BrandButton(
+              label: 'Change it',
+              onPressed: () =>
+                  Navigator.pop(ctx, (cur: c[0].text, next: c[1].text))),
         ]),
       ),
+      ),
     );
-    if (go != true) return;
+    if (typed == null) return;
     try {
       await session.api.post('/api/auth/change-password', {
-        'current_password': cur.text,
-        'new_password': next.text,
+        'current_password': typed.cur,
+        'new_password': typed.next,
       });
       messenger.showSnackBar(const SnackBar(
           content: Text('Password changed — sign in again with the new one')));

@@ -54,6 +54,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- The app lock's fingerprint / face unlock (local_auth, BiometricPrompt).
+         A normal permission: granted at install, no prompt. Only ever used when
+         the owner switches it on in Profile → App lock. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- TRACK ME. The comment above says location is deliberately not asked
          for, and that was true until this module: SafeNest read photos and
          sent them to one address, and nothing else.

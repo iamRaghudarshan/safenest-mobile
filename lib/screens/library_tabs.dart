@@ -26,6 +26,7 @@ import '../widgets/face_circle.dart';
 import 'saved_search_sheet.dart';
 import '../theme.dart';
 import '../widgets/brand_button.dart';
+import '../widgets/owned_controllers.dart';
 import '../widgets/photo_tile.dart';
 import 'gallery_screen.dart';
 import 'people_photos_screen.dart';
@@ -548,10 +549,13 @@ class _PeopleTabState extends State<PeopleTab> {
   /// however many photos it appeared in.
   Future<void> _name(Map<String, dynamic> p) async {
     final unnamed = _isUnnamed(p);
-    final c = TextEditingController(text: unnamed ? '' : '${p['name']}');
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => OwnedControllers(
+          initial: [unnamed ? '' : '${p['name']}'],
+          builder: (ctx, cs) {
+        final c = cs.first;
+        return AlertDialog(
         title: Text(unnamed ? 'Who is this?' : 'Rename'),
         content: TextField(
           controller: c,
@@ -570,7 +574,8 @@ class _PeopleTabState extends State<PeopleTab> {
             child: const Text('Save'),
           ),
         ],
-      ),
+      );
+      }),
     );
     if (name == null || name.isEmpty || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -1251,10 +1256,13 @@ class _CollectionScreenState extends State<CollectionScreen> {
   }
 
   Future<void> _rename() async {
-    final c = TextEditingController(text: _title);
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => OwnedControllers(
+          initial: [_title],
+          builder: (ctx, cs) {
+        final c = cs.first;
+        return AlertDialog(
         title: const Text('Rename album'),
         content: TextField(
           controller: c,
@@ -1273,7 +1281,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
             child: const Text('Save'),
           ),
         ],
-      ),
+      );
+      }),
     );
     if (name == null || name.isEmpty || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);

@@ -32,6 +32,7 @@ import '../theme.dart';
 import '../track/day.dart';
 import '../track/recorder.dart';
 import '../track/story.dart';
+import '../widgets/owned_controllers.dart';
 import '../widgets/sn_pickers.dart';
 
 const kTrackTint = Color(0xFF1B6B50);
@@ -257,10 +258,11 @@ class _TrackScreenState extends State<TrackScreen> {
   }
 
   Future<void> _nameHere(Span span) async {
-    final c = TextEditingController();
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => OwnedControllers(builder: (ctx, cs) {
+        final c = cs.first;
+        return AlertDialog(
         title: const Text('What is this place?'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
@@ -286,7 +288,8 @@ class _TrackScreenState extends State<TrackScreen> {
               onPressed: () => Navigator.pop(ctx, c.text.trim()),
               child: const Text('Name it')),
         ],
-      ),
+      );
+      }),
     );
     if (name == null || name.isEmpty || !mounted) return;
     await _store.nameTrackPlace(name: name, lat: span.lat, lon: span.lon);

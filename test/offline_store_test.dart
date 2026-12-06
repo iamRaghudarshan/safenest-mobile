@@ -308,27 +308,30 @@ void main() {
 
     test('a tampered body is refused rather than half-read', () async {
       final file = p.join(dir.path, 'offline.db');
-      final s = OfflineStore(secure: _MemSecure(), path: file);
+      // The SAME key on reopening, so the only reason the row can fail to open
+      // is the tampering — a fresh key would refuse it for the wrong reason.
+      final secure = _MemSecure();
+      final s = OfflineStore(secure: secure, path: file);
       await s.enqueue(
           module: 'expenses', op: Op.create, localId: 1,
           payload: {'note': 'original'});
       await s.close();
 
-      // Flip the ciphertext without touching the tag, exactly as an attacker
-      // editing the file would. Encrypt-then-MAC is what makes this detectable;
-      // without the check it would decrypt into plausible-looking rubbish.
+      // Flip one ciphertext byte without touching the tag, exactly as an
+      // attacker editing the file would. AES-GCM's tag is what makes this
+      // detectable; without it the row would decrypt into plausible rubbish.
+      // Layout: "v2:" + base64(nonce[12] | ciphertext | tag[16]).
       final raw = await databaseFactory.openDatabase(file);
       final row = (await raw.query('pending', columns: ['seq', 'body'])).single;
-      final parts = '${row['body']}'.split('.');
-      final ct = base64Decode(parts[1]);
-      ct[0] ^= 0xFF;
-      await raw.update(
-          'pending',
-          {'body': '${parts[0]}.${base64Encode(ct)}.${parts[2]}'},
+      final body = '${row['body']}';
+      expect(body, startsWith('v2:'));
+      final box = base64Decode(body.substring(3));
+      box[12] ^= 0xFF;
+      await raw.update('pending', {'body': 'v2:${base64Encode(box)}'},
           where: 'seq = ?', whereArgs: [row['seq']]);
       await raw.close();
 
-      final reopened = OfflineStore(secure: _MemSecure(), path: file);
+      final reopened = OfflineStore(secure: secure, path: file);
       final back = (await reopened.allPending()).single;
       expect(back.payload, isEmpty,
           reason: 'a row that fails its tag must come back empty, not as '

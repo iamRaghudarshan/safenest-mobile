@@ -1,11 +1,14 @@
 package online.raghudarshan.safenest
 
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+// FlutterFragmentActivity, not FlutterActivity: local_auth (the app lock's
+// fingerprint / face unlock) shows androidx BiometricPrompt, which needs a
+// FragmentActivity host and fails with "no_fragment_activity" otherwise.
+class MainActivity : FlutterFragmentActivity() {
     // FLAG_SECURE while a screen showing secrets (the vault) is open: keeps the
     // passwords out of screenshots, screen recordings, casting, and the
     // thumbnail Recents captures on the way out. Driven from Dart by

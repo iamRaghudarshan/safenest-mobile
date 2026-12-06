@@ -40,7 +40,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../api.dart';
+import '../lock/app_lock.dart';
+import '../lock/lock_screen.dart';
 import '../offline/records.dart';
 import '../secure_screen.dart';
 import '../session.dart';
@@ -67,12 +71,70 @@ class _VaultScreenState extends State<VaultScreen> {
   String? _error;
   String _filter = '';
 
+  /// Whether the vault has been opened with the PIN / biometric this time.
+  /// Starts false whenever an AppLock exists; nothing is loaded until it is
+  /// true.
+  bool _open = false;
+
   @override
   void initState() {
     super.initState();
     // Passwords are on this screen: keep it out of screenshots, recordings
     // and the Recents thumbnail (Android FLAG_SECURE; a no-op elsewhere).
     SecureScreen.acquire();
+    final lock = context.read<AppLock?>();
+    if (lock == null) {
+      // No lock in this tree (widget tests): behave as before.
+      _open = true;
+      _load();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _enter(lock));
+    }
+  }
+
+  static const _kOffered = 'applock.vaultOffered';
+
+  /// THE VAULT ALWAYS ASKS when the app lock is on — even straight after the
+  /// app itself was unlocked, except within a few seconds of it, so opening
+  /// the vault as the first thing after unlocking does not ask twice in a
+  /// row. With the lock off, the first visit offers to turn it on, once.
+  Future<void> _enter(AppLock lock) async {
+    if (!mounted) return;
+    if (lock.enabled) {
+      if (lock.authenticatedWithin(const Duration(seconds: 10)) ||
+          await confirmWithLock(context, lock,
+              title: 'Unlock the vault',
+              subtitle: 'Enter your PIN to see your passwords.',
+              reason: 'Unlock the vault')) {
+        _unlock();
+      } else if (mounted) {
+        setState(() => _loading = false);
+      }
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    if (prefs.getBool(_kOffered) != true) {
+      await prefs.setBool(_kOffered, true);
+      if (!mounted) return;
+      final yes = await showSnConfirm(
+        context,
+        title: 'Lock the vault?',
+        message: 'Set a PIN so the vault — and the rest of SafeNest — cannot be '
+            'opened by anyone else holding your phone. You can also use your '
+            'fingerprint or face. Change this any time in Profile → App lock.',
+        confirmLabel: 'Set a PIN',
+        cancelLabel: 'Not now',
+        danger: false,
+      );
+      if (yes && mounted) await setUpAppLock(context, lock);
+    }
+    _unlock();
+  }
+
+  void _unlock() {
+    if (!mounted) return;
+    setState(() => _open = true);
     _load();
   }
 
@@ -220,7 +282,7 @@ class _VaultScreenState extends State<VaultScreen> {
 
     final info = moduleBannerInfo('vault', _items);
     return Scaffold(
-      floatingActionButton: Container(
+      floatingActionButton: !_open ? null : Container(
         width: 58,
         height: 58,
         decoration: BoxDecoration(
@@ -266,7 +328,7 @@ class _VaultScreenState extends State<VaultScreen> {
             subtitle: info.subtitle,
             colours: SnBannerColours.fromTone(_tone),
             onBack: Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
-            onNew: () => _openEdit(),
+            onNew: _open ? () => _openEdit() : null,
             stats: info.stats,
             searchHint: 'Find an entry',
             onSearchChanged: (v) => setState(() => _filter = v),
@@ -295,6 +357,11 @@ class _VaultScreenState extends State<VaultScreen> {
           Expanded(
             child: _loading
                 ? const SkeletonList()
+                : !_open
+                ? _VaultLocked(onUnlock: () {
+                    final lock = context.read<AppLock?>();
+                    if (lock != null) _enter(lock);
+                  })
                 : _error != null
                 ? _VaultProblem(message: _error!, onRetry: _load)
                 : shown.isEmpty
@@ -637,6 +704,52 @@ class _VaultEmpty extends StatelessWidget {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+/// The vault before the PIN has been given — nothing loaded, nothing shown.
+class _VaultLocked extends StatelessWidget {
+  const _VaultLocked({required this.onUnlock});
+  final VoidCallback onUnlock;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 48, 22, 20),
+        child: Column(
+          children: [
+            Container(
+              width: 66,
+              height: 66,
+              decoration: BoxDecoration(
+                color: kModuleColours['vault'],
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: const Icon(Icons.lock_outline, size: 30, color: Colors.white),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'The vault is locked',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Enter your PIN, or use your fingerprint or face, to see your passwords.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.55,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 18),
+            BrandButton(label: 'Unlock', icon: Icons.lock_open_rounded, onPressed: onUnlock),
           ],
         ),
       ),

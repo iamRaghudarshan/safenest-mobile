@@ -25,8 +25,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../api.dart';
+import '../lan_bridge.dart';
 
 /// The address the web view opens: the server's own page, with a one-time
 /// code and the spreadsheet to show. Pure, so the one property that matters —
@@ -82,8 +84,18 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
       final code = (r as Map)['code']?.toString() ?? '';
       if (code.isEmpty) throw ApiError(500, 'No sign-in code came back');
       final base = widget.api.baseUrl;
-      final url = sheetEditorUrl(base, code, widget.id);
-      final c = WebViewController()
+      // At home on plain http the page is loaded through the loopback relay
+      // (Android's web view obeys network_security_config.xml, which cannot
+      // name a home network — see lan_bridge.dart). The relay's origin is
+      // then the server's origin as far as the page is concerned, so it is
+      // the one navigation is held to.
+      final url = await LanBridge.instance
+          .route(sheetEditorUrl(base, code, widget.id));
+      final home = '${url.scheme}://${url.host}:${url.port}';
+      if (!mounted) return;
+      final c = WebViewController();
+      await _harden(c);
+      c
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(Colors.white)
         ..setNavigationDelegate(NavigationDelegate(
@@ -99,7 +111,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
           },
           // Stay on this server. A link in a cell must not turn the editor
           // into a general browser with the owner's session in it.
-          onNavigationRequest: (req) => sheetEditorMayNavigate(base, req.url)
+          onNavigationRequest: (req) => sheetEditorMayNavigate(home, req.url)
               ? NavigationDecision.navigate
               : NavigationDecision.prevent,
         ))
@@ -115,6 +127,28 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = 'The editor could not be opened.');
+    }
+  }
+
+  /// Close what an Android web view allows by default and this page never
+  /// needs. The editor is a web page from the owner's computer; a cell can hold
+  /// a link, and a page must not be able to read the app's private files
+  /// (`file://`), other apps' content providers (`content://`), the phone's
+  /// location, or load plain-http subresources into the https page. iOS's
+  /// WKWebView has none of these doors open to begin with.
+  Future<void> _harden(WebViewController c) async {
+    final p = c.platform;
+    if (p is! AndroidWebViewController) return;
+    try {
+      await p.setAllowFileAccess(false);
+      await p.setAllowContentAccess(false);
+      await p.setGeolocationEnabled(false);
+      await p.setMixedContentMode(MixedContentMode.neverAllow);
+      // No <input type=file> from inside the editor: it would hand the page
+      // a picker onto the phone. Uploads go through the app's own Files.
+      await p.setOnShowFileSelector((_) async => <String>[]);
+    } catch (e) {
+      debugPrint('[sheet-editor] could not harden the web view: $e');
     }
   }
 

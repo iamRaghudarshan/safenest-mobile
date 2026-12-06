@@ -138,4 +138,9 @@ dependencies {
     // desugar_jdk_libs dependency was found" — the two are one setting written
     // in two places.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+
+    // Theme.AppCompat for LaunchTheme / NormalTheme (res/values*/styles.xml).
+    // local_auth's biometric prompt crashes on Android 8 and below under a
+    // non-AppCompat activity theme, and minSdk 23 lets those phones in.
+    implementation("androidx.appcompat:appcompat:1.7.0")
 }

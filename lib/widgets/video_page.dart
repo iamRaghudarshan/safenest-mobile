@@ -24,6 +24,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../lan_bridge.dart';
+
 class VideoPage extends StatefulWidget {
   const VideoPage({super.key, required this.url, this.poster});
 
@@ -50,7 +52,21 @@ class _VideoPageState extends State<VideoPage> {
   }
 
   Future<void> _open() async {
-    final c = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    // A computer at home on plain http goes through the loopback relay —
+    // ExoPlayer obeys network_security_config.xml, which cannot name a home
+    // network (see lan_bridge.dart). Unchanged for https and on iOS.
+    final Uri url;
+    try {
+      url = await LanBridge.instance.route(Uri.parse(widget.url));
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'This video could not be played.\nCheck the '
+            'computer is awake, then open it again.');
+      }
+      return;
+    }
+    if (!mounted) return;
+    final c = VideoPlayerController.networkUrl(url);
     _c = c;
     try {
       await c.initialize();

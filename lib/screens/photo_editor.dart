@@ -23,6 +23,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../widgets/owned_controllers.dart';
 
 /// The named looks, and the colour matrix that approximates each one for the
 /// preview. The server has the authoritative versions in photoedit.py; these
@@ -620,10 +621,11 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   }
 
   Future<void> _askText(Offset at) async {
-    final controller = TextEditingController();
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => OwnedControllers(builder: (ctx, cs) {
+        final controller = cs.first;
+        return AlertDialog(
         title: const Text('Add text'),
         content: TextField(
           controller: controller,
@@ -638,7 +640,8 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
               onPressed: () => Navigator.pop(ctx, controller.text.trim()),
               child: const Text('Add')),
         ],
-      ),
+      );
+      }),
     );
     if (text == null || text.isEmpty) return;
     _setMarks([

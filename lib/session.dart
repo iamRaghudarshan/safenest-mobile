@@ -20,8 +20,10 @@ import 'dart:async';
 
 import 'api.dart';
 import 'grid_snapshot.dart';
+import 'lan_bridge.dart';
 import 'push.dart';
 import 'masters.dart';
+import 'secure_options.dart';
 import 'temp_files.dart';
 import 'thumb_cache.dart';
 
@@ -54,13 +56,33 @@ class TwoFactorRequired implements Exception {
   String toString() => 'TwoFactorRequired($url)';
 }
 
+/// Whether a token issued at [issuedAt] should be swapped for a fresh one.
+///
+/// Sessions last 30 days on the server and renewal is sliding, so asking once
+/// a day is plenty and never lets an app that is opened regularly reach the
+/// sign-in screen. Unknown (a token stored before this was recorded) and a
+/// clock that has gone backwards both count as stale: the cost of an
+/// unnecessary refresh is one request, the cost of a missed one is a sign-in.
+bool tokenNeedsRefresh(DateTime? issuedAt, DateTime now,
+    {Duration maxAge = const Duration(days: 1)}) {
+  if (issuedAt == null) return true;
+  final age = now.difference(issuedAt);
+  return age.isNegative || age >= maxAge;
+}
+
 class Session extends ChangeNotifier {
-  static const _store = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
-  );
+  /// [store] is for tests; the app uses the shared secure options — see
+  /// secure_options.dart for the Android data-loss bug two different sets of
+  /// options caused.
+  Session({FlutterSecureStorage? store}) : _store = store ?? kSecureStorage;
+
+  final FlutterSecureStorage _store;
   static const _kUrl = 'server.url';
   static const _kToken = 'server.token';
+
+  /// When the stored token was issued (ms since epoch), so [refreshIfStale]
+  /// knows whether it is worth renewing.
+  static const _kTokenAt = 'server.token.at';
   /// Every address that has actually WORKED, most recent first.
   ///
   /// In plain preferences rather than the secure store: these are addresses,
@@ -114,7 +136,82 @@ class Session extends ChangeNotifier {
           _licence = e;
           notifyListeners();
         },
+        onUnauthorized: _sessionRefused,
       );
+
+  /// Why the last sign-out happened, when it was not the person's own doing —
+  /// read once by the app shell so it can say so on the sign-in screen.
+  String? _signOutNotice;
+  String? takeSignOutNotice() {
+    final n = _signOutNotice;
+    _signOutNotice = null;
+    return n;
+  }
+
+  /// THE SERVER REFUSED THIS SESSION — from any screen, not only at launch.
+  ///
+  /// Before this, a token that died while the app was open (a password change
+  /// on the computer, a removal, plain expiry) was noticed only by restore()
+  /// and changeAddress(); every other screen showed "Not authenticated" as its
+  /// own error and the app stayed half signed in until it was restarted.
+  void _sessionRefused() {
+    if (!signedIn || _signingOut != null) return;
+    _signOutNotice = 'Your session has ended. Sign in again to continue.';
+    unawaited(signOut());
+  }
+
+  DateTime? _lastRefreshTry;
+
+  /// Swap the token for a fresh one if it is more than a day old.
+  ///
+  /// Called at launch and whenever the app comes back to the front. Every
+  /// failure is quiet: offline is the normal case for a home server, an older
+  /// server has no /refresh (404), and a refusal (401) is the global handler's
+  /// to act on, not this method's. Tried at most once an hour, so a phone that
+  /// is resumed constantly while the computer is off does not hammer it.
+  Future<void> refreshIfStale({DateTime? now}) async {
+    if (!signedIn) return;
+    final t = now ?? DateTime.now();
+    final last = _lastRefreshTry;
+    if (last != null &&
+        !t.difference(last).isNegative &&
+        t.difference(last) < const Duration(hours: 1)) {
+      return;
+    }
+    final DateTime? issued;
+    try {
+      final at = int.tryParse(await _store.read(key: _kTokenAt) ?? '');
+      issued = at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+    } catch (_) {
+      return;
+    }
+    if (!tokenNeedsRefresh(issued, t)) return;
+    _lastRefreshTry = t;
+    final sentWith = _token;
+    try {
+      final out = await api.post('/api/auth/refresh');
+      final fresh = out is Map ? out['token'] : null;
+      // Only if nothing changed meanwhile: a sign-out or a new sign-in while
+      // this was in flight must not be overwritten by the old session's
+      // renewal.
+      if (fresh is String && fresh.isNotEmpty && signedIn && _token == sentWith) {
+        _token = fresh;
+        await _store.write(key: _kToken, value: fresh);
+        await _store.write(
+            key: _kTokenAt, value: '${t.millisecondsSinceEpoch}');
+      }
+    } on ApiError catch (e) {
+      debugPrint('[session] token refresh skipped: ${e.status} ${e.message}');
+    }
+  }
+
+  /// For tests: a signed-in session without the network round trip.
+  @visibleForTesting
+  void debugSignedIn(String url, String token) {
+    _baseUrl = url;
+    _token = token;
+    _loading = false;
+  }
 
   /// The user's category and bank lists, fetched once per run.
   ///
@@ -180,6 +277,8 @@ class Session extends ChangeNotifier {
       // the server upserts on the token rather than inserting.
       if (signedIn) {
         unawaited(Push.instance.start(api).catchError((_) => false));
+        // Sliding renewal: a token used at least once a day never expires.
+        unawaited(refreshIfStale());
       }
     }
     _loading = false;
@@ -271,6 +370,8 @@ class Session extends ChangeNotifier {
     _token = token;
     await _store.write(key: _kUrl, value: url);
     await _store.write(key: _kToken, value: token);
+    await _store.write(
+        key: _kTokenAt, value: '${DateTime.now().millisecondsSinceEpoch}');
     await _remember(url);
 
     final me = await api.get('/api/auth/me');
@@ -346,7 +447,15 @@ class Session extends ChangeNotifier {
     return stillSignedIn;
   }
 
-  Future<void> signOut() async {
+  Future<void>? _signingOut;
+
+  /// One sign-out at a time: the global 401 handler, restore() and a button
+  /// can all ask at once, and the second caller waits for the first rather
+  /// than starting another (whose own unregister call would 401 again).
+  Future<void> signOut() =>
+      _signingOut ??= _signOut().whenComplete(() => _signingOut = null);
+
+  Future<void> _signOut() async {
     // Unregister BEFORE the token goes — the call needs the session it is
     // about to end. A handset that signs out without this keeps receiving the
     // previous account's reminders, which on a shared family phone means one
@@ -367,7 +476,15 @@ class Session extends ChangeNotifier {
     // The address is deliberately KEPT. Signing out is not forgetting which
     // computer is yours, and making somebody retype it every time is friction
     // with nothing behind it.
-    await _store.delete(key: _kToken);
+    try {
+      await _store.delete(key: _kToken);
+      await _store.delete(key: _kTokenAt);
+    } catch (e) {
+      // The in-memory session is already gone; a Keystore hiccup here must not
+      // leave the app half signed in on screen.
+      debugPrint('[session] could not clear the stored token: $e');
+    }
+    _lastRefreshTry = null;
     notifyListeners();
   }
 
@@ -406,11 +523,7 @@ class Session extends ChangeNotifier {
     return s;
   }
 
-  static bool _isPrivateHost(String host) =>
-      host == 'localhost' ||
-      host.endsWith('.local') ||
-      RegExp(r'^10\.').hasMatch(host) ||
-      RegExp(r'^192\.168\.').hasMatch(host) ||
-      RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(host) ||
-      RegExp(r'^127\.').hasMatch(host);
+  // One definition, shared with the LAN relay that lets the web view and the
+  // video player reach the same addresses (lan_bridge.dart).
+  static bool _isPrivateHost(String host) => isPrivateHost(host);
 }

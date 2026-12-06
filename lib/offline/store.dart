@@ -26,26 +26,33 @@
 /// over the payloads themselves, keyed from the Keychain /
 /// EncryptedSharedPreferences, for kilobytes rather than megabytes.
 ///
-/// **It is a SHA-256 counter-mode stream with an HMAC-SHA256 tag, not AES-GCM**,
-/// and that is worth saying plainly rather than letting "encrypted" stand.
-/// `crypto` is already a dependency for the photo backup's hashing, so this adds
-/// nothing to the download; AES would mean another package. It is sound for what
-/// it defends against — someone who obtains the database file — and it is not a
-/// substitute for the platform's own at-rest encryption underneath it. If a
-/// stronger primitive is ever wanted, replace `_seal`/`_unseal` and bump the
-/// blob format; nothing else reads the ciphertext.
+/// **AES-256-GCM since 1.94**, under an HKDF-derived subkey, in a versioned
+/// envelope — see `payload_crypto.dart`. Before that it was a homemade SHA-256
+/// counter-mode stream with an HMAC tag; rows in that format are still READ, so
+/// a phone updating with work queued loses none of it, and are re-sealed as
+/// they are rewritten. It is a second layer over the platform's own at-rest
+/// encryption, not a substitute for it, and it defends against someone who
+/// obtains the database file without the Keychain / Keystore key.
+///
+/// WHAT IS NOT SEALED, said plainly because the sentence above is easy to
+/// over-read: only the `cache` and `pending` bodies go through the cipher. Life
+/// Memory's words, Track Me's fixes and the backup ledger are plain columns,
+/// protected by the platform's app-private storage and excluded from cloud
+/// backup (android/app/src/main/res/xml/backup_rules.xml), but not by this.
 library;
 
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:math' show Random, min;
+import 'dart:math' show Random;
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
+
+import '../secure_options.dart';
+import 'payload_crypto.dart';
 
 /// What a queued operation is trying to do.
 ///
@@ -400,16 +407,19 @@ class OfflineStore {
   /// a folder produces `:memory:/offline.db`, which is not a file and not
   /// in-memory either, and every test then fails to open a database.
   OfflineStore({FlutterSecureStorage? secure, String? path})
-      : _secure = secure ?? const FlutterSecureStorage(),
+      : _secure = secure ?? kSecureStorage,
         _pathOverride = path;
 
   static const _kKey = 'offline.payload.key';
+  /// Set once the key has been rewritten under the unified options, so the
+  /// rewrite happens once per installation rather than on every launch.
+  static const _kKeyOpts = 'offline.payload.key.opts';
   static const _uuid = Uuid();
 
   final FlutterSecureStorage _secure;
   final String? _pathOverride;
   Database? _db;
-  Uint8List? _key;
+  Future<PayloadCipher>? _cipher;
 
   Future<Database> get _open async => _db ??= await _init();
 
@@ -545,74 +555,76 @@ class OfflineStore {
   /// Kept in the Keychain / EncryptedSharedPreferences rather than beside the
   /// database, which is the whole point: the database file is only as private
   /// as the filesystem, and a rooted phone or a backup extraction reads it.
+  ///
+  /// Read with the app's unified options first, then — only if that finds
+  /// nothing — with the default options this store used to write with. Found
+  /// either way, it is written back once under the unified options; never
+  /// deleted from the old place, because a key lost is every queued operation
+  /// lost, and a stale duplicate in the Keystore costs nothing. See
+  /// `secure_options.dart` for the Android bug the old mismatch caused.
   Future<Uint8List> _payloadKey() async {
-    if (_key != null) return _key!;
-    var stored = await _secure.read(key: _kKey);
+    var stored = await _secure.read(
+        key: _kKey,
+        aOptions: kSecureAndroidOptions,
+        iOptions: kSecureIOSOptions);
+    stored ??= await _secure.read(
+        key: _kKey,
+        aOptions: kLegacyAndroidOptions,
+        iOptions: kLegacyIOSOptions);
     if (stored == null) {
       final rnd = Random.secure();
       final bytes = Uint8List.fromList(
           List<int>.generate(32, (_) => rnd.nextInt(256)));
       stored = base64Encode(bytes);
-      await _secure.write(key: _kKey, value: stored);
+      await _writeKey(stored);
+    } else if (await _secure.read(
+            key: _kKeyOpts,
+            aOptions: kSecureAndroidOptions,
+            iOptions: kSecureIOSOptions) !=
+        '2') {
+      await _writeKey(stored);
     }
-    return _key = Uint8List.fromList(base64Decode(stored));
+    return Uint8List.fromList(base64Decode(stored));
   }
 
-  /// Encrypt a record body.
-  ///
-  /// A stream cipher built from SHA-256 in counter mode, authenticated with
-  /// HMAC-SHA256 — encrypt-then-MAC, so a tampered row is refused rather than
-  /// decrypted into nonsense. `crypto` is already a dependency (the photo
-  /// backup hashes with it), so this costs nothing to add, and the threat here
-  /// is an attacker with the file rather than one who can watch it being
-  /// written.
-  Future<String> _seal(Map<String, dynamic> data) async {
-    final key = await _payloadKey();
-    final plain = utf8.encode(jsonEncode(data));
-    final rnd = Random.secure();
-    final nonce =
-        Uint8List.fromList(List<int>.generate(16, (_) => rnd.nextInt(256)));
-    final ct = _xorStream(plain, key, nonce);
-    final mac = Hmac(sha256, key).convert([...nonce, ...ct]).bytes;
-    return '${base64Encode(nonce)}.${base64Encode(ct)}.${base64Encode(mac)}';
+  Future<void> _writeKey(String value) async {
+    await _secure.write(
+        key: _kKey,
+        value: value,
+        aOptions: kSecureAndroidOptions,
+        iOptions: kSecureIOSOptions);
+    await _secure.write(
+        key: _kKeyOpts,
+        value: '2',
+        aOptions: kSecureAndroidOptions,
+        iOptions: kSecureIOSOptions);
   }
 
-  Future<Map<String, dynamic>> _unseal(String blob) async {
-    final key = await _payloadKey();
-    final parts = blob.split('.');
-    if (parts.length != 3) return {};
-    final nonce = base64Decode(parts[0]);
-    final ct = base64Decode(parts[1]);
-    final mac = base64Decode(parts[2]);
-    final want = Hmac(sha256, key).convert([...nonce, ...ct]).bytes;
-    // Constant-time compare. A length check alone would leak, and this is
-    // cheap enough that there is no reason to do it the sloppy way.
-    if (want.length != mac.length) return {};
-    var diff = 0;
-    for (var i = 0; i < mac.length; i++) {
-      diff |= want[i] ^ mac[i];
-    }
-    if (diff != 0) return {};
-    final plain = _xorStream(ct, key, Uint8List.fromList(nonce));
+  /// One cipher per store, built on first use. A failed key read is not
+  /// cached, so the next call tries again rather than being stuck.
+  Future<PayloadCipher> _crypto() => _cipher ??= _buildCipher();
+
+  Future<PayloadCipher> _buildCipher() async {
     try {
-      return Map<String, dynamic>.from(jsonDecode(utf8.decode(plain)) as Map);
+      return PayloadCipher(await _payloadKey());
     } catch (_) {
-      return {};
+      _cipher = null;
+      rethrow;
     }
   }
 
-  /// SHA-256 in counter mode: keystream block i is H(key || nonce || i).
-  Uint8List _xorStream(List<int> input, Uint8List key, Uint8List nonce) {
-    final out = Uint8List(input.length);
-    var block = 0;
-    for (var off = 0; off < input.length; off += 32, block++) {
-      final ks = sha256
-          .convert([...key, ...nonce, ...utf8.encode(block.toString())])
-          .bytes;
-      final end = min(off + 32, input.length);
-      for (var i = off; i < end; i++) {
-        out[i] = input[i] ^ ks[i - off];
-      }
+  /// Seal a record body (AES-256-GCM, versioned — see payload_crypto.dart).
+  Future<String> _seal(Map<String, dynamic> data) async =>
+      (await _crypto()).seal(data);
+
+  /// Open a record body in either format. An unreadable row comes back empty,
+  /// as it always has, but is now LOGGED: an empty map silently standing in
+  /// for a queued record is how lost work goes unnoticed.
+  Future<Map<String, dynamic>> _unseal(String blob) async {
+    final out = await (await _crypto()).unseal(blob);
+    if (out == null) {
+      debugPrint('[offline] a stored row could not be decrypted');
+      return {};
     }
     return out;
   }
@@ -779,6 +791,7 @@ class OfflineStore {
     final db = await _open;
     final rows = await db.query('pending',
         where: where, whereArgs: args, orderBy: 'seq ASC');
+    await _resealLegacy(db, rows);
     return [
       for (final r in rows)
         PendingOp(
@@ -799,6 +812,31 @@ class OfflineStore {
               DateTime.tryParse('${r['created_at']}') ?? DateTime.now(),
         )
     ];
+  }
+
+  /// Re-seal queued operations still in the old format, in place.
+  ///
+  /// The cache is rewritten whole on every successful fetch, so its old rows
+  /// age out by themselves. The queue is not — a row is written once and
+  /// deleted when confirmed — so without this an operation queued before the
+  /// upgrade would sit in the old format for as long as the computer stayed
+  /// away. A row that will not open is left exactly as it is: rewriting it
+  /// would replace the only copy with an empty one.
+  Future<void> _resealLegacy(
+      Database db, List<Map<String, Object?>> rows) async {
+    final stale = [
+      for (final r in rows)
+        if (PayloadCipher.isLegacy('${r['body']}')) r
+    ];
+    if (stale.isEmpty) return;
+    final cipher = await _crypto();
+    for (final r in stale) {
+      final opened = await cipher.unseal('${r['body']}');
+      if (opened == null) continue;
+      final body = await cipher.seal(opened);
+      await db.update('pending', {'body': body},
+          where: 'seq = ? AND body = ?', whereArgs: [r['seq'], r['body']]);
+    }
   }
 
   // --------------------------------------------------- what is backed up
@@ -1563,6 +1601,28 @@ class OfflineStore {
       'state': OpState.pending.name,
       'tries': op.tries,
       'created_at': op.createdAt.toIso8601String(),
+    });
+  }
+
+  /// Everything this phone holds, gone — the queue and the phone-first tables
+  /// included.
+  ///
+  /// ONLY for "I forgot my app-lock PIN". That path signs out somebody who
+  /// could not prove they own the phone, so leaving their memories, places and
+  /// queued records behind for whoever signs in next would make the PIN
+  /// decorative. Ordinary sign-out deliberately keeps the queue (see
+  /// [clearCache]); this is the exception, and the screen that calls it says
+  /// so before it does.
+  Future<void> wipeAll() async {
+    final db = await _open;
+    await db.transaction((tx) async {
+      for (final t in const [
+        'cache', 'pending', 'pending_files', 'backup_ledger', 'asset_hashes',
+        'backup_ignored', 'memory_facts', 'memories', 'track_points',
+        'track_places', 'local_ids',
+      ]) {
+        await tx.delete(t);
+      }
     });
   }
 

@@ -54,14 +54,59 @@ const _offlineMsg = 'No connection — your records are on your own computer, '
 const _unreachableMsg = 'Cannot reach your SafeNest. Check the address, and that '
     'the computer running it is switched on.';
 
+/// Endpoints that answer 401 to a perfectly good session — because the
+/// PASSWORD or CODE typed into them was wrong, not because the token is.
+///
+/// Read from the server (backend/app/routers/auth.py, devices.py): the sign-in
+/// steps, turning two-step sign-in off and minting new recovery codes (both
+/// re-ask for the password), a web-view handoff code being spent, and device
+/// tokens. Signing somebody out because they mistyped their password into a
+/// confirmation box would be its own bug. change-password answers 400 for a
+/// wrong current password, so it is not here.
+const _credentialChecks = [
+  '/api/auth/login', // and /api/auth/login/2fa below it
+  '/api/auth/2fa/disable',
+  '/api/auth/2fa/recovery/new',
+  '/api/auth/handoff/redeem',
+  '/api/devices/upload',
+];
+
+/// Whether a 401 from [path], sent WITH a token, means the session is dead.
+@visibleForTesting
+bool unauthorisedMeansSignedOut(String path) {
+  final p = (Uri.tryParse(path)?.path ?? path).replaceAll(RegExp(r'/+$'), '');
+  for (final c in _credentialChecks) {
+    if (p == c || p.startsWith('$c/')) return false;
+  }
+  return true;
+}
+
 class Api {
-  Api({required this.baseUrl, this.token, this.onLicenceBlocked});
+  Api({
+    required this.baseUrl,
+    this.token,
+    this.onLicenceBlocked,
+    this.onUnauthorized,
+  });
 
   /// Told whenever the server refuses on licence grounds, so the whole app can
   /// say so once instead of every screen discovering it separately. The gate is
   /// global — middleware over every /api/ path — so the answer to it should be
   /// global too.
   final void Function(ApiError)? onLicenceBlocked;
+
+  /// Told when the server refuses THE SESSION — a 401 to a request that
+  /// carried a token, from anything but [_credentialChecks]. The token has
+  /// expired, or was retired by a password change or a removal on the
+  /// computer; every further call will fail the same way, so the app signs out
+  /// once here instead of each screen showing "Not authenticated" in turn.
+  final void Function()? onUnauthorized;
+
+  void _noteStatus(String path, int status) {
+    if (status == 401 && token != null && unauthorisedMeansSignedOut(path)) {
+      onUnauthorized?.call();
+    }
+  }
 
   /// e.g. https://finmate.example.com — the customer's own address.
   final String baseUrl;
@@ -76,23 +121,25 @@ class Api {
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
-  Future<dynamic> get(String path, [Map<String, String>? query]) =>
-      _send(() => http.get(_url(path, query), headers: _headers(json: false)));
+  Future<dynamic> get(String path, [Map<String, String>? query]) => _send(
+      path, () => http.get(_url(path, query), headers: _headers(json: false)));
 
-  Future<dynamic> post(String path, [Object? body]) => _send(() => http.post(
-        _url(path),
-        headers: _headers(),
-        body: body == null ? null : jsonEncode(body),
-      ));
+  Future<dynamic> post(String path, [Object? body]) =>
+      _send(path, () => http.post(
+            _url(path),
+            headers: _headers(),
+            body: body == null ? null : jsonEncode(body),
+          ));
 
-  Future<dynamic> put(String path, [Object? body]) => _send(() => http.put(
-        _url(path),
-        headers: _headers(),
-        body: body == null ? null : jsonEncode(body),
-      ));
+  Future<dynamic> put(String path, [Object? body]) =>
+      _send(path, () => http.put(
+            _url(path),
+            headers: _headers(),
+            body: body == null ? null : jsonEncode(body),
+          ));
 
-  Future<dynamic> delete(String path) =>
-      _send(() => http.delete(_url(path), headers: _headers(json: false)));
+  Future<dynamic> delete(String path) => _send(
+      path, () => http.delete(_url(path), headers: _headers(json: false)));
 
   /// Fetch a file's bytes — a document to open, an export to save.
   ///
@@ -104,6 +151,7 @@ class Api {
     final res = await http.get(_url(path), headers: {
       if (token != null) 'Authorization': 'Bearer $token',
     }).timeout(const Duration(minutes: 5));
+    _noteStatus(path, res.statusCode);
     if (res.statusCode >= 400) {
       throw ApiError(res.statusCode,
           res.statusCode == 404 ? 'That file is no longer there' : 'Could not fetch it');
@@ -126,6 +174,7 @@ class Api {
             },
             body: jsonEncode(body))
         .timeout(const Duration(minutes: 5));
+    _noteStatus(path, res.statusCode);
     if (res.statusCode >= 400) {
       // The body of a failure IS json, even here, so the server's own sentence
       // is used when there is one.
@@ -210,6 +259,7 @@ class Api {
       throw ApiError(0, _unreachableMsg, offline: true);
     }
 
+    _noteStatus(path, res.statusCode);
     dynamic data;
     if (res.body.isNotEmpty) {
       try {
@@ -276,6 +326,7 @@ class Api {
       throw ApiError(0, _unreachableMsg, offline: true);
     }
 
+    _noteStatus(path, res.statusCode);
     dynamic data;
     if (res.body.isNotEmpty) {
       try {
@@ -370,6 +421,7 @@ class Api {
               },
               body: body)
           .timeout(_uploadTimeout(body.length));
+      _noteStatus(path, res.statusCode);
       Map<String, dynamic> parsed = const {};
       try {
         final d = jsonDecode(res.body);
@@ -411,7 +463,8 @@ class Api {
     return s >= 200 && s < 300;
   }
 
-  Future<dynamic> _send(Future<http.Response> Function() run) async {
+  Future<dynamic> _send(
+      String path, Future<http.Response> Function() run) async {
     http.Response res;
     try {
       res = await run().timeout(const Duration(seconds: 60));
@@ -420,6 +473,7 @@ class Api {
     } catch (_) {
       throw ApiError(0, _unreachableMsg, offline: true);
     }
+    _noteStatus(path, res.statusCode);
 
     dynamic data;
     if (res.body.isNotEmpty) {

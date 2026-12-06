@@ -25,6 +25,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'alarms.dart';
 import 'api.dart';
 import 'customize.dart';
+import 'lock/app_lock.dart';
+import 'lock/lock_screen.dart';
 import 'memory/reminders.dart';
 import 'offline/autosync.dart';
 import 'track/recorder.dart';
@@ -57,13 +59,73 @@ Future<void> main() async {
 }
 
 class SafeNestApp extends StatefulWidget {
-  const SafeNestApp({super.key});
+  const SafeNestApp({super.key, this.appLock});
+
+  /// Injected by tests; the app makes its own.
+  final AppLock? appLock;
+
   @override
   State<SafeNestApp> createState() => _SafeNestAppState();
 }
 
 class _SafeNestAppState extends State<SafeNestApp> {
   final _session = Session();
+
+  /// The PIN / biometric lock over the whole app — see lock/app_lock.dart.
+  late final AppLock _appLock = widget.appLock ?? AppLock();
+  bool _wasSignedIn = false;
+
+  /// Signing out forgets the lock: the next person to sign in on this phone
+  /// sets their own PIN, and must not be asked for the previous one's.
+  void _onSession() {
+    final now = _session.signedIn;
+    if (_wasSignedIn && !now) {
+      unawaited(_appLock.reset());
+      // Back to the sign-in screen, not just under whatever was pushed: `home`
+      // swaps to SignInScreen, but routes pushed over the old home would stay
+      // on top of it — a signed-out app still showing a records screen.
+      _navigator.currentState?.popUntil((r) => r.isFirst);
+      final notice = _session.takeSignOutNotice();
+      if (notice != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _messenger.currentState
+              ?.showSnackBar(SnackBar(content: Text(notice)));
+        });
+      }
+    }
+    _wasSignedIn = now;
+  }
+
+  final _navigator = GlobalKey<NavigatorState>();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  /// Renews the session token when the app comes back to the front, if it is
+  /// more than a day old (Session.refreshIfStale). Launch is covered by
+  /// Session.restore.
+  late final AppLifecycleListener _resumeListener;
+
+  /// "Forgot PIN" on the lock screen. The PIN cannot be recovered, so the
+  /// answer is the SafeNest password: sign out, and sign in again.
+  ///
+  /// Whoever tapped this has not proved they own the phone, so what the phone
+  /// holds offline is deleted rather than left for the next sign-in — after
+  /// one attempt to send anything still queued, because that work belongs to
+  /// the owner and the computer is where it is safe.
+  Future<void> _forgotPin() async {
+    try {
+      await _sync.run().timeout(const Duration(seconds: 15));
+    } catch (e) {
+      debugPrint('[applock] last sync before reset failed: $e');
+    }
+    try {
+      await _store.wipeAll();
+    } catch (e) {
+      debugPrint('[applock] could not clear the offline store: $e');
+    }
+    // signOut clears the photo snapshot, thumbnails and decrypted temp files.
+    await _appLock.reset();
+    await _session.signOut();
+  }
 
   /// Where records live while the computer is asleep, and the thing that pushes
   /// them back. Made once here and handed down, so every screen reads and
@@ -119,6 +181,13 @@ class _SafeNestAppState extends State<SafeNestApp> {
   void initState() {
     super.initState();
     _loadThemeMode();
+    // Read before anything signed-in can be drawn: until it has been, the lock
+    // layer covers the app rather than guessing the lock is off.
+    _appLock.load();
+    _session.addListener(_onSession);
+    _resumeListener = AppLifecycleListener(
+      onResume: () => unawaited(_session.refreshIfStale()),
+    );
     // The saved choice, and how much is waiting. Both read before the first
     // screen so the offline banner is right on the first frame rather than
     // appearing a second later.
@@ -203,6 +272,8 @@ class _SafeNestAppState extends State<SafeNestApp> {
     // The timer and the lifecycle observer both outlive this object otherwise,
     // and the observer would keep firing into a disposed state.
     _settling?.cancel();
+    _session.removeListener(_onSession);
+    _resumeListener.dispose();
     _autoSync.dispose();
     _recorder.dispose();
     super.dispose();
@@ -210,9 +281,14 @@ class _SafeNestAppState extends State<SafeNestApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MultiProvider(
+    // ABOVE MaterialApp on purpose — see LockLifecycleGuard.
+    return LockLifecycleGuard(
+      lock: _appLock,
+      active: () => _session.signedIn,
+      child: MultiProvider(
       providers: [
         ChangeNotifierProvider<Session>.value(value: _session),
+        ChangeNotifierProvider<AppLock>.value(value: _appLock),
         Provider<OfflineStore>.value(value: _store),
         ChangeNotifierProvider<SyncService>.value(value: _sync),
         ChangeNotifierProvider<OfflineMode>.value(value: _mode),
@@ -243,6 +319,8 @@ class _SafeNestAppState extends State<SafeNestApp> {
             // preference is simply no longer read.
             const skin = AppSkin.bold;
             return MaterialApp(
+          navigatorKey: _navigator,
+          scaffoldMessengerKey: _messenger,
           title: _brand.name,
           debugShowCheckedModeBanner: false,
           theme: buildTheme(_brand, Brightness.light, skin: skin),
@@ -252,13 +330,24 @@ class _SafeNestAppState extends State<SafeNestApp> {
           // photo background belonged to the old looks and went with them:
           // Bold+ paints its own cool grey page, and a picture behind its
           // coloured headers fought every one of them.
+          //
+          // The lock layer wraps the Navigator (`child`), so every pushed
+          // route is under the lock screen and the privacy cover.
           builder: (context, child) => Stack(
             children: [
               Positioned.fill(
                 child: ColoredBox(
                     color: Theme.of(context).scaffoldBackgroundColor),
               ),
-              if (child != null) Positioned.fill(child: child),
+              if (child != null)
+                Positioned.fill(
+                  child: LockLayer(
+                    lock: _appLock,
+                    active: session.signedIn && !session.loading,
+                    onForgot: _forgotPin,
+                    child: child,
+                  ),
+                ),
             ],
           ),
           home: session.loading
@@ -287,6 +376,7 @@ class _SafeNestAppState extends State<SafeNestApp> {
             );
           },
         ),
+      ),
       ),
     );
   }

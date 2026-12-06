@@ -21,6 +21,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:safenest/lock/app_lock.dart';
+import 'package:safenest/screens/app_lock_settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -98,6 +100,7 @@ final _photos = [
 /// outside and only one of them is acceptable.
 const _accountedFor = {
   // Drawn by the sweep.
+  'app_lock_settings_screen.dart',
   'documents_screen.dart', 'habits_screen.dart',
   'labels_screen.dart', 'life_memory_screen.dart', 'memory_ask_screen.dart',
   'memory_search_screen.dart', 'people_photos_screen.dart',
@@ -270,6 +273,12 @@ final _screens = <String, Widget Function()>{
   'Search': () => SearchScreen(onOpen: (_) {}),
   'Sign in': () => const SignInScreen(brand: Brand()),
   'Vault': () => const VaultScreen(),
+  // Its own provider, not one in _wrap: an AppLock in the shared harness would
+  // put every Vault entry above behind the PIN offer instead of drawing it.
+  'App lock': () => ChangeNotifierProvider<AppLock>(
+        create: (_) => AppLock(vault: MemoryLockVault()),
+        child: const AppLockSettingsScreen(),
+      ),
   'Sheets': () => const SheetsScreen(),
   // The six that need a record.
   'Doc preview': () => DocPreviewScreen(api: _api, id: 1, title: 'Rent receipt'),

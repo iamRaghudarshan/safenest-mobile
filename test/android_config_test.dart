@@ -104,6 +104,47 @@ void main() {
       }
     });
 
+    test('the app lock can raise a biometric prompt', () {
+      // local_auth needs a FragmentActivity host and the USE_BIOMETRIC
+      // permission, and its prompt crashes on Android 8 and below unless the
+      // activity theme is AppCompat. All three, or fingerprint unlock fails
+      // only on some phones.
+      expect(manifest.readAsStringSync(),
+          contains('android.permission.USE_BIOMETRIC'));
+      final activity = File('android/app/src/main/kotlin/online/raghudarshan/'
+              'safenest/MainActivity.kt')
+          .readAsStringSync();
+      expect(activity, contains(': FlutterFragmentActivity()'));
+      expect(activity, contains('safenest/secure_screen'),
+          reason: 'the FLAG_SECURE channel must survive the base-class change');
+      for (final f in [
+        'android/app/src/main/res/values/styles.xml',
+        'android/app/src/main/res/values-night/styles.xml',
+      ]) {
+        final styles = File(f).readAsStringSync();
+        expect(RegExp(r'parent="Theme\.AppCompat').allMatches(styles).length, 2,
+            reason: f);
+      }
+      expect(gradle.readAsStringSync(), contains('androidx.appcompat:appcompat'));
+    });
+
+    test('cleartext is permitted only to loopback, the emulator and .local',
+        () {
+      final src = File('android/app/src/main/res/xml/network_security_config.xml')
+          .readAsStringSync();
+      expect(src, contains('<base-config cleartextTrafficPermitted="false" />'));
+      final domains = RegExp(r'<domain includeSubdomains="(\w+)">([^<]+)</domain>')
+          .allMatches(src)
+          .map((m) => '${m[2]}:${m[1]}')
+          .toSet();
+      expect(domains, {
+        'localhost:false',
+        '127.0.0.1:false',
+        '10.0.2.2:false',
+        'local:true',
+      });
+    });
+
     test('the main activity is the only exported component', () {
       // A receiver or service exported by accident is reachable by any app on
       // the phone. The launcher activity has to be exported; nothing else here

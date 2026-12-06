@@ -34,6 +34,7 @@ import 'package:workmanager/workmanager.dart';
 import 'api.dart';
 import 'backup.dart';
 import 'offline/store.dart';
+import 'secure_options.dart';
 
 /// One unique name, so re-registering replaces rather than stacks. A second
 /// copy of this task would mean two backups racing over one library.
@@ -64,14 +65,9 @@ const kAutoLastResult = 'backup.auto.lastResult';
 /// with nothing but the plugins.
 const _kUrl = 'server.url';
 const _kToken = 'server.token';
-const _secure = FlutterSecureStorage(
-  aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  // first_unlock and not first_unlock_this_device_only: a background task can
-  // run while the phone is locked, and a key the OS refuses to hand over then
-  // would make every scheduled run fail with a credential error the person
-  // never caused.
-  iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
-);
+// The app-wide options (first_unlock, so a run with the phone locked can still
+// read the token). See secure_options.dart.
+const FlutterSecureStorage _secure = kSecureStorage;
 
 /// The entry point the OS calls. Must be top level and must carry the pragma,
 /// or tree-shaking removes it from a release build and every scheduled run

@@ -22,6 +22,7 @@ import 'package:provider/provider.dart';
 
 import '../api.dart';
 import '../modules.dart';
+import '../widgets/owned_controllers.dart';
 import '../widgets/storage_hero.dart';
 import '../widgets/backed_up_grid.dart';
 import 'storage_screen.dart';
@@ -304,10 +305,11 @@ class CollectionsHomeState extends State<CollectionsHome> {
   }
 
   Future<void> _createAlbum() async {
-    final c = TextEditingController();
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => OwnedControllers(builder: (ctx, cs) {
+        final c = cs.first;
+        return AlertDialog(
         title: const Text('New album'),
         content: TextField(
           controller: c,
@@ -323,7 +325,8 @@ class CollectionsHomeState extends State<CollectionsHome> {
               onPressed: () => Navigator.pop(ctx, c.text.trim()),
               child: const Text('Create')),
         ],
-      ),
+      );
+      }),
     );
     if (name == null || name.isEmpty || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);

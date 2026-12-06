@@ -1,32 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Plain http is allowed to a home network address and nowhere else.
+  Plain http is allowed to THIS PHONE (loopback) and to .local names, and nowhere
+  else. Everything else, internet and home network alike, must be https as far
+  as this file is concerned.
 
-  Android blocks cleartext by default, which is right for the internet and wrong
-  for a private network: the computer running SafeNest sits at something like
-  192.168.1.5 and has no certificate, cannot get one, and does not need one — the
-  traffic never leaves the house.
+  WHAT THIS FILE GOVERNS, AND WHAT IT DOES NOT. It applies to Android's own
+  network stacks: the WebView (spreadsheet editor) and ExoPlayer (video_player).
+  It does NOT apply to Dart's HttpClient, which is what the API, photos, thumbnails
+  and map tiles use. The Dart side has its own rule, Session.normaliseAddress:
+  plain http only for a private address (10/8, 172.16/12, 192.168/16, 127/8,
+  localhost, *.local), https for anything else, refused with an explanation if
+  somebody types http:// in front of an internet address.
 
-  The lazy fix is cleartextTrafficPermitted="true" on the base config, which turns
-  it off everywhere and would let a sign-in cross the internet in the clear. These
-  are the private ranges only. Anything public still has to be https, and the app
-  enforces the same rule itself in Session.normaliseAddress rather than relying on
-  this file alone.
+  WHY THE HOME NETWORK IS NOT LISTED HERE. A <domain> is matched as an exact host
+  name, or as a name suffix with includeSubdomains. It is never an IP range: an
+  earlier version listed "192.168.1.0" with includeSubdomains, which matches no
+  address at all (192.168.1.5 is not a subdomain of anything). Android has no
+  CIDR syntax, so the only ways to let WebView/ExoPlayer reach 192.168.1.5 in the
+  clear directly would be listing every address of every customer's router
+  (impossible) or cleartextTrafficPermitted="true" on base-config, which would let
+  any plugin or any page the WebView reaches talk plain http to the whole
+  internet. Neither is acceptable.
+
+  WHAT IS DONE INSTEAD (lib/lan_bridge.dart). When the computer's address is
+  plain http AND private, the WebView and the video player are pointed at a tiny
+  relay on 127.0.0.1 — permitted below — which forwards to the computer through
+  Dart's HttpClient. It is only ever started for a private upstream, listens on
+  loopback only, adds no credentials, and refuses requests whose Host is not
+  itself. So cleartext stays confined to the house, and nothing in this file opens
+  a path to the internet.
+
+  localhost / 127.0.0.1: the relay. 10.0.2.2: the Android emulator's alias for
+  the development machine. local (with subdomains): mDNS names like
+  safenest.local, which ARE host names and so can be matched here.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
 
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">10.0.2.2</domain>   <!-- the emulator's host -->
-        <domain includeSubdomains="true">local</domain>       <!-- .local, mDNS -->
-    </domain-config>
-
-    <!-- Literal private ranges. Android cannot express a CIDR block here, so the
-         common home-router prefixes are listed; 192.168.x.y covers almost every
-         household and 10.x is the usual alternative. -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">192.168.0.0</domain>
-        <domain includeSubdomains="true">192.168.1.0</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="true">local</domain>
     </domain-config>
 </network-security-config>
