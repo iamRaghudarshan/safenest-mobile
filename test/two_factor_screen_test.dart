@@ -69,7 +69,7 @@ void main() {
       expect(find.text('Enter your code'), findsOneWidget);
       // Somebody who has lost their phone must be able to see the other route
       // without knowing it exists.
-      expect(find.textContaining("can't get to my authenticator"), findsOneWidget);
+      expect(find.text('Recovery code'), findsOneWidget);
 
       Future<void> shoot(String name) => tester.runAsync(() async {
             final b =
@@ -86,7 +86,7 @@ void main() {
 
       // The recovery half is a different keyboard and a different field, not
       // just different words, so it is worth drawing too.
-      await tester.tap(find.textContaining("can't get to my authenticator"));
+      await tester.tap(find.text('Recovery code'));
       await tester.pumpAndSettle();
       expect(find.text('Use a recovery code'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -111,6 +111,6 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(find.textContaining("can't get to my authenticator"), findsNothing);
+    expect(find.text('Recovery code'), findsNothing);
   });
 }

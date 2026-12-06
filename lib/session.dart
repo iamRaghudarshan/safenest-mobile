@@ -41,10 +41,18 @@ class TwoFactorRequired implements Exception {
     required this.url,
     required this.challenge,
     required this.methods,
+    this.emailHint,
+    this.emailUnavailable = false,
   });
 
   final String url;
   final String challenge;
+
+  /// e.g. "r•••@gmail.com" — where an emailed code would go.
+  final String? emailHint;
+
+  /// Email codes are on for the account but the server cannot send mail now.
+  final bool emailUnavailable;
 
   /// What the server will accept — `totp`, `recovery`, or both. Named so the
   /// screen can say so: somebody who has lost their phone should not have to
@@ -82,11 +90,19 @@ class Session extends ChangeNotifier {
     FlutterSecureStorage? store,
     LanProbe? probe,
     Future<NetKind> Function()? netKind,
+    @visibleForTesting Api Function(Api real)? wrapApi,
   })  : _store = store ?? kSecureStorage,
         _probe = probe ?? proveLan,
-        _netKind = netKind ?? currentNetKind;
+        _netKind = netKind ?? currentNetKind,
+        // ignore: prefer_initializing_formals
+        _wrapApi = wrapApi;
 
   final FlutterSecureStorage _store;
+
+  /// Tests only: lets a widget test stand a fake in for every request this
+  /// session makes (sign-in, the second step, and [api]) without a socket.
+  final Api Function(Api real)? _wrapApi;
+  Api _mk(Api a) => _wrapApi == null ? a : _wrapApi(a);
   final LanProbe _probe;
   final Future<NetKind> Function() _netKind;
   static const _kUrl = 'server.url';
@@ -173,7 +189,7 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  Api get api => Api(
+  Api get api => _mk(Api(
         baseUrl: _baseUrl ?? '',
         token: _token,
         onLicenceBlocked: (e) {
@@ -183,7 +199,26 @@ class Session extends ChangeNotifier {
         },
         onUnauthorized: _sessionRefused,
         onConnectionFailed: _reroute,
-      );
+      ));
+
+  /// Swap in a token the server just re-issued for THIS session.
+  ///
+  /// Turning two-step sign-in on or off, or minting new recovery codes, bumps
+  /// the account's token version on the server — every other session dies, and
+  /// the one that asked is handed a fresh token (`adopt_token: true`). Not
+  /// storing it would sign this phone out a request later, with no reason given.
+  Future<void> adoptToken(String? token) async {
+    if (token == null || token.isEmpty || !signedIn) return;
+    _token = token;
+    try {
+      await _store.write(key: _kToken, value: token);
+      await _store.write(
+          key: _kTokenAt, value: '${DateTime.now().millisecondsSinceEpoch}');
+    } catch (e) {
+      debugPrint('[session] could not store the re-issued token: $e');
+    }
+    notifyListeners();
+  }
 
   /// Why the last sign-out happened, when it was not the person's own doing —
   /// read once by the app shell so it can say so on the sign-in screen.
@@ -559,7 +594,7 @@ class Session extends ChangeNotifier {
   /// https://SafeNest.Example.com/, or a LAN address with a port.
   Future<void> signIn(String address, String email, String password) async {
     final url = normaliseAddress(address);
-    final probe = Api(baseUrl: url);
+    final probe = _mk(Api(baseUrl: url));
 
     // Confirm this address is a SafeNest before sending a password to it. A
     // domain that resolves to somebody else's site answers 200 perfectly
@@ -600,6 +635,8 @@ class Session extends ChangeNotifier {
           for (final m in (out['methods'] as List? ?? const ['totp']))
             m.toString(),
         ],
+        emailHint: out['email_hint'] as String?,
+        emailUnavailable: out['email_unavailable'] == true,
       );
     }
 
@@ -617,13 +654,29 @@ class Session extends ChangeNotifier {
     required String url,
     required String challenge,
     required String code,
+    String? method,
   }) async {
-    final probe = Api(baseUrl: url);
+    final probe = _mk(Api(baseUrl: url));
     final out = await probe.post('/api/auth/login/2fa', {
       'challenge': challenge,
       'code': code.trim(),
+      // "totp" | "email" | "recovery". Omitted, the server tries each method
+      // the account has — which is what builds before email codes sent.
+      'method': ?method,
     });
     await _adopt(url, out);
+  }
+
+  /// Ask the server to email a sign-in code for a pending challenge.
+  /// Answers {sent, email_hint, expires_in, resend_in}; refusals are ApiErrors
+  /// carrying the server's sentence (401 expired, 423 locked, 409, 429, 424).
+  Future<Map<String, dynamic>> sendTwoFactorEmail({
+    required String url,
+    required String challenge,
+  }) async {
+    final out = await _mk(Api(baseUrl: url))
+        .post('/api/auth/login/2fa/email', {'challenge': challenge});
+    return out is Map ? Map<String, dynamic>.from(out) : <String, dynamic>{};
   }
 
   /// Everything that happens once a token exists, whichever door it came

@@ -41,6 +41,7 @@ import '../customize.dart';
 import '../lock/app_lock.dart';
 import '../widgets/owned_controllers.dart';
 import 'app_lock_settings_screen.dart';
+import 'two_step_settings_screen.dart';
 import '../widgets/home_shortcuts_sheet.dart';
 import '../dates.dart';
 import '../session.dart';
@@ -233,6 +234,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               tint: kModuleColours['vault']!,
               label: 'Change password',
               onTap: () => _changePassword(context),
+            ),
+            SettingsRow(
+              icon: Icons.phonelink_lock_outlined,
+              tint: kBrand,
+              label: 'Two-step sign-in',
+              value: 'A code as well as your password',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const TwoStepSettingsScreen())),
             ),
             // Absent only where no AppLock is provided (some widget tests).
             if (appLock != null)
