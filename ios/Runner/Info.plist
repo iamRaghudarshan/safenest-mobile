@@ -63,8 +63,11 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>So you can unlock SafeNest and its vault with Face ID instead of typing your PIN. Your face never leaves this iPhone; SafeNest only learns whether it matched.</string>
 
+	<!-- Asked the first time the app checks for your SafeNest computer on the
+	     Wi-Fi (connect_route.dart). Refused, the app simply keeps using the
+	     internet address. tool/check_purpose_strings.dart requires this key. -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>So this phone can reach the computer running SafeNest when they are on the same Wi-Fi, without going out to the internet at all.</string>
+	<string>So this phone can connect directly to the computer running SafeNest when they are on the same Wi-Fi. It is faster, works without the internet, and nothing leaves your home.</string>
 
 	<!-- Required by Apple (ITMS-90683) because the photo library plugin references
 	     location APIs to read where a photo was taken — SafeNest never asks for the

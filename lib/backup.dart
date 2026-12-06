@@ -48,6 +48,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'api.dart';
 import 'asset_file.dart';
+import 'connect_route.dart';
 import 'offline/store.dart';
 import 'discover.dart';
 
@@ -532,23 +533,25 @@ class BackupService extends ChangeNotifier {
   /// there on the LAN. `Discover` already finds it (the setup screen uses the same
   /// thing); this reuses it for the upload path.
   ///
-  /// The candidate is VERIFIED as this account's own computer by calling
-  /// /api/auth/me with our token, which only validates on our own server — a
-  /// neighbour's SafeNest on the same wifi returns 401 and is rejected, so photos
-  /// can never be sent to a stranger's machine. Best effort: any failure just
-  /// leaves the tunnel in charge, exactly as before.
+  /// The candidate is PROVEN to be this account's own computer BEFORE the token
+  /// goes anywhere near it (connect_route.dart): it must answer a fresh nonce
+  /// with an HMAC only the real computer can compute. This used to verify by
+  /// calling /api/auth/me WITH the token — which handed the token to whatever
+  /// answered on that address, including a stranger's device on a café Wi-Fi
+  /// that happened to share the home computer's IP. Best effort: any failure
+  /// just leaves the tunnel in charge, exactly as before. "Never" in Profile
+  /// (Connect directly on home Wi-Fi) keeps uploads on the internet too.
   Future<void> _resolveUploadRoute() async {
     _lanApi = null;
     try {
-      // Already pointed at a private LAN address — uploads are direct as they are.
+      // Already pointed at a private LAN address — the Session only does that
+      // for a proven one (or an older server the person typed in themselves).
       if (looksLikeLan(_api.baseUrl)) return;
-      for (final f in await Discover.onThisWifi()) {
-        final probe = Api(baseUrl: f.url, token: _api.token);
-        try {
-          final me = await probe.get('/api/auth/me');
-          if (me is Map && me['id'] != null) { _lanApi = probe; return; }
-        } catch (_) {/* not ours, or a bad moment — try the next / fall back */}
-      }
+      final lan = await provenLanForUploads(
+        extra: (port) async =>
+            [for (final f in await Discover.onThisWifi(port: port)) f.url],
+      );
+      if (lan != null) _lanApi = Api(baseUrl: lan, token: _api.token);
     } catch (_) {/* discovery unavailable — the tunnel still works */}
   }
 

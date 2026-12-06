@@ -33,6 +33,7 @@ import 'package:workmanager/workmanager.dart';
 
 import 'api.dart';
 import 'backup.dart';
+import 'connect_route.dart';
 import 'offline/store.dart';
 import 'secure_options.dart';
 
@@ -110,12 +111,17 @@ Future<bool> _runOnce() async {
     return true;
   }
 
-  final url = await _secure.read(key: _kUrl);
+  final home = await _secure.read(key: _kUrl);
   final token = await _secure.read(key: _kToken);
-  if (url == null || url.isEmpty || token == null || token.isEmpty) {
+  if (home == null || home.isEmpty || token == null || token.isEmpty) {
     await _note(prefs, 'Not signed in');
     return true;
   }
+  // THE SAME ROUTE RULE AS THE APP (connect_route.dart): a LAN address only
+  // once it has proven itself with the key fetched over https, the internet
+  // address otherwise. A run that wakes on somebody else's Wi-Fi must not hand
+  // the token to whatever answers at the home computer's IP.
+  final url = await headlessActiveUrl(home);
 
   // getPermissionState, NOT requestPermissionExtend.
   //

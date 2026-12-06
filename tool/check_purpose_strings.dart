@@ -39,6 +39,16 @@ const _required = <String, List<String>>{
   'mobile_scanner': ['NSCameraUsageDescription'],
 };
 
+/// Keys needed whatever the dependencies say.
+///
+/// NSLocalNetworkUsageDescription is not demanded by Apple's scanner — nothing
+/// fails at upload without it. It fails on the PHONE: iOS 14+ refuses every
+/// connection to a local address until the person has been asked, and with no
+/// string there is nothing to ask with, so "connect directly on home Wi-Fi"
+/// (connect_route.dart) silently never connects and everything goes over the
+/// internet. Exactly the kind of loss that ships unnoticed.
+const _always = ['NSLocalNetworkUsageDescription'];
+
 // NOTE: `exit`, not a returned int. A Dart `main` that returns a number exits
 // 0 regardless, so the first version of this printed a perfectly good error
 // and let CI go green — a guard that cannot fail the build is not a guard.
@@ -72,6 +82,11 @@ void main() {
     if (!deps.contains(entry.key)) continue;
     for (final key in entry.value) {
       if (!plistText.contains('<key>$key</key>')) missing[key] = entry.key;
+    }
+  }
+  for (final key in _always) {
+    if (!plistText.contains('<key>$key</key>')) {
+      missing[key] = 'its direct home Wi-Fi connection';
     }
   }
 

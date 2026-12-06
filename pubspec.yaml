@@ -104,6 +104,12 @@ dependencies:
   # broken, it is not being allowed to start, and nothing on screen said so.
   battery_plus: ^6.2.1
 
+  # Noticing the phone join or leave a Wi-Fi network, so it can switch between
+  # talking to the computer directly at home and over the internet away from
+  # it (connect_route.dart). Only the KIND of network is read — never its name,
+  # which on Android would need location permission.
+  connectivity_plus: ^6.1.5
+
   # Runs the backup when nobody is looking at the app.
   #
   # One package for two completely different systems: Android WorkManager, which

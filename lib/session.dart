@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import 'api.dart';
+import 'connect_route.dart';
 import 'grid_snapshot.dart';
 import 'lan_bridge.dart';
 import 'push.dart';
@@ -74,9 +75,20 @@ class Session extends ChangeNotifier {
   /// [store] is for tests; the app uses the shared secure options — see
   /// secure_options.dart for the Android data-loss bug two different sets of
   /// options caused.
-  Session({FlutterSecureStorage? store}) : _store = store ?? kSecureStorage;
+  ///
+  /// [probe] and [netKind] are for tests too: the LAN proof and "which network
+  /// am I on" are the two things a test must be able to decide.
+  Session({
+    FlutterSecureStorage? store,
+    LanProbe? probe,
+    Future<NetKind> Function()? netKind,
+  })  : _store = store ?? kSecureStorage,
+        _probe = probe ?? proveLan,
+        _netKind = netKind ?? currentNetKind;
 
   final FlutterSecureStorage _store;
+  final LanProbe _probe;
+  final Future<NetKind> Function() _netKind;
   static const _kUrl = 'server.url';
   static const _kToken = 'server.token';
 
@@ -107,12 +119,45 @@ class Session extends ChangeNotifier {
   /// going cross-origin while the JSON worked.
   static String? forcedAddress;
 
+  /// The ACTIVE address — what every request and every photo URL uses. Either
+  /// the internet route or a LAN address that has proven itself; see
+  /// connect_route.dart. Changes when the phone moves between networks.
   String? _baseUrl;
+
+  /// The address signed in with (what is stored). The "home" of the session;
+  /// the active address is derived from it and from [_connect].
+  String? _home;
   String? _token;
   Map<String, dynamic>? _user;
   bool _loading = true;
 
   String? get baseUrl => _baseUrl;
+
+  /// The address that was signed in with — shown and edited in Profile, and
+  /// the identity of this account's local caches (which must not split in two
+  /// when the phone walks in and out of the house).
+  String? get homeAddress => _home ?? _baseUrl;
+
+  // --- direct on home Wi-Fi ------------------------------------------------
+
+  ConnectInfo? _connect;
+  RouteKind _route = RouteKind.internet;
+  DirectMode _mode = DirectMode.ask;
+
+  /// "Connect directly" / "Keep using internet" given WITHOUT "Remember my
+  /// choice". Lasts until the phone leaves that network, so walking back in
+  /// another day asks again rather than nagging on every resume.
+  bool? _sessionAnswer;
+
+  /// Shows the "Connect directly?" sheet. Set by the app shell, which has a
+  /// navigator; null in tests that do not care and in a background isolate,
+  /// where "ask" therefore means "stay on the internet".
+  Future<DirectAnswer?> Function()? askDirect;
+
+  RouteKind get route => _route;
+  bool get connectedDirectly => _route == RouteKind.direct;
+  DirectMode get directMode => _mode;
+  ConnectInfo? get connectInfo => _connect;
   Map<String, dynamic>? get user => _user;
   bool get loading => _loading;
   bool get signedIn => _token != null && _baseUrl != null;
@@ -137,6 +182,7 @@ class Session extends ChangeNotifier {
           notifyListeners();
         },
         onUnauthorized: _sessionRefused,
+        onConnectionFailed: _reroute,
       );
 
   /// Why the last sign-out happened, when it was not the person's own doing —
@@ -199,6 +245,10 @@ class Session extends ChangeNotifier {
         await _store.write(key: _kToken, value: fresh);
         await _store.write(
             key: _kTokenAt, value: '${t.millisecondsSinceEpoch}');
+        // The addresses ride along with the renewal: the computer's LAN
+        // address can change (a new router, DHCP) and this is the one moment
+        // a day the app is certainly talking to it.
+        unawaited(fetchConnectInfo(force: true));
       }
     } on ApiError catch (e) {
       debugPrint('[session] token refresh skipped: ${e.status} ${e.message}');
@@ -207,10 +257,213 @@ class Session extends ChangeNotifier {
 
   /// For tests: a signed-in session without the network round trip.
   @visibleForTesting
-  void debugSignedIn(String url, String token) {
+  void debugSignedIn(String url, String token,
+      {ConnectInfo? connect, DirectMode mode = DirectMode.ask}) {
     _baseUrl = url;
+    _home = url;
     _token = token;
+    _connect = connect;
+    _mode = mode;
     _loading = false;
+    if (connect != null) _baseUrl = internetRouteFor(url, connect);
+    _route = RouteKind.internet;
+  }
+
+  // --- direct on home Wi-Fi: the switching ---------------------------------
+
+  DateTime? _lastConnectFetch;
+
+  /// Ask the computer for its addresses and LAN secret, over the route in use.
+  ///
+  /// That route is trusted by construction: the internet address (https, or
+  /// the address the person typed) or a LAN address that has already proven
+  /// itself. A 404 is an older server with no /api/connect — the app then
+  /// behaves exactly as it did before this existed.
+  Future<void> fetchConnectInfo({bool force = false}) async {
+    if (!signedIn) return;
+    final now = DateTime.now();
+    final last = _lastConnectFetch;
+    if (!force && last != null && now.difference(last) < const Duration(hours: 1)) {
+      return;
+    }
+    _lastConnectFetch = now;
+    final sentWith = _token;
+    try {
+      final j = await api.get('/api/connect/addresses');
+      final info = ConnectInfo.fromJson(j);
+      if (info == null || !signedIn || _token != sentWith) return;
+      if (info != _connect) {
+        _connect = info;
+        await writeConnectInfo(info, _store);
+      }
+      unawaited(reevaluateRoute());
+    } on ApiError catch (e) {
+      debugPrint('[connect] addresses not fetched: ${e.status} ${e.message}');
+    } catch (e) {
+      debugPrint('[connect] addresses not stored: $e');
+    }
+  }
+
+  /// Change the "Connect directly on home Wi-Fi" setting and act on it now.
+  Future<void> setDirectMode(DirectMode m) async {
+    _mode = m;
+    // A new explicit choice replaces any one-off answer.
+    _sessionAnswer = null;
+    try {
+      await writeDirectMode(m);
+    } catch (e) {
+      debugPrint('[connect] could not save the setting: $e');
+    }
+    notifyListeners();
+    await reevaluateRoute();
+  }
+
+  Future<void>? _evaluating;
+  bool _evaluateAgain = false;
+  bool _againInteractive = false;
+  bool _asking = false;
+
+  /// Work out which way to talk to the computer, and switch if it changed.
+  ///
+  /// Called when the network changes, when the app comes back to the front,
+  /// after the addresses are fetched, and after a request fails to connect.
+  /// One run at a time; a call during a run schedules exactly one more, so a
+  /// burst of network events does not become a burst of probes.
+  ///
+  /// [interactive] false never raises the sheet (a retry inside a request has
+  /// no business putting a question on screen).
+  Future<void> reevaluateRoute({bool interactive = true}) {
+    if (_evaluating != null) {
+      _evaluateAgain = true;
+      if (interactive) _againInteractive = true;
+      return _evaluating!;
+    }
+    final run = () async {
+      var i = interactive;
+      do {
+        _evaluateAgain = false;
+        await _evaluateOnce(interactive: i);
+        i = _againInteractive;
+        _againInteractive = false;
+      } while (_evaluateAgain);
+    }();
+    _evaluating = run.whenComplete(() => _evaluating = null);
+    return _evaluating!;
+  }
+
+  Future<void> _evaluateOnce({required bool interactive}) async {
+    final home = _home;
+    final info = _connect;
+    if (!signedIn || home == null || info == null) return;
+    final sentWith = _token;
+
+    String? proven;
+    final net = await _netKind();
+    if (net == NetKind.local && _mode != DirectMode.never) {
+      proven = await firstProven(lanCandidates(home, info), info, _probe);
+    }
+    // Signed out, signed in elsewhere, or the addresses changed meanwhile:
+    // this answer is about a world that no longer exists.
+    if (!signedIn || _token != sentWith || _connect != info || _home != home) {
+      return;
+    }
+    if (proven == null) {
+      // Left that network (or it stopped answering): a one-off answer was
+      // about that visit, not about the next one.
+      _sessionAnswer = null;
+      _setActive(internetRouteFor(home, info), RouteKind.internet);
+      return;
+    }
+
+    var choice =
+        chooseRoute(proven: true, mode: _mode, sessionAnswer: _sessionAnswer);
+    if (choice == RouteChoice.ask) {
+      final ask = askDirect;
+      if (!interactive || ask == null || _asking) {
+        _setActive(internetRouteFor(home, info), RouteKind.internet);
+        return;
+      }
+      _asking = true;
+      DirectAnswer? answer;
+      try {
+        // Null means the question could not be put (no screen to put it on),
+        // NOT that it was declined — the sheet's own x answers "no".
+        answer = await ask();
+      } catch (e) {
+        debugPrint('[connect] could not ask: $e');
+      } finally {
+        _asking = false;
+      }
+      if (!signedIn || _token != sentWith || _home != home) return;
+      if (answer == null) {
+        _setActive(internetRouteFor(home, info), RouteKind.internet);
+        return;
+      }
+      if (answer.remember) {
+        _mode = answer.connect ? DirectMode.always : DirectMode.never;
+        try {
+          await writeDirectMode(_mode);
+        } catch (_) {}
+      } else {
+        _sessionAnswer = answer.connect;
+      }
+      if (answer.connect) {
+        // The sheet may have sat there for minutes. Prove AGAIN before the
+        // token goes anywhere — the phone may have changed networks.
+        if (!await _probe(proven, info)) {
+          _setActive(internetRouteFor(home, info), RouteKind.internet);
+          notifyListeners();
+          return;
+        }
+      }
+      choice = chooseRoute(
+          proven: true, mode: _mode, sessionAnswer: _sessionAnswer);
+      notifyListeners();
+    }
+
+    if (choice == RouteChoice.direct) {
+      _setActive(proven, RouteKind.direct);
+    } else {
+      _setActive(internetRouteFor(home, info), RouteKind.internet);
+    }
+  }
+
+  void _setActive(String url, RouteKind kind) {
+    if (_baseUrl == url && _route == kind) return;
+    debugPrint('[connect] now ${kind.name}: $url');
+    _baseUrl = url;
+    _route = kind;
+    notifyListeners();
+  }
+
+  /// A request never reached the computer. Return a route to retry it on, or
+  /// null. Only ever the internet route or a PROVEN LAN address.
+  Future<String?> _reroute(String failedBase) async {
+    if (!signedIn) return null;
+    final home = _home;
+    final info = _connect;
+    if (home == null || info == null) return null;
+    // The route already moved while this request was in flight.
+    if (failedBase != _baseUrl) return _baseUrl;
+    if (_route == RouteKind.direct) {
+      // The direct route died (walked out of range, laptop asleep). The
+      // internet route needs no proof — fall back now, re-check behind it.
+      final net = internetRouteFor(home, info);
+      _setActive(net, RouteKind.internet);
+      unawaited(reevaluateRoute(interactive: false));
+      return net == failedBase ? null : net;
+    }
+    // The internet route failed: perhaps the broadband is down and the
+    // computer is right here. A non-interactive check costs one short probe.
+    // Bounded: if a check is already waiting on the "Connect directly?" sheet,
+    // this request must not wait for somebody to answer it.
+    try {
+      await reevaluateRoute(interactive: false)
+          .timeout(const Duration(seconds: 3));
+    } on TimeoutException {
+      return null;
+    }
+    return _baseUrl != failedBase ? _baseUrl : null;
   }
 
   /// The user's category and bank lists, fetched once per run.
@@ -247,9 +500,23 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> restore() async {
-    _baseUrl = forcedAddress ?? await _store.read(key: _kUrl);
+    _home = forcedAddress ?? await _store.read(key: _kUrl);
     _token = await _store.read(key: _kToken);
+    // The harness proxies everything through one origin; there is no LAN.
+    _connect = forcedAddress != null ? null : await readConnectInfo(_store);
+    _mode = await readDirectMode();
+    // NEVER start on a LAN address that has not proven itself this run: the
+    // phone may have woken up on somebody else's Wi-Fi.
+    _baseUrl = _home == null ? null : internetRouteFor(_home!, _connect);
+    // With no key yet (an older server, or before the first fetch), a LAN
+    // address signed in with is used as it always was — and said so.
+    _route = (_baseUrl != null && isLanAddress(_baseUrl!))
+        ? RouteKind.direct
+        : RouteKind.internet;
     if (signedIn) {
+      // At home with the broadband down, the internet route below fails; a
+      // quick non-interactive check alongside it lets "Always" switch at once.
+      unawaited(reevaluateRoute(interactive: false));
       // Confirm the token is still good rather than assuming. Changing the
       // password bumps users.token_version on the server, which kills every
       // existing token — so a stored one can be perfectly well-formed and dead.
@@ -279,10 +546,13 @@ class Session extends ChangeNotifier {
         unawaited(Push.instance.start(api).catchError((_) => false));
         // Sliding renewal: a token used at least once a day never expires.
         unawaited(refreshIfStale());
+        unawaited(fetchConnectInfo(force: true));
       }
     }
     _loading = false;
     notifyListeners();
+    // Now there is a screen to ask on, if the answer is "ask".
+    if (signedIn) unawaited(reevaluateRoute());
   }
 
   /// `address` is whatever the person typed: safenest.example.com,
@@ -367,11 +637,22 @@ class Session extends ChangeNotifier {
     }
 
     _baseUrl = url;
+    _home = url;
     _token = token;
+    // A sign-in may be to a different computer; its addresses are fetched
+    // fresh below rather than trusting another server's key.
+    _connect = null;
+    _lastConnectFetch = null;
+    // Signing in at a LAN address IS choosing the direct route, for this visit.
+    _route = isLanAddress(url) ? RouteKind.direct : RouteKind.internet;
+    _sessionAnswer = isLanAddress(url) ? true : null;
     await _store.write(key: _kUrl, value: url);
     await _store.write(key: _kToken, value: token);
     await _store.write(
         key: _kTokenAt, value: '${DateTime.now().millisecondsSinceEpoch}');
+    try {
+      await writeConnectInfo(null, _store);
+    } catch (_) {}
     await _remember(url);
 
     final me = await api.get('/api/auth/me');
@@ -385,6 +666,7 @@ class Session extends ChangeNotifier {
     // is a convenience on top of notifications the server already records, and
     // nobody should watch a spinner for it.
     unawaited(Push.instance.start(api).catchError((_) => false));
+    unawaited(fetchConnectInfo(force: true));
   }
 
   /// Re-read the signed-in user. Called after editing a profile so the name on
@@ -416,6 +698,16 @@ class Session extends ChangeNotifier {
   /// honest outcome. Nothing is written until one of those is known.
   Future<bool> changeAddress(String address) async {
     final url = normaliseAddress(address);
+    // The token is about to be sent to this address. A LAN one must first
+    // prove it is THIS computer — on another Wi-Fi the same number is
+    // somebody else's device. (An older server with no proof endpoint never
+    // gave us a key, and keeps the old behaviour.)
+    final info = _connect;
+    if (info != null && isLanAddress(url) && !await _probe(url, info)) {
+      throw ApiError(0,
+          'That address did not answer as your SafeNest computer. Check you '
+          'are on the same Wi-Fi as it, and that the address is right.');
+    }
     final probe = Api(baseUrl: url, token: _token);
 
     final health = await probe.get('/api/health');
@@ -436,8 +728,14 @@ class Session extends ChangeNotifier {
     }
 
     _baseUrl = url;
+    _home = url;
+    _route = isLanAddress(url) ? RouteKind.direct : RouteKind.internet;
+    _sessionAnswer = isLanAddress(url) ? true : null;
     await _store.write(key: _kUrl, value: url);
-    if (stillSignedIn) await _remember(url);
+    if (stillSignedIn) {
+      await _remember(url);
+      unawaited(fetchConnectInfo(force: true));
+    }
     if (!stillSignedIn) {
       _token = null;
       _user = null;
@@ -463,6 +761,13 @@ class Session extends ChangeNotifier {
     await Push.instance.forget(api);
     _token = null;
     _user = null;
+    // Back to the address signed in with, so the sign-in screen offers it,
+    // and nothing direct survives into the next session unproven.
+    _baseUrl = _home ?? _baseUrl;
+    _route = RouteKind.internet;
+    _sessionAnswer = null;
+    _connect = null;
+    _lastConnectFetch = null;
     // Whoever signs in next has their OWN categories and banks — masters are
     // per-user rows. Keeping them would show one household member the previous
     // one's lists, which is both wrong and a small leak of what they file.
@@ -479,6 +784,7 @@ class Session extends ChangeNotifier {
     try {
       await _store.delete(key: _kToken);
       await _store.delete(key: _kTokenAt);
+      await _store.delete(key: kConnectInfoKey);
     } catch (e) {
       // The in-memory session is already gone; a Keystore hiccup here must not
       // leave the app half signed in on screen.

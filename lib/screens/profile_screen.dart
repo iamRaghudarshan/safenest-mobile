@@ -47,6 +47,9 @@ import '../session.dart';
 import '../update.dart';
 import '../theme.dart';
 import '../widgets/notification_settings.dart';
+import '../connect_route.dart';
+import '../widgets/direct_connect_sheet.dart';
+import '../widgets/sn_menu.dart';
 import 'masters_screen.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/avatar.dart';
@@ -461,17 +464,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
             footer: 'Everything you see is read from ${widget.brand.name} on your '
                 'computer and saved back to it. This app keeps only your sign-in '
                 'and a list of which photos it has already sent. '
-                'Tap the address to switch between your home network and your '
-                'web address — at home the phone reaches the computer directly, '
-                'which is faster and never leaves the house.',
+                'On the same Wi-Fi as your computer the phone can talk to it '
+                'directly — faster, and it works without the internet. It '
+                'checks the computer is really yours before connecting, and '
+                'switches back to the internet by itself when you leave.',
             children: [
               SettingsRow(
                 icon: Icons.dns_outlined,
                 tint: kModuleColours['insurance']!,
                 label: 'Address',
-                value: session.baseUrl ?? '—',
-                onTap: () => _changeAddress(context, session.baseUrl ?? ''),
+                value: session.homeAddress ?? '—',
+                onTap: () =>
+                    _changeAddress(context, session.homeAddress ?? ''),
               ),
+              SettingsRow(
+                key: const Key('connection-status'),
+                icon: session.connectedDirectly
+                    ? Icons.wifi_rounded
+                    : Icons.public_rounded,
+                tint: session.connectedDirectly ? kOk : kBrand,
+                label: 'Connection',
+                value: connectionStatusText(session),
+              ),
+              if (session.connectInfo != null &&
+                  session.connectInfo!.lan.isNotEmpty)
+                SettingsRow(
+                  key: const Key('direct-mode'),
+                  icon: Icons.router_outlined,
+                  tint: const Color(0xFF00897B),
+                  label: 'Connect directly on home Wi-Fi',
+                  value: directModeLabel(session.directMode),
+                  onTap: () => _pickDirectMode(context),
+                ),
               SettingsRow(
                 icon: Icons.info_outline,
                 tint: const Color(0xFF9A9DB5),
@@ -553,6 +577,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
       default:
         return 'Active';
     }
+  }
+
+  Future<void> _pickDirectMode(BuildContext context) async {
+    final session = context.read<Session>();
+    final picked = await showSnMenu<DirectMode>(
+      context,
+      title: 'Connect directly on home Wi-Fi',
+      subtitle: 'When this phone is on the same Wi-Fi as your computer.',
+      items: [
+        for (final m in DirectMode.values)
+          SnMenuItem(
+            value: m,
+            label: directModeLabel(m),
+            hint: switch (m) {
+              DirectMode.ask => 'Ask me the first time each visit',
+              DirectMode.always => 'Connect directly without asking',
+              DirectMode.never => 'Always go over the internet',
+            },
+            icon: m == session.directMode
+                ? Icons.check_circle_rounded
+                : Icons.circle_outlined,
+          ),
+      ],
+    );
+    if (picked != null) await session.setDirectMode(picked);
   }
 
   Future<void> _changeAddress(BuildContext context, String current) async {

@@ -16,6 +16,7 @@ library;
 
 import 'dart:async';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -24,7 +25,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'alarms.dart';
 import 'api.dart';
+import 'connect_route.dart';
 import 'customize.dart';
+import 'widgets/direct_connect_sheet.dart';
 import 'lock/app_lock.dart';
 import 'lock/lock_screen.dart';
 import 'memory/reminders.dart';
@@ -186,8 +189,16 @@ class _SafeNestAppState extends State<SafeNestApp> {
     _appLock.load();
     _session.addListener(_onSession);
     _resumeListener = AppLifecycleListener(
-      onResume: () => unawaited(_session.refreshIfStale()),
+      onResume: () {
+        unawaited(_session.refreshIfStale());
+        // Back from the pocket: the phone may have walked in or out of the
+        // house. Re-check which way to reach the computer.
+        unawaited(_session.fetchConnectInfo());
+        _routeCheckSoon(const Duration(milliseconds: 300));
+      },
     );
+    _session.askDirect = _askDirect;
+    _watchNetwork();
     // The saved choice, and how much is waiting. Both read before the first
     // screen so the offline banner is right on the first frame rather than
     // appearing a second later.
@@ -249,6 +260,48 @@ class _SafeNestAppState extends State<SafeNestApp> {
     });
   }
 
+  // --- direct on home Wi-Fi (connect_route.dart) ---------------------------
+
+  StreamSubscription<List<ConnectivityResult>>? _network;
+  Timer? _routeTimer;
+
+  /// Joining or leaving a network re-decides the route. Debounced: one
+  /// network change arrives as a burst of events, and a Wi-Fi that has only
+  /// just associated may not have an address yet, so probing on the first
+  /// event would fail and wrongly settle on the internet.
+  void _watchNetwork() {
+    try {
+      _network = Connectivity().onConnectivityChanged.listen(
+        (_) => _routeCheckSoon(const Duration(milliseconds: 1500)),
+        onError: (Object e) => debugPrint('[connect] network watch: $e'),
+      );
+    } catch (e) {
+      // No plugin (a test, the web harness): the resume check still runs.
+      debugPrint('[connect] network watch unavailable: $e');
+    }
+  }
+
+  void _routeCheckSoon(Duration after) {
+    _routeTimer?.cancel();
+    _routeTimer = Timer(after, () {
+      if (mounted && _session.signedIn) unawaited(_session.reevaluateRoute());
+    });
+  }
+
+  /// Puts the "Connect directly?" question on screen. Null when there is no
+  /// screen to put it on (still starting) — the session then simply stays on
+  /// the internet and asks next time, rather than taking that as a "no".
+  Future<DirectAnswer?> _askDirect() async {
+    for (var i = 0; i < 20 && _navigator.currentContext == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    final ctx = _navigator.currentContext;
+    if (!mounted || ctx == null || !ctx.mounted || !_session.signedIn) {
+      return null;
+    }
+    return showDirectConnectSheet(ctx);
+  }
+
   /// The name and colour come from the customer's own server, because SafeNest
   /// can be renamed and recoloured from its Administration screen. An app that
   /// hard-coded them would show one name on the laptop and another in the hand.
@@ -272,6 +325,9 @@ class _SafeNestAppState extends State<SafeNestApp> {
     // The timer and the lifecycle observer both outlive this object otherwise,
     // and the observer would keep firing into a disposed state.
     _settling?.cancel();
+    _routeTimer?.cancel();
+    _network?.cancel();
+    _session.askDirect = null;
     _session.removeListener(_onSession);
     _resumeListener.dispose();
     _autoSync.dispose();

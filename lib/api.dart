@@ -87,7 +87,18 @@ class Api {
     this.token,
     this.onLicenceBlocked,
     this.onUnauthorized,
+    this.onConnectionFailed,
   });
+
+  /// Asked when a request never reached the computer at all: returns another
+  /// address to try ONCE, or null. This is how a request that was in flight
+  /// while the phone walked out of the house (direct -> internet), or got home
+  /// to a dead broadband line (internet -> direct), still lands.
+  ///
+  /// Whatever it returns must already be safe to send the token to — the
+  /// internet address, or a LAN address that has PROVEN itself (Session and
+  /// connect_route.dart guarantee that); this class does not re-check.
+  final Future<String?> Function(String failedBase)? onConnectionFailed;
 
   /// Told whenever the server refuses on licence grounds, so the whole app can
   /// say so once instead of every screen discovering it separately. The gate is
@@ -109,11 +120,18 @@ class Api {
   }
 
   /// e.g. https://finmate.example.com — the customer's own address.
-  final String baseUrl;
+  ///
+  /// Not final: after a successful retry on another route
+  /// ([onConnectionFailed]) the object follows it, so a screen holding one Api
+  /// does not go back to the dead address on its next call.
+  String baseUrl;
   String? token;
 
   Uri _url(String path, [Map<String, String>? query]) =>
-      Uri.parse('${baseUrl.replaceAll(RegExp(r'/+$'), '')}$path')
+      _urlOn(baseUrl, path, query);
+
+  static Uri _urlOn(String base, String path, [Map<String, String>? query]) =>
+      Uri.parse('${base.replaceAll(RegExp(r'/+$'), '')}$path')
           .replace(queryParameters: query);
 
   Map<String, String> _headers({bool json = true}) => {
@@ -122,24 +140,25 @@ class Api {
       };
 
   Future<dynamic> get(String path, [Map<String, String>? query]) => _send(
-      path, () => http.get(_url(path, query), headers: _headers(json: false)));
+      path,
+      (b) => http.get(_urlOn(b, path, query), headers: _headers(json: false)));
 
   Future<dynamic> post(String path, [Object? body]) =>
-      _send(path, () => http.post(
-            _url(path),
+      _send(path, (b) => http.post(
+            _urlOn(b, path),
             headers: _headers(),
             body: body == null ? null : jsonEncode(body),
           ));
 
   Future<dynamic> put(String path, [Object? body]) =>
-      _send(path, () => http.put(
-            _url(path),
+      _send(path, (b) => http.put(
+            _urlOn(b, path),
             headers: _headers(),
             body: body == null ? null : jsonEncode(body),
           ));
 
-  Future<dynamic> delete(String path) => _send(
-      path, () => http.delete(_url(path), headers: _headers(json: false)));
+  Future<dynamic> delete(String path) => _send(path,
+      (b) => http.delete(_urlOn(b, path), headers: _headers(json: false)));
 
   /// Fetch a file's bytes — a document to open, an export to save.
   ///
@@ -463,15 +482,35 @@ class Api {
     return s >= 200 && s < 300;
   }
 
-  Future<dynamic> _send(
-      String path, Future<http.Response> Function() run) async {
-    http.Response res;
+  Future<http.Response> _attempt(
+      Future<http.Response> Function(String base) run, String base) async {
     try {
-      res = await run().timeout(const Duration(seconds: 60));
+      return await run(base).timeout(const Duration(seconds: 60));
     } on SocketException {
       throw ApiError(0, _offlineMsg, offline: true);
     } catch (_) {
       throw ApiError(0, _unreachableMsg, offline: true);
+    }
+  }
+
+  Future<dynamic> _send(
+      String path, Future<http.Response> Function(String base) run) async {
+    http.Response res;
+    try {
+      res = await _attempt(run, baseUrl);
+    } on ApiError {
+      // Never reached the computer. If the route has changed underneath —
+      // or a re-check finds a better one — try the new route ONCE.
+      final failed = baseUrl;
+      String? next;
+      try {
+        next = await onConnectionFailed?.call(failed);
+      } catch (_) {
+        next = null;
+      }
+      if (next == null || next.isEmpty || next == failed) rethrow;
+      res = await _attempt(run, next);
+      baseUrl = next;
     }
     _noteStatus(path, res.statusCode);
 

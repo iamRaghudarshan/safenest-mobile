@@ -51,7 +51,9 @@ class GridSnapshot {
   }
 
   static Future<File?> _file(Session s) async {
-    final base = s.baseUrl ?? '';
+    // The address signed in with, not the active route: walking into the
+    // house must not make the saved timeline look like another account's.
+    final base = s.homeAddress ?? '';
     final who = identityOf(s.api.token);
     if (base.isEmpty || who.isEmpty) return null;
     final id = sha1.convert(utf8.encode('$base|$who')).toString().substring(0, 16);

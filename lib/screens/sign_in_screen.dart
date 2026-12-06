@@ -52,7 +52,7 @@ class _SignInScreenState extends State<SignInScreen> {
     super.initState();
     // Signing out keeps the address, so someone coming back does not have to
     // remember which computer is theirs.
-    _address.text = context.read<Session>().baseUrl ?? '';
+    _address.text = context.read<Session>().homeAddress ?? '';
     _loadKnown();
   }
 
