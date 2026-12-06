@@ -181,7 +181,7 @@ class StorageHero extends StatelessWidget {
                               const SizedBox(width: 7),
                               Flexible(
                                 child: Text(
-                                  'of ${_short(usedBytes + freeBytes)}',
+                                  'used',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -200,14 +200,24 @@ class StorageHero extends StatelessWidget {
                           style: const TextStyle(
                               fontSize: 11, height: 1.35, color: Colors.white70)),
                     ],
-                    if (share != null && !_drawBar) ...[
-                      const SizedBox(height: 7),
-                      // What the bar would have said, in the space of a line.
-                      Text('Plenty of room — ${_short(freeBytes)} free',
-                          style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white70)),
+                    if (share != null && !loading) ...[
+                      const SizedBox(height: 8),
+                      // AVAILABLE SPACE, ALWAYS. The owner looks here for what
+                      // is left, not only for what is used.
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(99)),
+                        child: Text('${_short(freeBytes)} available',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white)),
+                      ),
                     ],
                     if (_drawBar) ...[
                       const SizedBox(height: 13),

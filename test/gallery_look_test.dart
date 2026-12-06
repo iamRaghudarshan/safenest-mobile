@@ -169,7 +169,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('158 GB'), findsOneWidget);
-      expect(find.text('of 500 GB'), findsOneWidget);
+      expect(find.text('used'), findsOneWidget);
+      expect(find.text('342 GB available'), findsOneWidget);
       expect(find.textContaining('1,780 photos'), findsOneWidget);
       expect(find.text('Used 32%'), findsOneWidget);
       expect(find.text('Free 68%'), findsOneWidget);
@@ -191,8 +192,7 @@ void main() {
       expect(find.text('954 KB'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.text('Used 0%'), findsNothing);
-      expect(find.textContaining('Plenty of room'), findsOneWidget);
-      expect(find.textContaining('287 GB free'), findsOneWidget);
+      expect(find.text('287 GB available'), findsOneWidget);
     });
 
     testWidgets('with no free figure there is no bar and no invented total',

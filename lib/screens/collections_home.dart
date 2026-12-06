@@ -183,10 +183,9 @@ class CollectionsHomeState extends State<CollectionsHome> {
       final mine = (storage['mine'] as Map?)?.cast<String, dynamic>() ?? const {};
       setState(() {
         _usedBytes = ((mine['bytes'] ?? storage['bytes'] ?? 0) as num).toInt();
-        // Only an admin is told what is left on the drive — see the comment on
-        // /api/system/storage. Everybody else gets the used figure alone, and
-        // the panel then shows no bar rather than a bar against a total it has
-        // invented.
+        // What is left on the drive comes to everyone now (older servers sent
+        // it to admins only); without it the panel shows the used figure alone
+        // rather than a bar against a total it has invented.
         final disk = (storage['disk'] as Map?)?.cast<String, dynamic>();
         _freeBytes = ((disk?['free'] ?? 0) as num).toInt();
         _counts = (r[1] as Map?)?.cast<String, dynamic>() ?? const {};

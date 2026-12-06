@@ -476,7 +476,7 @@ class _StorageCard extends StatelessWidget {
     final media = part('gallery', 'bytes'), files = part('documents', 'bytes');
     final mediaN = part('gallery', 'files'), filesN = part('documents', 'files');
     final db = admin ? _n(sto!['database']) : 0;
-    final disk = admin && sto!['disk'] is Map ? sto!['disk'] as Map : null;
+    final disk = sto!['disk'] is Map ? sto!['disk'] as Map : null;
     final total = _n(disk?['total']), free = _n(disk?['free']);
     final app = _n(use['bytes']) + db;
     final other = total > 0 ? math.max<num>(0, total - free - app) : 0;
@@ -542,10 +542,10 @@ class _StorageCard extends StatelessWidget {
               (other / whole, _other),
             ],
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(total > 0 ? '$usedPct%' : _bytes(app),
+              Text(total > 0 ? _bytes(free) : _bytes(app),
                   style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w800, height: 1)),
-              Text(total > 0 ? 'used' : 'in use',
+                      fontSize: 16, fontWeight: FontWeight.w800, height: 1)),
+              Text(total > 0 ? 'available' : 'in use',
                   style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
             ]),
           ),
@@ -556,7 +556,7 @@ class _StorageCard extends StatelessWidget {
                   style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
               Text(
                   total > 0
-                      ? '${_bytes(free)} free of ${_bytes(total)}'
+                      ? '${_bytes(free)} available of ${_bytes(total)} · $usedPct% used'
                       : admin
                           ? 'This computer'
                           : 'What you are storing',
@@ -573,7 +573,7 @@ class _StorageCard extends StatelessWidget {
         row(_files, 'Files', _bytes(files), '${_count(filesN)} files'),
         if (db > 0) row(_records, 'Records', _bytes(db), 'database'),
         if (total > 0) row(_other, 'Other on this drive', _bytes(other)),
-        if (total > 0) row(_free, 'Free', _bytes(free)),
+        if (total > 0) row(_free, 'Available', _bytes(free)),
         if (room > 0)
           Padding(
             padding: const EdgeInsets.only(top: 10),
