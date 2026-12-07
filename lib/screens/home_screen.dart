@@ -284,6 +284,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _open(String key) async {
     final i = _visible.indexWhere((t) => t.key == key);
     if (i >= 0) {
+      // A tab is underneath anything pushed — search, a module. Switching it
+      // without closing those changed a screen nobody could see.
+      Navigator.of(context).popUntil((r) => r.isFirst);
       setState(() => _index = i);
       return;
     }
@@ -339,14 +342,16 @@ class _HomeScreenState extends State<HomeScreen> {
         // fell straight through and did NOTHING. The same shape as the Gallery
         // tile: a control that is plainly there and silently inert.
         Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => SearchScreen(onOpen: _open)));
+            builder: (_) => SearchScreen(
+            onOpen: _open, allowed: _allowed, appName: widget.brand.name)));
     }
   }
 
   Widget _screenFor(_Tab t) {
     switch (t.key) {
       case 'search':
-        return SearchScreen(onOpen: _open);
+        return SearchScreen(
+            onOpen: _open, allowed: _allowed, appName: widget.brand.name);
       case 'home':
         // WHICH HOME depends on the skin, and it is a different SCREEN
         // rather than the same one recoloured. Classic opens on money and
