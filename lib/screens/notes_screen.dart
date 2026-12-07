@@ -45,7 +45,13 @@ import '../widgets/sn_tone.dart';
 const _kViewPref = 'notes.view';
 
 class NotesScreen extends StatefulWidget {
-  const NotesScreen({super.key, this.debugNotes, this.onBulk});
+  const NotesScreen({super.key, this.debugNotes, this.onBulk, this.openId});
+
+  /// A record to open as soon as the list has loaded — set when a search
+  /// result is tapped, so the tap lands on the thing found and not on a list
+  /// the person must search a second time.
+  final int? openId;
+
 
   /// The notes to draw instead of fetching them, and a hook on what a bulk
   /// action would have sent. The same door the rest of this app uses for
@@ -131,6 +137,24 @@ class _NotesScreenState extends State<NotesScreen> {
     }
   }
 
+
+  bool _openedTarget = false;
+
+  /// Opens [widget.openId] once, after the first load that contains it.
+  void _openTarget() {
+    final id = widget.openId;
+    if (id == null || _openedTarget || !mounted) return;
+    _openedTarget = true;
+    for (final r in _notes) {
+      if ('${r['id']}' == '$id') {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openEditor(r);
+        });
+        return;
+      }
+    }
+  }
+
   Future<void> _load() async {
     if (_debug) return;
     setState(() => _loading = true);
@@ -145,6 +169,7 @@ class _NotesScreenState extends State<NotesScreen> {
           _cacheInfo = loaded;
           _loading = false;
         });
+        _openTarget();
         return;
       }
       // The server has no "reminders" bucket: it is the live notes that carry

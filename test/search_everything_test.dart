@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:safenest/memory/dictation.dart';
 import 'package:safenest/search_destinations.dart';
 import 'package:safenest/screens/search_screen.dart';
 import 'package:safenest/session.dart';
@@ -61,41 +62,63 @@ void main() {
     });
   });
 
-  testWidgets('new result kinds render, with why they matched', (tester) async {
+  testWidgets('results: top card, groups, why, people not repeated, mic',
+      (tester) async {
+    tester.view.physicalSize = const Size(393, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(ChangeNotifierProvider<Session>.value(
       value: Session(),
       child: MaterialApp(
         theme: buildTheme(const Brand(), Brightness.light),
-        home: SearchScreen(onOpen: (_) {}, initialResults: const {
-          'query': 'rice',
-          'total': 3,
-          'groups': [
-            {
-              'kind': 'notes', 'label': 'Notes', 'count': 1,
-              'items': [
-                {'id': 1, 'title': 'Shopping', 'sub': 'Checklist · 4 items',
-                 'why': 'in the checklist', 'route': 'notes'}
-              ]
-            },
-            {
-              'kind': 'albums', 'label': 'Albums', 'count': 1,
-              'items': [{'id': 2, 'title': 'Goa trip', 'sub': 'Album', 'route': 'gallery'}]
-            },
-            // Drawn as faces from /api/people, so not repeated as a group.
-            {
-              'kind': 'people', 'label': 'People', 'count': 1,
-              'items': [{'id': 3, 'title': 'Meera', 'route': 'gallery'}]
-            },
-          ],
-        }),
+        home: SearchScreen(
+          onOpen: (_) {},
+          dictation: FakeDictation(),
+          initialResults: const {
+            'query': 'rice',
+            'total': 4,
+            'groups': [
+              {
+                'kind': 'notes', 'label': 'Notes', 'count': 2,
+                'items': [
+                  {'id': 1, 'title': 'Shopping', 'sub': 'Checklist · 4 items',
+                   'why': 'in the checklist', 'route': 'notes'},
+                  {'id': 4, 'title': 'Rice recipes', 'sub': 'Cooking',
+                   'why': 'in the note', 'route': 'notes'},
+                ]
+              },
+              {
+                'kind': 'expenses', 'label': 'Expenses', 'count': 1,
+                'items': [
+                  {'id': 2, 'title': 'Groceries', 'sub': 'Rice and dal',
+                   'amount': 124500, 'route': 'expenses'}
+                ]
+              },
+              // Drawn as faces from /api/people, so not repeated as a group.
+              {
+                'kind': 'people', 'label': 'People', 'count': 1,
+                'items': [{'id': 3, 'title': 'Meera', 'route': 'gallery'}]
+              },
+            ],
+          },
+        ),
       ),
     ));
     await tester.pump();
-    expect(find.text('Shopping'), findsOneWidget);
-    expect(find.text('Checklist · 4 items · in the checklist'), findsOneWidget);
-    expect(find.text('Goa trip'), findsOneWidget);
+    expect(find.byKey(const Key('search-top-result')), findsOneWidget);
+    expect(find.text('Top result · Note'), findsOneWidget);
+    expect(find.text('Shopping'), findsOneWidget); // once: not repeated below
+    expect(find.text('in the note'), findsOneWidget);
+    expect(find.text('₹1,24,500'), findsOneWidget);
     expect(find.text('Meera'), findsNothing);
-    expect(find.textContaining('2 results'), findsOneWidget);
+    expect(find.byKey(const Key('search-mic')), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('rupees use Indian grouping', () {
+    expect(fmtRupees(950), '₹950');
+    expect(fmtRupees(2450), '₹2,450');
+    expect(fmtRupees(124500), '₹1,24,500');
+    expect(fmtRupees(12345678), '₹1,23,45,678');
   });
 }

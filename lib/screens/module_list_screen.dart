@@ -49,8 +49,14 @@ class ModuleListScreen extends StatefulWidget {
     required this.spec,
     this.embedded = false,
     this.initialRows,
+    this.openId,
   });
   final ModuleSpec spec;
+
+  /// A record to open as soon as the list has loaded — set when a search
+  /// result is tapped, so the tap lands on the thing found and not on a list
+  /// the person must search a second time.
+  final int? openId;
 
   /// True when this IS a tab rather than a screen pushed on top of one — a tab
   /// with a back arrow is a tab that looks broken.
@@ -169,6 +175,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
           _loading = false;
           _err = null;
         });
+        _openTarget();
       }
       // ALARMS FOLLOW THE SERVER. Re-scheduled from the rows just fetched, so
       // a reminder deleted or re-timed on the computer stops ringing here —
@@ -247,6 +254,24 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
       symbol: '₹',
       decimalDigits: 0,
     ).format(n);
+  }
+
+
+  bool _openedTarget = false;
+
+  /// Opens [widget.openId] once, after the first load that contains it.
+  void _openTarget() {
+    final id = widget.openId;
+    if (id == null || _openedTarget || !mounted) return;
+    _openedTarget = true;
+    for (final r in _rows) {
+      if ('${r['id']}' == '$id') {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openSheet(r);
+        });
+        return;
+      }
+    }
   }
 
   Future<void> _openSheet([Map<String, dynamic>? existing]) async {

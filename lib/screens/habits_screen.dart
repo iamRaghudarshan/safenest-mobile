@@ -72,7 +72,13 @@ bool _bool(dynamic v) => v == true || v == 1 || v == '1' || v == 'true';
 String _str(dynamic v) => v == null ? '' : '$v';
 
 class HabitsScreen extends StatefulWidget {
-  const HabitsScreen({super.key});
+  const HabitsScreen({super.key, this.openId});
+
+  /// A record to open as soon as the list has loaded — set when a search
+  /// result is tapped, so the tap lands on the thing found and not on a list
+  /// the person must search a second time.
+  final int? openId;
+
   @override
   State<HabitsScreen> createState() => _HabitsScreenState();
 }
@@ -86,6 +92,24 @@ class _HabitsScreenState extends State<HabitsScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+
+  bool _openedTarget = false;
+
+  /// Opens [widget.openId] once, after the first load that contains it.
+  void _openTarget() {
+    final id = widget.openId;
+    if (id == null || _openedTarget || !mounted) return;
+    _openedTarget = true;
+    for (final r in _items) {
+      if ('${r['id']}' == '$id') {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openDetail(r);
+        });
+        return;
+      }
+    }
   }
 
   Future<void> _load() async {
@@ -107,6 +131,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
         _loading = false;
         _error = null;
       });
+      _openTarget();
     } on ApiError catch (e) {
       if (!mounted) return;
       setState(() {
