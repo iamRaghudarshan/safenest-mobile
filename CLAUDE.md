@@ -297,7 +297,12 @@ happen by pushing a tag.
 
 ### Known release facts
 
-- **Latest Android: 1.91.1, build 205** (2 December 2026) — the size release,
+- **Latest: 1.94.1, Android build 218, iOS build 219** (7 December 2026). The
+  storage panels now lead with the space available. The APK
+  (21,220,782 bytes, same signing certificate `548e9143…984e`) is published to
+  `releases/SafeNest-android.apk` AND `mobile/app-release.apk` + `android.json`.
+  Not tested on a device or emulator (the PC had ~550 MB of free RAM).
+- **1.91.1, build 205** (2 December 2026) — the size release,
   **20,631,675 bytes** (was 46,323,612). Published to
   `releases/SafeNest-android.apk`, served copy hashed through
   `safenesthub.in/api/public/download?platform=android`. Builds 202/203 of the
