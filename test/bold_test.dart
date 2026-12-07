@@ -88,7 +88,7 @@ void main() {
     expect(find.byKey(const ValueKey('bold-files')), findsOneWidget);
     // The Photos card carries the count. Aurora Home (L, 7 Dec 2026) is ONE
     // page: the old section list must not follow it.
-    expect(find.text('12,480'), findsOneWidget);
+    expect(find.textContaining('12,480', findRichText: true), findsOneWidget);
     expect(find.text('Recent media'), findsNothing);
     expect(find.text('Recent files'), findsNothing);
     expect(find.byKey(const ValueKey('aurora-money')), findsOneWidget);

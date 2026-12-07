@@ -96,27 +96,30 @@ class AuroraBento extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (may('gallery')) ...[
-        _Head('Photos', action: 'Open', onAction: onOpenPhotos),
+        _Head('Photos', action: 'Open', onAction: onOpenPhotos, accent: const Color(0xFF3B5BFD)),
         _PhotosCard(key: const ValueKey('bold-photos'), photos: photos, total: photoTotal, onTap: onOpenPhotos),
         const SizedBox(height: 20),
       ],
       _Head('Coming up',
-          count: dues.isEmpty ? null : dues.length, action: 'All', onAction: () => onOpen?.call('reminders')),
+          count: dues.isEmpty ? null : dues.length,
+          action: 'All',
+          onAction: () => onOpen?.call('reminders'),
+          accent: const Color(0xFF0D9488)),
       _DueCard(dues: dues, loaded: loaded, onPay: onPay, onOpen: onOpen),
       const SizedBox(height: 20),
       _Head('Money · ${_months[DateTime.now().month - 1]}',
-          action: 'Expenses', onAction: () => onOpen?.call('expenses')),
+          action: 'Expenses', onAction: () => onOpen?.call('expenses'), accent: const Color(0xFF9333EA)),
       _MoneyCard(stats: stats, onOpen: onOpen),
       const SizedBox(height: 20),
       if (may('documents')) ...[
-        _Head('Drive', action: 'Open', onAction: onOpenFiles),
+        _Head('Drive', action: 'Open', onAction: onOpenFiles, accent: const Color(0xFF059669)),
         _DriveCard(key: const ValueKey('bold-files'), docs: docs, total: docTotal, loaded: loaded, onTap: onOpenFiles),
         const SizedBox(height: 20),
       ],
       _Shortcuts(may: may, onOpen: onOpen, dueCount: dues.length),
       if (showSystem) ...[
         const SizedBox(height: 24),
-        _Head('Your SafeNest', action: 'Settings', onAction: () => onOpen?.call('profile')),
+        _Head('Your SafeNest', action: 'Settings', onAction: () => onOpen?.call('profile'), accent: const Color(0xFF4F46E5)),
         AuroraSystem(key: systemKey, onOpenSettings: () => onOpen?.call('profile')),
       ],
     ]);
@@ -130,44 +133,74 @@ const _tSub = TextStyle(color: Color(0xEEFFFFFF), fontSize: 11.5, fontWeight: Fo
 
 /// A section heading: bold name, optional count badge, "Open ›" on the right.
 class _Head extends StatelessWidget {
-  const _Head(this.title, {this.count, this.action, this.onAction});
+  const _Head(this.title, {this.count, this.action, this.onAction, this.accent = const Color(0xFF7C3AED)});
   final String title;
   final int? count;
   final String? action;
   final VoidCallback? onAction;
 
+  /// The section's own colour: the bar beside the title and the action pill.
+  final Color accent;
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
-      child: Row(children: [
-        Flexible(
-          child: Text(title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                  color: dark ? Colors.white : const Color(0xFF1E1B4B))),
-        ),
-        if (count != null) ...[
-          const SizedBox(width: 7),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-            decoration: BoxDecoration(color: const Color(0xFFDB2777), borderRadius: BorderRadius.circular(99)),
-            child: Text('$count', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+      padding: const EdgeInsets.fromLTRB(2, 0, 0, 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Container(
+          width: 4,
+          height: 18,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(2),
+            gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [accent, Color.lerp(accent, Colors.white, .35)!]),
           ),
-        ],
-        const Spacer(),
+        ),
+        const SizedBox(width: 8),
+        // Expanded, not Flexible beside a Spacer: those two split the spare
+        // width in half, which left the action floating mid-screen.
+        Expanded(
+          child: Row(children: [
+            Flexible(
+              child: Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 17.5,
+                      height: 1.2,
+                      letterSpacing: -.2,
+                      fontWeight: FontWeight.w800,
+                      color: dark ? Colors.white : const Color(0xFF1E1B4B))),
+            ),
+            if (count != null) ...[
+              const SizedBox(width: 7),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                decoration: BoxDecoration(color: const Color(0xFFDB2777), borderRadius: BorderRadius.circular(99)),
+                child: Text('$count', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+              ),
+            ],
+          ]),
+        ),
         if (action != null)
-          InkWell(
-            onTap: onAction,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Text('$action ›',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF7C3AED))),
+          Material(
+            color: accent.withValues(alpha: dark ? .28 : .1),
+            borderRadius: BorderRadius.circular(99),
+            child: InkWell(
+              onTap: onAction,
+              borderRadius: BorderRadius.circular(99),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                child: Text('$action ›',
+                    maxLines: 1,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: dark ? Colors.white : Color.lerp(accent, Colors.black, .15))),
+              ),
             ),
           ),
       ]),
@@ -244,17 +277,21 @@ class _PhotosCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Flexible(
+          // Count and label as ONE line that shrinks together, so a larger
+          // phone text size cannot push them apart or off the card.
+          Expanded(
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(_count(total),
-                  style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w800, height: 1.1)),
+              child: Text.rich(TextSpan(children: [
+                TextSpan(
+                    text: _count(total),
+                    style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w800, height: 1.1)),
+                const TextSpan(text: '  photos & videos', style: _tSub),
+              ])),
             ),
           ),
           const SizedBox(width: 8),
-          const Text('photos & videos', style: _tSub),
-          const Spacer(),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
             decoration: BoxDecoration(color: Colors.white.withValues(alpha: .22), borderRadius: BorderRadius.circular(99)),
@@ -555,7 +592,7 @@ class _MoneyCard extends StatelessWidget {
       onTap: () => onOpen?.call('expenses'),
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: big('Spent', v('monthSpend'), 27, CrossAxisAlignment.start)),
           const SizedBox(width: 12),
           Expanded(
@@ -643,10 +680,19 @@ class _DriveCard extends StatelessWidget {
               gradient: LinearGradient(colors: [Color(0xFF059669), Color(0xFF84CC16)]),
             ),
             child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-              Text(_count(total),
-                  style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w800)),
-              const SizedBox(width: 10),
-              const Expanded(child: Text('documents & IDs', maxLines: 1, style: _tSub)),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text.rich(TextSpan(children: [
+                    TextSpan(
+                        text: _count(total),
+                        style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w800)),
+                    const TextSpan(text: '  documents & IDs', style: _tSub),
+                  ])),
+                ),
+              ),
+              const SizedBox(width: 8),
               const Icon(Icons.folder_rounded, color: Colors.white, size: 20),
             ]),
           ),
@@ -767,10 +813,15 @@ class _Shortcuts extends StatelessWidget {
                       ),
                   ]),
                   const SizedBox(height: 5),
-                  Text(m.$2,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                  // Shrinks to fit rather than cutting "Reminders" to "Remind…"
+                  // when the phone's text size is turned up.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(m.$2, maxLines: 1, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
                 ]),
               ),
             ),
