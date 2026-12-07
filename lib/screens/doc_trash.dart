@@ -89,7 +89,8 @@ class _DocTrashScreenState extends State<DocTrashScreen> {
         if (!didPop) _back();
       },
       child: Scaffold(
-        body: SafeArea(bottom: false, child: _error != null ? _errorView() : _bin()),
+        body: SnBandSafeArea(
+            colours: SnBannerColours.bin, bottom: false, child: _error != null ? _errorView() : _bin()),
       ),
     );
   }
@@ -97,6 +98,7 @@ class _DocTrashScreenState extends State<DocTrashScreen> {
   Widget _bin() {
     final items = _items;
     return SnBinView<int>(
+      bleed: true,
       title: 'Recycle bin',
       noun: 'file',
       onBack: _back,
@@ -147,6 +149,7 @@ class _DocTrashScreenState extends State<DocTrashScreen> {
 
   Widget _errorView() => ListView(padding: EdgeInsets.zero, children: [
         SnModuleBanner(
+          bleed: true,
           title: 'Recycle bin',
           icon: Icons.delete_outline_rounded,
           subtitle: 'Could not load',

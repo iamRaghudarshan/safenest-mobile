@@ -288,12 +288,14 @@ class _PhotosHomeState extends State<PhotosHome> {
     return Scaffold(
       body: Column(
         children: [
-          SafeArea(
+          SnBandSafeArea(
+            colours: colours,
             bottom: false,
             child: ListenableBuilder(
               listenable: _options,
               builder: (context, _) => SnModuleBanner(
                 key: const ValueKey('media-banner'),
+                bleed: true,
                 title: moduleName('gallery'),
                 icon: Icons.photo_library_rounded,
                 colours: colours,

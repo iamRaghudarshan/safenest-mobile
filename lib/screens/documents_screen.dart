@@ -934,7 +934,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                 icon: const Icon(Icons.document_scanner_outlined),
                 label: const Text('Scan'),
               ),
-        body: SafeArea(
+        body: SnBandSafeArea(
+          colours: SnBannerColours.files,
           bottom: false,
           child: Stack(children: [
             RefreshIndicator(
@@ -1021,6 +1022,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         ),
     ]);
     return SnModuleBanner(
+      bleed: true,
       title: moduleName('documents'),
       icon: Icons.folder_rounded,
       subtitle: _loading && _total == 0 ? 'Loading…' : '${filesCount(_total, 'file')} · encrypted',

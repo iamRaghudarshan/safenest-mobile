@@ -201,17 +201,18 @@ class _SheetsScreenState extends State<SheetsScreen> {
               label: const Text('New'),
             )
           : null,
-      body: SafeArea(
+      body: SnBandSafeArea(
+        colours: _band,
         bottom: false,
         child: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
+          padding: const EdgeInsets.only(bottom: 110),
           children: [
             // The same banner as Files and Media, in teal (web `.sheets-band`).
             SnModuleBanner(
               key: const ValueKey('module-banner'),
-              margin: const EdgeInsets.only(bottom: 12),
+              bleed: true,
               title: 'Sheets',
               icon: Icons.table_chart_outlined,
               subtitle: _loading ? 'Loading…' : '$n spreadsheet${n == 1 ? '' : 's'} · saves as you type',
@@ -224,6 +225,9 @@ class _SheetsScreenState extends State<SheetsScreen> {
               searchHint: 'Search spreadsheets',
               searchController: _q,
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (_loading)
               const Padding(
                 padding: EdgeInsets.only(top: 80),
@@ -246,6 +250,8 @@ class _SheetsScreenState extends State<SheetsScreen> {
                     )
             else
               for (final d in shown) _row(d, colour, theme),
+              ]),
+            ),
           ],
         ),
       ),

@@ -316,13 +316,15 @@ class _VaultScreenState extends State<VaultScreen> {
           ),
         ),
       ),
-      body: SafeArea(
+      body: SnBandSafeArea(
+        colours: SnBannerColours.fromTone(_tone),
         bottom: false,
         child: Column(
         children: [
           // The banner (web `.mod-band`), with the search inside it.
           SnModuleBanner(
             key: const ValueKey('module-banner'),
+            bleed: true,
             title: 'Vault',
             icon: Icons.key_outlined,
             subtitle: info.subtitle,

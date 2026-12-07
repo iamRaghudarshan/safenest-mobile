@@ -25,6 +25,7 @@ import '../api.dart';
 import '../dates.dart';
 import '../session.dart';
 import '../widgets/photo_tile.dart';
+import '../widgets/sn_banner.dart';
 import '../widgets/sn_bin.dart';
 import 'gallery_screen.dart';
 
@@ -129,9 +130,11 @@ class _TrashScreenState extends State<TrashScreen> {
   Widget build(BuildContext context) {
     final photos = _photos;
     return Scaffold(
-      body: SafeArea(
+      body: SnBandSafeArea(
+        colours: SnBannerColours.bin,
         bottom: false,
         child: SnBinView<int>(
+          bleed: true,
           title: 'Bin',
           noun: 'photo',
           layout: SnBinLayout.grid,

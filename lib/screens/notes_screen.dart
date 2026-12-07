@@ -756,11 +756,13 @@ class _NotesScreenState extends State<NotesScreen> {
         if (!didPop && _selecting) setState(_picked.clear);
       },
       child: Scaffold(
-        body: SafeArea(
+        body: SnBandSafeArea(
+          colours: SnBannerColours.fromTone(kNotesTone),
           bottom: false,
           child: Stack(children: [
             Column(children: [
               SnModuleBanner(
+                bleed: true,
                 title: 'Notes',
                 icon: Icons.lightbulb_outline_rounded,
                 subtitle: _countLine,

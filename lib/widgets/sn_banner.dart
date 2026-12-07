@@ -14,6 +14,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'sn_tone.dart';
 
@@ -53,6 +54,57 @@ class SnBannerColours {
         colors: [c1, c2, c3],
         stops: const [0, 0.55, 1],
       );
+
+  /// Left to right only, so the status strip above a bleeding banner and the
+  /// banner's own top edge are the same colours at every x: no seam.
+  LinearGradient get bandGradient => LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [c1, c2, c3],
+        stops: const [0, 0.55, 1],
+      );
+}
+
+/// A drop-in for the `SafeArea` a banner screen's body already has: the same
+/// insets, plus [SnStatusBand] behind the status bar. Use it as the Scaffold's
+/// body (no app bar), with the banner set to `bleed: true`.
+class SnBandSafeArea extends StatelessWidget {
+  const SnBandSafeArea({super.key, required this.colours, this.bottom = true, required this.child});
+  final SnBannerColours colours;
+  final bool bottom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      SnStatusBand(colours: colours, child: SafeArea(bottom: bottom, child: child));
+}
+
+/// Paints the status bar in a banner's colours and keeps it there while the
+/// page scrolls, with light status-bar icons over it. Wrap the Scaffold (it
+/// needs the unremoved top padding), and give the banner `bleed: true`.
+class SnStatusBand extends StatelessWidget {
+  const SnStatusBand({super.key, required this.colours, required this.child});
+  final SnBannerColours colours;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      child: Stack(children: [
+        child,
+        if (top > 0)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: top,
+            child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: colours.bandGradient))),
+          ),
+      ]),
+    );
+  }
 }
 
 enum SnStatTone { good, warn }
@@ -89,7 +141,14 @@ class SnModuleBanner extends StatelessWidget {
     this.stats = const [],
     this.bottom,
     this.margin = const EdgeInsets.fromLTRB(14, 8, 14, 10),
+    this.bleed = false,
   });
+
+  /// The banner is the top of the screen: edge to edge, square at the top and
+  /// flush under the status bar, so the strip [SnStatusBand] paints behind the
+  /// clock and the banner read as one header. Without it an iPhone showed a
+  /// white band above every module's colour, with the clock white on white.
+  final bool bleed;
 
   final String title;
   final IconData icon;
@@ -128,10 +187,12 @@ class SnModuleBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = stats.take(3).toList();
     return Container(
-      margin: margin,
+      margin: bleed ? const EdgeInsets.only(bottom: 10) : margin,
       decoration: BoxDecoration(
-        gradient: colours.gradient,
-        borderRadius: BorderRadius.circular(18),
+        gradient: bleed ? colours.bandGradient : colours.gradient,
+        borderRadius: bleed
+            ? const BorderRadius.vertical(bottom: Radius.circular(24))
+            : BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(color: colours.c1.withValues(alpha: 0.45), blurRadius: 24, offset: const Offset(0, 10), spreadRadius: -12),
         ],
@@ -141,7 +202,7 @@ class SnModuleBanner extends StatelessWidget {
         const Positioned(right: -40, top: -80, child: SnHeaderCircle(size: 180, opacity: 0.09)),
         const Positioned(left: 60, bottom: -110, child: SnHeaderCircle(size: 170, opacity: 0.07)),
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          padding: bleed ? const EdgeInsets.fromLTRB(16, 6, 16, 16) : const EdgeInsets.fromLTRB(12, 12, 12, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
             Row(children: [
               if (onBack != null) ...[

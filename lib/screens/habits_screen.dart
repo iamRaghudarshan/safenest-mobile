@@ -212,6 +212,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
     final info = moduleBannerInfo('habits', _items);
     final banner = SnModuleBanner(
       key: const ValueKey('module-banner'),
+      bleed: true,
       title: 'Habits',
       icon: Icons.local_fire_department,
       subtitle: info.subtitle,
@@ -232,7 +233,8 @@ class _HabitsScreenState extends State<HabitsScreen> {
       ),
       // The banner (web `.mod-band`) is the header and scrolls away with
       // the list.
-      body: SafeArea(
+      body: SnBandSafeArea(
+        colours: SnBannerColours.fromTone(_kTone),
         bottom: false,
         child: NestedScrollView(
           headerSliverBuilder: (_, _) => [SliverToBoxAdapter(child: banner)],

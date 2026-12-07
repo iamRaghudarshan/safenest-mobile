@@ -495,7 +495,9 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   @override
   Widget build(BuildContext context) {
     final body = _body(context);
-    return Scaffold(
+    return SnStatusBand(
+      colours: _bannerColours,
+      child: Scaffold(
       floatingActionButton: _fab(context),
       // The banner IS the header (web `.mod-band`): name, the figures that
       // matter for this module, and Add. It scrolls away with the list rather
@@ -507,8 +509,12 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
           body: body,
         ),
       ),
+      ),
     );
   }
+
+  SnBannerColours get _bannerColours =>
+      _hasCalendar ? SnBannerColours.expenses : SnBannerColours.fromTone(_tone);
 
   /// `.mod-band` / `.exp-band` — the module's coloured banner.
   Widget _banner(BuildContext context) {
@@ -523,6 +529,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
       );
       return SnModuleBanner(
         key: const ValueKey('module-banner'),
+        bleed: true,
         title: s.label,
         icon: Icons.account_balance_wallet_outlined,
         subtitle: 'Tap any day to add or see entries',
@@ -537,6 +544,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
     final info = moduleBannerInfo(s.key, _rows);
     return SnModuleBanner(
       key: const ValueKey('module-banner'),
+      bleed: true,
       title: s.label,
       icon: s.icon,
       subtitle: info.subtitle,

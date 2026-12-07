@@ -70,7 +70,11 @@ class SnBinView<K> extends StatefulWidget {
     this.onRefresh,
     this.colours = SnBannerColours.bin,
     this.retentionDays = 30,
+    this.bleed = false,
   });
+
+  /// Edge-to-edge banner under a [SnBandSafeArea] (no app bar above it).
+  final bool bleed;
 
   /// Null while loading.
   final List<SnBinItem<K>>? items;
@@ -177,6 +181,7 @@ class _SnBinViewState<K> extends State<SnBinView<K>> {
         icon: Icons.delete_outline_rounded,
         subtitle: items == null ? 'Loading…' : (count == 0 ? 'Empty' : _plural(count)),
         colours: widget.colours,
+        bleed: widget.bleed,
         onBack: widget.onBack,
         // On a phone the two bin actions get their own row of equal halves
         // rather than squeezing the title out of the banner's first line.
