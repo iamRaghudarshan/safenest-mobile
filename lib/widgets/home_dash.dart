@@ -27,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../session.dart';
 import '../thumb_cache.dart';
 import 'aurora_bento.dart';
+import 'aurora_system.dart';
 import 'photo_tile.dart' show absoluteMedia;
 import 'your_safenest.dart';
 
@@ -72,6 +73,7 @@ class HomeDashState extends State<HomeDash> {
   bool _loaded = false;
   final Set<String> _hidden = {};
   final _ysn = GlobalKey<YourSafeNestState>();
+  final _sys = GlobalKey<AuroraSystemState>();
 
   bool _may(String k) => widget.allowed == null || widget.allowed!.contains(k);
 
@@ -127,6 +129,7 @@ class HomeDashState extends State<HomeDash> {
 
     // Licence / storage / computer refresh alongside, on their own.
     _ysn.currentState?.reload();
+    _sys.currentState?.reload();
     final r = await Future.wait<dynamic>([
       one('/api/dashboard'),
       one('/api/briefing'),
@@ -187,6 +190,8 @@ class HomeDashState extends State<HomeDash> {
             onOpenPhotos: widget.onOpenPhotos,
             onOpenFiles: widget.onOpenFiles,
             onPay: _pay,
+            systemKey: _sys,
+            showSystem: _session != null,
           )
         else
         GridView.count(
@@ -214,8 +219,8 @@ class HomeDashState extends State<HomeDash> {
           ],
         ),
 
-        // 2 — recent media
-        if (_may('gallery'))
+        // 2 — recent media (the Aurora page already carries everything below)
+        if (!widget.aurora && _may('gallery'))
           _Section(
             id: 'media', hidden: _hidden.contains('media'), onToggle: _toggle,
             colour: const Color(0xFF2563EB), icon: Icons.photo_library_outlined,
@@ -229,7 +234,7 @@ class HomeDashState extends State<HomeDash> {
           ),
 
         // 3 — coming up
-        _Section(
+        if (!widget.aurora) _Section(
           id: 'due', hidden: _hidden.contains('due'), onToggle: _toggle,
           colour: const Color(0xFFDB2777), icon: Icons.notifications_none,
           title: 'Coming up', sub: _dues.isEmpty ? 'All clear' : '${_dues.length} due soon',
@@ -247,7 +252,7 @@ class HomeDashState extends State<HomeDash> {
         ),
 
         // 4 — money
-        _Section(
+        if (!widget.aurora) _Section(
           id: 'money', hidden: _hidden.contains('money'), onToggle: _toggle,
           colour: const Color(0xFFEA580C), icon: Icons.account_balance_wallet_outlined,
           title: 'Money', sub: 'This month at a glance',
@@ -284,7 +289,7 @@ class HomeDashState extends State<HomeDash> {
         ),
 
         // 5 — recent files
-        if (_may('documents'))
+        if (!widget.aurora && _may('documents'))
           _Section(
             id: 'files', hidden: _hidden.contains('files'), onToggle: _toggle,
             colour: const Color(0xFF16A34A), icon: Icons.description_outlined,
@@ -300,7 +305,7 @@ class HomeDashState extends State<HomeDash> {
           ),
 
         // 6 — licence, storage, this computer
-        _Section(
+        if (!widget.aurora) _Section(
           id: 'system', hidden: _hidden.contains('system'), onToggle: _toggle,
           colour: const Color(0xFF7C3AED), icon: Icons.shield_outlined,
           title: 'Your SafeNest', sub: 'Licence, storage, this computer',
