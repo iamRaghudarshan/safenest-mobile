@@ -12,13 +12,15 @@
 /// as much rather than presenting stale figures as current.
 library;
 
+import 'package:flutter/foundation.dart';
+
 import '../api.dart';
 import 'mode.dart';
 import 'store.dart';
 
 /// What came back, and where it came from.
 class Loaded {
-  Loaded(this.rows, {required this.fromCache, this.asOf});
+  Loaded(this.rows, {required this.fromCache, this.asOf, this.why, this.detail});
 
   final List<Map<String, dynamic>> rows;
 
@@ -27,6 +29,26 @@ class Loaded {
   /// a week old is worse than an error.
   final bool fromCache;
   final DateTime? asOf;
+
+  /// WHY it came from the phone. A notice that only says "from this phone"
+  /// left the owner looking at a two-month-old Reminders list with no idea
+  /// that a switch was on, or that the server had answered with an error, and
+  /// nothing to tap. Null when [fromCache] is false.
+  final CacheReason? why;
+
+  /// The server's own message when [why] is [CacheReason.serverError].
+  final String? detail;
+}
+
+enum CacheReason {
+  /// The owner switched Working offline on; the network was not tried.
+  offlineMode,
+
+  /// The computer did not answer (or failed to a moment ago).
+  unreachable,
+
+  /// The computer answered, with an error.
+  serverError,
 }
 
 /// What happened to a save.
@@ -86,28 +108,49 @@ class OfflineRecords {
     // with the computer away cost two timeouts back to back — one for the POST
     // and one for the reload that follows it — and the list sat there without
     // the new row for the whole of both. See OfflineMode.computerAway.
+    var why = _mode.on ? CacheReason.offlineMode : CacheReason.unreachable;
+    String? detail;
     if (!_mode.on && !_mode.computerAway) {
+      List<Map<String, dynamic>>? rows;
       try {
-        final d = await api.get(_listPath(module));
-        final rows = _rows(d);
+        rows = _rows(await api.get(_listPath(module)));
         _mode.markReachable();
-        if (_mayCache(module)) {
-          await _store.putList(module, rows);
-        }
-        return Loaded(_mayCache(module) ? await _merged(module) : rows,
-            fromCache: false);
       } on ApiError catch (e) {
-        if (e.status == 0) _mode.markAway();
-        // Fall through to whatever is held here. An unreachable computer is the
-        // normal case for this product, not an error worth a red screen.
-      } catch (_) {
-        // Same again for anything the http layer throws that is not an ApiError.
+        if (e.status == 0) {
+          _mode.markAway();
+        } else {
+          why = CacheReason.serverError;
+          detail = e.message;
+          debugPrint('[offline] $module list refused: ${e.status} ${e.message}');
+        }
+      } catch (e) {
+        // Anything the http layer throws that is not an ApiError.
+        debugPrint('[offline] $module list failed: $e');
         _mode.markAway();
+      }
+
+      // THE COMPUTER ANSWERED, so this list is current whatever happens next.
+      // The phone's copy used to be written inside the same try: a Keychain or
+      // database hiccup while sealing it threw away the fresh rows, marked the
+      // computer "away", and showed the old copy instead -- for as long as the
+      // hiccup lasted, which on one iPhone was two months of Reminders.
+      if (rows != null) {
+        if (!_mayCache(module)) return Loaded(rows, fromCache: false);
+        try {
+          await _store.putList(module, rows);
+          return Loaded(await _merged(module), fromCache: false);
+        } catch (e) {
+          debugPrint('[offline] could not keep $module on this phone: $e');
+          return Loaded(rows, fromCache: false);
+        }
       }
     }
 
     return Loaded(await _merged(module),
-        fromCache: true, asOf: await _store.lastFetched(module));
+        fromCache: true,
+        asOf: await _store.lastFetched(module),
+        why: why,
+        detail: detail);
   }
 
   /// The cache with anything pending applied on top, deleted rows removed.

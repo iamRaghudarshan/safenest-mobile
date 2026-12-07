@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../alarms.dart';
 import '../api.dart';
 import '../memory/reminders.dart' show noteAlarmId;
+import '../offline/notice.dart';
 import '../offline/records.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -74,6 +75,7 @@ class _NotesScreenState extends State<NotesScreen> {
   String _query = '';
   bool _loading = true;
   bool _fromCache = false;
+  Loaded? _cacheInfo;
   bool _grid = true;
   final _search = TextEditingController();
   Timer? _searchDebounce;
@@ -140,6 +142,7 @@ class _NotesScreenState extends State<NotesScreen> {
         setState(() {
           _notes = [for (final r in loaded.rows) Map<String, dynamic>.from(r)];
           _fromCache = loaded.fromCache;
+          _cacheInfo = loaded;
           _loading = false;
         });
         return;
@@ -807,16 +810,12 @@ class _NotesScreenState extends State<NotesScreen> {
                 ),
               ]),
               if (_fromCache && !_loading)
-                Padding(
+                OfflineNotice(
+                  why: _cacheInfo?.why,
+                  asOf: _cacheInfo?.asOf,
+                  detail: _cacheInfo?.detail,
+                  onRetry: _load,
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                  child: Row(children: [
-                    const Icon(Icons.cloud_off, size: 15, color: kWarn),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text('From this phone — not checked with your computer',
-                          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                    ),
-                  ]),
                 ),
               Expanded(child: _body()),
             ]),

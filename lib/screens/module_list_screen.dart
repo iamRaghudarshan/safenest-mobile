@@ -24,6 +24,7 @@ import '../api.dart';
 import '../modules.dart';
 import '../dates.dart';
 import '../offline/autosync.dart';
+import '../offline/notice.dart';
 import '../offline/records.dart';
 import '../offline/sync.dart';
 import '../session.dart';
@@ -81,6 +82,8 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   /// they are a week old are worse than an error message.
   bool _fromCache = false;
   DateTime? _asOf;
+  CacheReason? _why;
+  String? _whyDetail;
   // Reminders/to-dos: false shows the PENDING list, true the COMPLETED one. They
   // are separate views — a finished reminder leaves the page rather than sinking
   // to the bottom of it.
@@ -161,6 +164,8 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
         setState(() {
           _fromCache = loaded.fromCache;
           _asOf = loaded.asOf;
+          _why = loaded.why;
+          _whyDetail = loaded.detail;
           _loading = false;
           _err = null;
         });
@@ -634,26 +639,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
         // Silence here would present a week-old balance as today's, which is
         // worse than any error message.
         if (_fromCache && !_loading)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-            child: Row(
-              children: [
-                const Icon(Icons.cloud_off, size: 15, color: kWarn),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    _asOf == null
-                        ? 'Shown from this phone — not checked with your computer'
-                        : 'From this phone · last checked ${fmtDateTime(_asOf!)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          OfflineNotice(why: _why, asOf: _asOf, detail: _whyDetail, onRetry: _load),
         Expanded(
           child: _loading
               // Placeholder cards, not a spinner — the shape of what is coming

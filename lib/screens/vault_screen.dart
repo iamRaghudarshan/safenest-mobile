@@ -45,6 +45,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api.dart';
 import '../lock/app_lock.dart';
 import '../lock/lock_screen.dart';
+import '../offline/notice.dart';
 import '../offline/records.dart';
 import '../secure_screen.dart';
 import '../session.dart';
@@ -146,6 +147,7 @@ class _VaultScreenState extends State<VaultScreen> {
 
   /// True when this list came from the phone rather than the computer.
   bool _fromCache = false;
+  Loaded? _cacheInfo;
 
   Future<void> _load() async {
     setState(() => _loading = true);
@@ -162,6 +164,7 @@ class _VaultScreenState extends State<VaultScreen> {
       setState(() {
         _items = loaded.rows;
         _fromCache = loaded.fromCache;
+        _cacheInfo = loaded;
         _loading = false;
         _error = null;
       });
@@ -338,23 +341,11 @@ class _VaultScreenState extends State<VaultScreen> {
           // The vault is the one list where a stale copy can send somebody to a
           // login box with last month's password, so say it plainly.
           if (_fromCache && !_loading)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-              child: Row(
-                children: [
-                  const Icon(Icons.cloud_off, size: 15, color: kWarn),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'From this phone — not checked with your computer',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            OfflineNotice(
+              why: _cacheInfo?.why,
+              asOf: _cacheInfo?.asOf,
+              detail: _cacheInfo?.detail,
+              onRetry: _load,
             ),
           Expanded(
             child: _loading
