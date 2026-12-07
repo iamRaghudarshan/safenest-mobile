@@ -89,30 +89,35 @@ void main() {
     // The Media tile carries the count; the new Home sections follow.
     expect(find.text('12,480'), findsOneWidget);
     expect(find.text('Recent media'), findsOneWidget);
-    for (final a in ['Back up', 'Scan', 'Expense', 'Note']) {
-      expect(find.text(a), findsOneWidget, reason: 'quick action "$a"');
+    // Aurora Home (7 Dec 2026): the shortcuts card under the bento.
+    Finder short(String t) => find.descendant(
+        of: find.byKey(const ValueKey('aurora-shortcuts')), matching: find.text(t));
+    for (final a in ['Expenses', 'Reminders', 'Notes', 'Vault', 'Habits']) {
+      expect(short(a), findsOneWidget, reason: 'shortcut "$a"');
     }
+    expect(find.byKey(const ValueKey('aurora-storage')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('bold-search')));
-    await tester.tap(find.text('Expense'));
+    await tester.tap(short('Expenses'));
     expect(opened, ['search', 'expenses']);
   });
 
-  testWidgets('a quick action the account may not use is not offered',
+  testWidgets('a shortcut the account may not use is not offered',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_app(VividHome(
       brand: const Brand(),
-      allowed: const {'gallery', 'documents'},
+      allowed: const {'gallery', 'documents', 'notes'},
       debugData: const VividHomeData(),
     )));
     await tester.pump();
-    expect(find.text('Back up'), findsOneWidget);
-    expect(find.text('Scan'), findsOneWidget);
-    expect(find.text('Expense'), findsNothing);
-    expect(find.text('Note'), findsNothing);
+    Finder short(String t) => find.descendant(
+        of: find.byKey(const ValueKey('aurora-shortcuts')), matching: find.text(t));
+    expect(short('Notes'), findsOneWidget);
+    expect(short('Expenses'), findsNothing);
+    expect(short('Vault'), findsNothing);
   });
 
   test('the saved look reads back as Bold+', () async {

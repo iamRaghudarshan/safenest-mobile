@@ -26,6 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../session.dart';
 import '../thumb_cache.dart';
+import 'aurora_bento.dart';
 import 'photo_tile.dart' show absoluteMedia;
 import 'your_safenest.dart';
 
@@ -38,7 +39,13 @@ class HomeDash extends StatefulWidget {
     this.onOpenFiles,
     this.photoTotal,
     this.docTotal,
+    this.aurora = false,
   });
+
+  /// The Home picked on 7 Dec 2026 (canvas option K): the four flat tiles
+  /// become a colour bento — Photos tall with real thumbnails, Drive, money,
+  /// the next thing due with Pay — and a row of module shortcuts.
+  final bool aurora;
 
   /// Counts Home already knows, shown until this widget's own answer arrives
   /// (and all there is in a preview or a test, which has no server).
@@ -163,9 +170,25 @@ class HomeDashState extends State<HomeDash> {
     final weekAmount = week.fold<num>(0, (a, d) => a + (_num(d['amount']) ?? 0));
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+      padding: EdgeInsets.fromLTRB(14, widget.aurora ? 0 : 12, 14, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        // 1 — four colour tiles
+        // 1 — the bento (Aurora Home) or four colour tiles
+        if (widget.aurora)
+          AuroraBento(
+            photos: _photos,
+            photoTotal: _photoTotal,
+            docs: _docs,
+            docTotal: _docTotal,
+            stats: _stats,
+            dues: _dues,
+            loaded: _loaded,
+            may: _may,
+            onOpen: widget.onOpen,
+            onOpenPhotos: widget.onOpenPhotos,
+            onOpenFiles: widget.onOpenFiles,
+            onPay: _pay,
+          )
+        else
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,

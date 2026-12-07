@@ -25,9 +25,9 @@ import '../theme.dart';
 import '../widgets/library_growth.dart';
 import '../widgets/memory_hero.dart';
 import '../widgets/photo_tile.dart' show absoluteMedia;
+import '../widgets/aurora_header.dart';
 import '../widgets/home_dash.dart';
 import 'backup_screen.dart';
-import 'scan_screen.dart';
 
 class VividHome extends StatefulWidget {
   const VividHome({
@@ -207,6 +207,7 @@ String? vividWhen(DateTime? taken, DateTime now) {
 class _VividHomeState extends State<VividHome> {
   VividHomeData _d = const VividHomeData();
   final _dash = GlobalKey<HomeDashState>();
+  final _aurora = GlobalKey<AuroraHeaderState>();
 
   @override
   void initState() {
@@ -473,144 +474,52 @@ extension on _VividHomeState {
   /// coloured card.
   Widget _buildBold(BuildContext context) {
     final theme = Theme.of(context);
-    final t = context.skin;
     final allowed = widget.allowed;
-    bool may(String key) => allowed == null || allowed.contains(key);
 
+    // AURORA HOME (canvas option K, 7 Dec 2026): the gradient header with the
+    // storage card, then a light sheet that rides up over it carrying the
+    // colour bento and, below, the sections the web dashboard shows.
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: RefreshIndicator(
-        onRefresh: () async { await Future.wait([_load(), _dash.currentState?.reload() ?? Future<void>.value()]); },
+        onRefresh: () async {
+          await Future.wait([
+            _load(),
+            _dash.currentState?.reload() ?? Future<void>.value(),
+            _aurora.currentState?.reload() ?? Future<void>.value(),
+          ]);
+        },
         child: ListView(padding: EdgeInsets.zero, children: [
-          _Header(
-            brand: widget.brand,
+          AuroraHeader(
+            key: _aurora,
             name: _d.name,
-            colour: t.brand,
-            ok: t.ok,
-            bold: true,
-            onSearch: () => widget.onOpen?.call('search'),
-            safe: _d.photos == null && _d.documents == null
-                ? null
-                : (_d.photos ?? 0) + (_d.documents ?? 0),
             lastRun: _d.lastRun,
+            onSearch: () => widget.onOpen?.call('search'),
+            onProfile: () => widget.onOpen?.call('profile'),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-            child: Row(children: [
-              Expanded(
-                child: _QuickAction(
-                  label: 'Back up',
-                  icon: Icons.cloud_upload_outlined,
-                  colour: t.module('gallery'),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => const ModuleColours(
-                          module: 'gallery', child: BackupScreen()))),
-                ),
+          Transform.translate(
+            offset: const Offset(0, -26),
+            child: Container(
+              padding: const EdgeInsets.only(top: 16),
+              decoration: BoxDecoration(
+                color: theme.scaffoldBackgroundColor,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
               ),
-              if (may('documents')) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _QuickAction(
-                    label: 'Scan',
-                    icon: Icons.document_scanner_outlined,
-                    colour: t.module('documents'),
-                    onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                            builder: (_) => const ModuleColours(
-                                module: 'documents', child: ScanScreen()))),
-                  ),
-                ),
-              ],
-              if (may('expenses')) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _QuickAction(
-                    label: 'Expense',
-                    icon: Icons.account_balance_wallet_outlined,
-                    colour: t.module('expenses'),
-                    onTap: () => widget.onOpen?.call('expenses'),
-                  ),
-                ),
-              ],
-              if (may('notes')) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _QuickAction(
-                    label: 'Note',
-                    icon: Icons.edit_note,
-                    colour: t.module('notes'),
-                    onTap: () => widget.onOpen?.call('notes'),
-                  ),
-                ),
-              ],
-            ]),
-          ),
-          // The sections the web dashboard shows, laid out for a phone:
-          // tiles, Recent media, Coming up, Money, Recent files, Your SafeNest.
-          HomeDash(
-            key: _dash,
-            allowed: allowed,
-            onOpen: widget.onOpen,
-            onOpenPhotos: widget.onOpenPhotos,
-            onOpenFiles: widget.onOpenFiles,
-            photoTotal: _d.photos,
-            docTotal: _d.documents,
+              child: HomeDash(
+                key: _dash,
+                aurora: true,
+                allowed: allowed,
+                onOpen: widget.onOpen,
+                onOpenPhotos: widget.onOpenPhotos,
+                onOpenFiles: widget.onOpenFiles,
+                photoTotal: _d.photos,
+                docTotal: _d.documents,
+              ),
+            ),
           ),
           // Clear of the floating bar, which sits over the bottom of the page.
-          const SizedBox(height: 110),
+          const SizedBox(height: 84),
         ]),
-      ),
-    );
-  }
-}
-
-/// One of the four one-tap actions under the Photos and Drive tiles.
-class _QuickAction extends StatelessWidget {
-  const _QuickAction({
-    required this.label,
-    required this.icon,
-    required this.colour,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color colour;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surface,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: theme.colorScheme.outlineVariant),
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                gradient: boldFill(colour),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: Colors.white, size: 21),
-            ),
-            const SizedBox(height: 7),
-            Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w700)),
-          ]),
-        ),
       ),
     );
   }
@@ -624,8 +533,6 @@ class _Header extends StatelessWidget {
     required this.ok,
     this.safe,
     this.lastRun,
-    this.bold = false,
-    this.onSearch,
   });
 
   final Brand brand;
@@ -633,9 +540,10 @@ class _Header extends StatelessWidget {
   final Color colour;
   final Color ok;
 
-  /// Bold+: a blue-into-violet gradient, and the search box lives here.
-  final bool bold;
-  final VoidCallback? onSearch;
+  /// Bold+ used to draw this header too; it now has AuroraHeader, so these
+  /// are fixed to the Colourful look.
+  bool get bold => false;
+  VoidCallback? get onSearch => null;
 
   /// How many items the computer holds, and when it last checked.
   final int? safe;
