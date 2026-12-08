@@ -42,6 +42,7 @@ import '../widgets/sn_banner.dart';
 import '../widgets/sn_menu.dart';
 import '../widgets/sn_name_dialog.dart';
 import '../widgets/sn_pickers.dart';
+import '../widgets/smart_tips.dart';
 
 class ModuleListScreen extends StatefulWidget {
   const ModuleListScreen({
@@ -304,6 +305,35 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   /// The module's colour, as the skin paints it (web `--mod`).
   Color get _tone => _hasCalendar ? kExpenseTone : context.skin.module(widget.spec.key);
 
+  bool get _isThisMonth {
+    final n = DateTime.now();
+    return _month.year == n.year && _month.month == n.month;
+  }
+
+  /// A tip drawn from the records, above the list: which loan to pay off
+  /// first, or which card to use today. Hidden while searching.
+  Widget? get _tip {
+    if (_filter.isNotEmpty) return null;
+    final api = context.read<Session>().api;
+    Future<Map<String, dynamic>> get(String path) async =>
+        Map<String, dynamic>.from(await api.get(path) as Map);
+    switch (widget.spec.key) {
+      case 'loans':
+        return PayoffOrder(
+          key: const ValueKey('payoff-order'),
+          load: () => get('/api/loans/plan'),
+          version: _rows,
+          onOpen: (id) {
+            final r = _rows.where((x) => '${x['id']}' == '$id');
+            if (r.isNotEmpty) _openSheet(r.first);
+          },
+        );
+      case 'cards':
+        return BestCardTip(key: const ValueKey('best-card'), load: () => get('/api/cards/best'), version: _rows);
+    }
+    return null;
+  }
+
   /// Today on this month, otherwise the 1st of the month on screen (web: the
   /// banner's Add entry).
   DateTime _defaultDay() {
@@ -321,6 +351,11 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
       editing: editing,
       onSave: _saveExpense,
       onDelete: (r) => _remove(r, reload: true),
+      suggestCategory: (note) async {
+        final r = await context.read<Session>().api.get('/api/expenses/suggest', {'note': note});
+        final s = r is Map ? r['suggestion'] : null;
+        return s is Map && '${s['category'] ?? ''}'.isNotEmpty ? '${s['category']}' : null;
+      },
       // The user's own expense categories (Masters), with their emoji; income
       // has no master list, so it keeps the web's fixed chips.
       categoryBuilder: (ctx, kind, value, onChanged) => kind == 'income'
@@ -684,6 +719,14 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                     dateField: s.dateField!,
                     amountField: s.amountField!,
                     onDayTap: (d) => _openDay(d),
+                    extra: _isThisMonth
+                        ? ExpenseInsights(
+                            key: const ValueKey('expense-insights'),
+                            load: () async => Map<String, dynamic>.from(
+                                await context.read<Session>().api.get('/api/expenses/insights') as Map),
+                            version: _rows,
+                          )
+                        : null,
                   ),
                 )
               : rows.isEmpty
@@ -700,8 +743,13 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                   // which means it needs edges.
                   child: ListView.builder(
                     padding: const EdgeInsets.fromLTRB(14, 4, 14, 96),
-                    itemCount: rows.length,
+                    itemCount: rows.length + (_tip == null ? 0 : 1),
                     itemBuilder: (ctx, i) {
+                      final tip = _tip;
+                      if (tip != null) {
+                        if (i == 0) return tip;
+                        i -= 1;
+                      }
                       final r = rows[i];
                       final amount = s.amountField == null
                           ? ''
@@ -986,7 +1034,60 @@ class _RecordSheetState extends State<_RecordSheet> {
   bool _busy = false;
   String? _error;
 
+  // To-do and Reminders read the date, time and repeat out of a NEW item's
+  // words ("pay rent every 5th"). A field set by hand is never overwritten.
+  Map<String, dynamic>? _parsed;
+  final _touched = <String>{};
+  final _initial = <String, dynamic>{};
+  Timer? _parseT;
+
   bool get _editing => widget.existing != null;
+  bool get _readsWords =>
+      !_editing && (widget.spec.key == 'todos' || widget.spec.key == 'reminders');
+
+  void _touch(String key) => _touched.add(key);
+
+  void _titleChanged() {
+    _parseT?.cancel();
+    final text = _controllers['title']?.text.trim() ?? '';
+    if (text.length < 4) {
+      if (_parsed != null) setState(() => _apply(null));
+      return;
+    }
+    _parseT = Timer(const Duration(milliseconds: 350), () async {
+      Map<String, dynamic>? p;
+      try {
+        final r = await context.read<Session>().api.get('/api/reminders/parse', {
+          'text': text,
+          'kind': widget.spec.key == 'todos' ? 'todo' : 'reminder',
+        });
+        if (r is Map && (r['found'] as List?)?.isNotEmpty == true && '${r['title'] ?? ''}'.isNotEmpty) {
+          p = Map<String, dynamic>.from(r);
+        }
+      } catch (_) {
+        return; // a hint only: the form works without it
+      }
+      if (!mounted || (_controllers['title']?.text.trim() ?? '') != text) return;
+      setState(() => _apply(p));
+    });
+  }
+
+  /// Fill the untouched fields from what was read, or put them back.
+  void _apply(Map<String, dynamic>? p) {
+    _parsed = p;
+    for (final f in widget.spec.fields) {
+      if (_touched.contains(f.key)) continue;
+      final v = p == null ? null : p[f.key];
+      switch (f.key) {
+        case 'due_date':
+        case 'due_time':
+          _values[f.key] = v ?? _initial[f.key];
+        case 'recurrence':
+        case 'priority':
+          _values[f.key] = (v != null && f.choices.contains('$v')) ? '$v' : _initial[f.key];
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -1025,10 +1126,13 @@ class _RecordSheetState extends State<_RecordSheet> {
       }
       _controllers.putIfAbsent(f.key, () => TextEditingController());
     }
+    _initial.addAll(_values);
+    if (_readsWords) _controllers['title']?.addListener(_titleChanged);
   }
 
   @override
   void dispose() {
+    _parseT?.cancel();
     for (final c in _controllers.values) {
       c.dispose();
     }
@@ -1051,7 +1155,10 @@ class _RecordSheetState extends State<_RecordSheet> {
         case FieldKind.toggle:
           body[f.key] = (_values[f.key] == true) ? 1 : 0;
         default:
-          final t = _controllers[f.key]!.text.trim();
+          // The title without the words that became the date and repeat.
+          final t = f.key == 'title' && _parsed != null
+              ? '${_parsed!['title']}'.trim()
+              : _controllers[f.key]!.text.trim();
           if (t.isNotEmpty) body[f.key] = t;
       }
       if (f.required && (body[f.key] == null || '${body[f.key]}'.isEmpty)) {
@@ -1123,6 +1230,25 @@ class _RecordSheetState extends State<_RecordSheet> {
         for (final f in s.fields) ...[
           _field(f),
           const SizedBox(height: 12),
+          if (f.key == 'title' && _parsed != null) ...[
+            PlainWordChips(parsed: _parsed!, showTime: s.fields.any((x) => x.key == 'due_time')),
+            const SizedBox(height: 12),
+          ],
+        ],
+        if (_editing && s.key == 'loans' && '${widget.existing!['status'] ?? ''}' != 'closed') ...[
+          PrepayPlanner(
+            key: const ValueKey('prepay-planner'),
+            load: (mode, amount) async {
+              final r = await context.read<Session>().api.get('/api/loans/plan', {
+                'id': '${widget.existing!['id']}',
+                mode: '$amount',
+              });
+              final loan = r is Map ? r['loan'] : null;
+              final res = loan is Map ? loan['result'] : null;
+              return res is Map ? Map<String, dynamic>.from(res) : null;
+            },
+          ),
+          const SizedBox(height: 12),
         ],
         if (_error != null) ...[
           MoneyError(_error!),
@@ -1163,7 +1289,10 @@ class _RecordSheetState extends State<_RecordSheet> {
               MoneyChip(
                 label: prettyChoice(c),
                 selected: _values[f.key] == c,
-                onTap: () => setState(() => _values[f.key] = c),
+                onTap: () => setState(() {
+                  _values[f.key] = c;
+                  _touch(f.key);
+                }),
               ),
           ]),
           if (f.hint != null)
@@ -1202,9 +1331,12 @@ class _RecordSheetState extends State<_RecordSheet> {
             value: tod,
             tone: widget.tone,
             placeholder: 'Not set',
-            onChanged: (t) => setState(() => _values[f.key] = t == null
-                ? null
-                : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}'),
+            onChanged: (t) => setState(() {
+              _touch(f.key);
+              _values[f.key] = t == null
+                  ? null
+                  : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+            }),
           ),
           if (f.hint != null)
             Padding(
@@ -1224,7 +1356,10 @@ class _RecordSheetState extends State<_RecordSheet> {
           clearable: !f.required,
           first: DateTime(2000),
           last: DateTime(2100),
-          onChanged: (d) => setState(() => _values[f.key] = d == null ? null : wireDate(d)),
+          onChanged: (d) => setState(() {
+            _touch(f.key);
+            _values[f.key] = d == null ? null : wireDate(d);
+          }),
         );
       default:
         return TextField(

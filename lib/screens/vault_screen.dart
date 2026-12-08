@@ -34,6 +34,7 @@
 library;
 
 import 'dart:io' show Platform;
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -59,6 +60,7 @@ import '../widgets/sn_menu.dart';
 import '../widgets/sn_name_dialog.dart';
 import '../widgets/pill.dart';
 import '../widgets/skeleton.dart';
+import '../widgets/smart_tips.dart';
 
 class VaultScreen extends StatefulWidget {
   const VaultScreen({super.key});
@@ -68,6 +70,9 @@ class VaultScreen extends StatefulWidget {
 
 class _VaultScreenState extends State<VaultScreen> {
   List<Map<String, dynamic>> _items = [];
+  // Bumped after a save or delete. The health check is rate limited on the
+  // server, so it is asked on open and after changes, not on every refresh.
+  int _healthV = 0;
   bool _loading = true;
   String? _error;
   String _filter = '';
@@ -236,6 +241,7 @@ class _VaultScreenState extends State<VaultScreen> {
       builder: (_) => _VaultEditSheet(existing: existing),
     );
     if (saved == true) {
+      setState(() => _healthV++);
       _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -251,6 +257,10 @@ class _VaultScreenState extends State<VaultScreen> {
 
   Color get _tone => kModuleColours['vault']!;
 
+  /// Password health above the list: only unlocked, not while searching, and
+  /// only when the server has something to measure.
+  bool get _showHealth => _open && !_fromCache && _filter.isEmpty && _items.isNotEmpty;
+
   /// Delete one entry, after asking (web: the edit form's Delete).
   Future<void> _delete(Map<String, dynamic> v) async {
     final ok = await showSnConfirm(
@@ -265,6 +275,7 @@ class _VaultScreenState extends State<VaultScreen> {
     try {
       await context.read<Session>().api.delete('/api/vault/${v['id']}');
       await _load();
+      if (mounted) setState(() => _healthV++);
       messenger.showSnackBar(const SnackBar(content: Text('Deleted'), behavior: SnackBarBehavior.floating));
     } on ApiError catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -363,8 +374,23 @@ class _VaultScreenState extends State<VaultScreen> {
                     onRefresh: _load,
                     child: ListView.builder(
                       padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-                      itemCount: shown.length,
+                      itemCount: shown.length + (_showHealth ? 1 : 0),
                       itemBuilder: (ctx, i) {
+                        if (_showHealth) {
+                          if (i == 0) {
+                            return PasswordHealthCard(
+                              key: const ValueKey('password-health'),
+                              load: () async => Map<String, dynamic>.from(
+                                  await context.read<Session>().api.get('/api/vault/health') as Map),
+                              version: _healthV,
+                              onOpen: (id) {
+                                final m = _items.where((x) => '${x['id']}' == '$id');
+                                if (m.isNotEmpty) _openEdit(m.first);
+                              },
+                            );
+                          }
+                          i -= 1;
+                        }
                         final v = shown[i];
                         final cat = '${v['category'] ?? ''}';
                         return Padding(
@@ -951,6 +977,18 @@ class _VaultEditSheetState extends State<_VaultEditSheet> {
                 ),
               ),
             ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('vault-generate'),
+                icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
+                label: const Text('Make a strong password'),
+                onPressed: () => setState(() {
+                  _password.text = strongPassword();
+                  _show = true;
+                }),
+              ),
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _url,
@@ -1022,4 +1060,13 @@ class _VaultEditSheetState extends State<_VaultEditSheet> {
       ),
     );
   }
+}
+
+
+/// 16 characters from the OS's secure random source, skipping look-alikes
+/// (0/O, 1/l). Matches the web's generator.
+String strongPassword([int length = 16]) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#\$%&*?-_';
+  final r = Random.secure();
+  return List.generate(length, (_) => chars[r.nextInt(chars.length)]).join();
 }

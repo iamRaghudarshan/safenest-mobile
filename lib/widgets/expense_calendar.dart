@@ -11,6 +11,8 @@
 /// them by `txn_date`. The sums are pure functions so each figure has a test.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -275,7 +277,11 @@ class ExpenseCalendar extends StatelessWidget {
     this.amountField = 'amount',
     this.now,
     this.padding = const EdgeInsets.fromLTRB(14, 4, 14, 96),
+    this.extra,
   });
+
+  /// Under the month grid: this month against the usual, repeat payments.
+  final Widget? extra;
 
   final List<Map<String, dynamic>> rows;
 
@@ -295,6 +301,7 @@ class ExpenseCalendar extends StatelessWidget {
       children: [
         _CalendarCard(totals: t, month: month, now: now, onDayTap: onDayTap),
         const SizedBox(height: 14),
+        ?extra,
         _WhereItWent(totals: t, month: month),
         const SizedBox(height: 14),
         _Latest(totals: t, month: month, now: now, onDayTap: onDayTap),
@@ -729,6 +736,7 @@ Future<void> showExpenseDayPopup(
   ExpenseCategoryBuilder? categoryBuilder,
   Map<String, dynamic>? editing,
   DateTime? now,
+  Future<String?> Function(String note)? suggestCategory,
 }) {
   return showDialog<void>(
     context: context,
@@ -740,6 +748,7 @@ Future<void> showExpenseDayPopup(
       categoryBuilder: categoryBuilder,
       editing: editing,
       now: now,
+      suggestCategory: suggestCategory,
     ),
   );
 }
@@ -754,7 +763,12 @@ class ExpenseDayPopup extends StatefulWidget {
     this.categoryBuilder,
     this.editing,
     this.now,
+    this.suggestCategory,
   });
+
+  /// The category a note most likely belongs to (learnt from past entries),
+  /// or null. Pre-selected only until the person picks one themselves.
+  final Future<String?> Function(String note)? suggestCategory;
   final DateTime date;
   final ValueListenable<List<Map<String, dynamic>>> rows;
   final ExpenseSave onSave;
@@ -777,10 +791,14 @@ class _ExpenseDayPopupState extends State<ExpenseDayPopup> {
   String _method = 'UPI';
   bool _busy = false;
   String? _error;
+  String? _suggested;
+  bool _picked = false;
+  Timer? _suggestT;
 
   @override
   void initState() {
     super.initState();
+    _note.addListener(_noteChanged);
     _amount.addListener(_refresh);
     widget.rows.addListener(_refresh);
     if (widget.editing != null) _edit(widget.editing!);
@@ -790,9 +808,33 @@ class _ExpenseDayPopupState extends State<ExpenseDayPopup> {
     if (mounted) setState(() {});
   }
 
+  void _noteChanged() {
+    _suggestT?.cancel();
+    final ask = widget.suggestCategory;
+    final text = _note.text.trim();
+    if (ask == null || _kind != 'expense' || _editing != null || text.length < 3) {
+      if (_suggested != null) setState(() => _suggested = null);
+      return;
+    }
+    _suggestT = Timer(const Duration(milliseconds: 350), () async {
+      String? c;
+      try {
+        c = await ask(text);
+      } catch (_) {
+        return; // a hint only: typing goes on without it
+      }
+      if (!mounted || _note.text.trim() != text) return;
+      setState(() {
+        _suggested = c;
+        if (c != null && !_picked) _category = c;
+      });
+    });
+  }
+
   @override
   void dispose() {
     widget.rows.removeListener(_refresh);
+    _suggestT?.cancel();
     _amount.dispose();
     _note.dispose();
     super.dispose();
@@ -806,6 +848,8 @@ class _ExpenseDayPopupState extends State<ExpenseDayPopup> {
     _category = null;
     _method = 'UPI';
     _error = null;
+    _suggested = null;
+    _picked = false;
   }
 
   void _edit(Map<String, dynamic> e) {
@@ -975,6 +1019,7 @@ class _ExpenseDayPopupState extends State<ExpenseDayPopup> {
           if (widget.categoryBuilder != null)
             widget.categoryBuilder!(context, _kind, _category, (v) => setState(() {
                   _category = v;
+                  _picked = true;
                   _error = null;
                 }))
           else ...[
@@ -988,6 +1033,7 @@ class _ExpenseDayPopupState extends State<ExpenseDayPopup> {
                   selected: _category == c,
                   onTap: () => setState(() {
                     _category = c;
+                    _picked = true;
                     _error = null;
                   }),
                 ),
@@ -999,6 +1045,25 @@ class _ExpenseDayPopupState extends State<ExpenseDayPopup> {
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Note (optional)', hintText: 'Lunch with team'),
           ),
+          if (_suggested != null && _suggested != _category)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('exp-suggest'),
+                onPressed: () => setState(() {
+                  _category = _suggested;
+                  _picked = true;
+                }),
+                icon: Text(expenseCatMeta(_suggested!).emoji),
+                label: Text('Looks like $_suggested · use it'),
+              ),
+            )
+          else if (_suggested != null && !_picked)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 2),
+              child: Text('${expenseCatMeta(_suggested!).emoji} $_suggested picked from your note. Pick another category to change it.',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ),
           if (_error != null) ...[const SizedBox(height: 10), MoneyError(_error!)],
           const SizedBox(height: 12),
           MoneySaveButton(
