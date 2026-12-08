@@ -84,6 +84,17 @@ class AuroraHeaderState extends State<AuroraHeader> {
     final greet = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
     final first = widget.name.trim().split(RegExp(r'\s+')).first;
     final initial = first.isEmpty ? 'S' : first.characters.first.toUpperCase();
+    // The person's own photo, as the Profile screen shows it. The header drew
+    // only the initial, so an uploaded picture never reached the dashboard.
+    // Read without failing when there is no Session (previews and tests).
+    var photo = '';
+    try {
+      final s = context.watch<Session>();
+      final raw = '${s.user?['avatar_url'] ?? ''}';
+      if (raw.isNotEmpty) photo = raw.startsWith('http') ? raw : '${s.baseUrl ?? ''}$raw';
+    } catch (_) {}
+    final letter = Text(initial,
+        style: const TextStyle(color: Color(0xFF4C1D95), fontWeight: FontWeight.w800, fontSize: 16));
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
@@ -113,16 +124,26 @@ class AuroraHeaderState extends State<AuroraHeader> {
                   child: GestureDetector(
                     onTap: widget.onProfile,
                     child: Container(
+                      key: const ValueKey('aurora-avatar'),
                       width: 42,
                       height: 42,
                       alignment: Alignment.center,
+                      clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: const LinearGradient(colors: [Color(0xFFFDE68A), Color(0xFFF472B6)]),
                         border: Border.all(color: Colors.white.withValues(alpha: .75), width: 2),
                       ),
-                      child: Text(initial,
-                          style: const TextStyle(color: Color(0xFF4C1D95), fontWeight: FontWeight.w800, fontSize: 16)),
+                      child: photo.isEmpty
+                          ? letter
+                          : Image.network(photo,
+                              width: 42,
+                              height: 42,
+                              fit: BoxFit.cover,
+                              cacheWidth: 126,
+                              // Computer unreachable: the letter, not a hole.
+                              errorBuilder: (_, _, _) => letter,
+                              loadingBuilder: (_, child, p) => p == null ? child : letter),
                     ),
                   ),
                 ),
