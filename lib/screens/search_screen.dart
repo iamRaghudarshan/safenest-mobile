@@ -367,6 +367,18 @@ class _SearchScreenState extends State<SearchScreen> {
     _remember();
     final id = (item['id'] as num?)?.toInt();
     final title = '${item['title'] ?? ''}';
+    // Tell the server what was chosen, so it ranks first for these words next
+    // time. Not awaited, and any failure (offline, no session in a test) is
+    // dropped: learning must never stand between a tap and the item.
+    if (id != null && _query.trim().isNotEmpty) {
+      try {
+        context
+            .read<Session>()
+            .api
+            .post('/api/search/opened', {'q': _query.trim(), 'kind': kind, 'id': id})
+            .catchError((_) => null);
+      } catch (_) {}
+    }
     switch (kind) {
       case 'photos':
         // The whole row of photo results, so the viewer swipes through them.
