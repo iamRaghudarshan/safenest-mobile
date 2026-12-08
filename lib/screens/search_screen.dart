@@ -77,6 +77,9 @@ String _catOf(String kind) {
   return 'more';
 }
 
+/// The deepest "Show more" goes, per kind (the server's own ceiling).
+const _maxDepth = 200;
+
 const _kRecent = 'search_recent_v1';
 const _maxRecent = 10;
 
@@ -88,7 +91,15 @@ class SearchScreen extends StatefulWidget {
     this.allowed,
     this.appName = 'SafeNest',
     this.dictation,
+    this.initialFilter,
+    this.fetch,
   });
+
+  /// For tests — start on a filter chip.
+  final String? initialFilter;
+
+  /// For tests — answer GET requests without a server.
+  final Future<dynamic> Function(String path, Map<String, String> query)? fetch;
 
   /// Opens a module by key, for results that have no screen of their own.
   final void Function(String key) onOpen;
@@ -139,6 +150,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (widget.initialResults != null) {
       _results = widget.initialResults;
       _query = '${_results!['query'] ?? ''}';
+      _filter = widget.initialFilter ?? _filter;
       _field.text = _query;
       _places = _match(_query);
       return;
@@ -222,6 +234,11 @@ class _SearchScreenState extends State<SearchScreen> {
     if (q == _query && !force) return;
     final mine = ++_seq;
     setState(() {
+      if (q != _query) {
+        _depth = 25;
+        _ended.clear();
+      }
+      _moreBusy = false;
       _query = q;
       _error = null;
       if (q.isEmpty) {
@@ -240,7 +257,7 @@ class _SearchScreenState extends State<SearchScreen> {
         api.get('/api/search', {
           'q': q,
           // A chosen filter shows one kind, so it can afford to show more.
-          if (_filter != 'all') 'limit': '25',
+          if (_filter != 'all') 'limit': '$_depth',
         }),
         api
             .get('/api/people', {'q': q, 'limit': '12'})
@@ -270,9 +287,50 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
+  /// "Show more": the same question with a larger limit. The server returns
+  /// one ranking, longer, so the list only ever grows at its end.
+  int _depth = 25;
+  bool _moreBusy = false;
+
+  /// Kinds a bigger request did not lengthen (an older server caps at 25).
+  final Set<String> _ended = {};
+
+  Future<void> _showMore(String kind, int had) async {
+    if (_moreBusy || _depth >= _maxDepth) return;
+    final next = (_depth * 2).clamp(25, _maxDepth);
+    final mine = ++_seq;
+    setState(() => _moreBusy = true);
+    try {
+      final out = await _get('/api/search', {'q': _query, 'limit': '$next'});
+      if (!mounted || mine != _seq) return;
+      final groups = (out is Map ? out['groups'] as List? : null) ?? const [];
+      final got = groups
+          .whereType<Map>()
+          .where((g) => '${g['kind']}' == kind)
+          .map((g) => ((g['items'] as List?) ?? const []).length)
+          .fold<int>(0, (a, b) => b);
+      setState(() {
+        if (got <= had) _ended.add(kind);
+        if (out is Map) _results = Map<String, dynamic>.from(out);
+        _depth = next;
+        _moreBusy = false;
+      });
+    } on ApiError catch (_) {
+      if (mounted && mine == _seq) setState(() => _moreBusy = false);
+    }
+  }
+
+  Future<dynamic> _get(String path, Map<String, String> query) =>
+      widget.fetch?.call(path, query) ??
+      context.read<Session>().api.get(path, query);
+
   void _setFilter(String f) {
     if (f == _filter) return;
-    setState(() => _filter = f);
+    setState(() {
+      _filter = f;
+      _depth = 25;
+      _ended.clear();
+    });
     // More rows for one kind; back to the summary for All.
     if (_query.isNotEmpty) _run(_query, force: true);
   }
@@ -935,14 +993,44 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
           ],
         ),
-      if (_filter != 'all' && count > items.length)
-        Padding(
-          padding: const EdgeInsets.only(top: 6, left: 4),
-          child: Text(
-            'Showing the best ${items.length} of $count',
-            style: Theme.of(context).textTheme.bodySmall,
+      if (_filter != 'all' && count > all.length)
+        if (_depth >= _maxDepth || _ended.contains(kind))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Center(
+              child: Text(
+                'Showing the best ${all.length} of $count',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: OutlinedButton(
+                key: Key('search-more-$kind'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: look.colour,
+                  side: BorderSide(color: look.colour.withValues(alpha: .4)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: _moreBusy ? null : () => _showMore(kind, all.length),
+                child: Text(
+                  _moreBusy
+                      ? 'Loading…'
+                      : 'Show more ${'${g['label'] ?? kind}'.toLowerCase()}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
           ),
-        ),
       const SizedBox(height: 16),
     ];
   }

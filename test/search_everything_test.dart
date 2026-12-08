@@ -10,10 +10,13 @@ import 'package:safenest/screens/search_screen.dart';
 import 'package:safenest/session.dart';
 import 'package:safenest/theme.dart';
 
-List<String> _titles(String q, {Set<String>? allowed, bool android = true}) =>
-    [for (final d in matchDestinations(q, allowed: allowed, android: android)) d.title];
+List<String> _titles(String q, {Set<String>? allowed, bool android = true}) => [
+  for (final d in matchDestinations(q, allowed: allowed, android: android))
+    d.title,
+];
 
 void main() {
+  _showMoreTests();
   group('Go to', () {
     test('settings by the words people use', () {
       expect(_titles('dark mode').first, 'Theme');
@@ -47,13 +50,19 @@ void main() {
     });
 
     test('a barred module is never offered; the todo key maps', () {
-      expect(_titles('passwords', allowed: {'notes'}), isNot(contains('Passwords')));
+      expect(
+        _titles('passwords', allowed: {'notes'}),
+        isNot(contains('Passwords')),
+      );
       expect(_titles('tasks', allowed: {'todo'}).first, 'Tasks');
     });
 
     test('Android-only rows stay off iPhone', () {
       expect(_titles('updates'), contains('Check for updates'));
-      expect(_titles('updates', android: false), isNot(contains('Check for updates')));
+      expect(
+        _titles('updates', android: false),
+        isNot(contains('Check for updates')),
+      );
     });
 
     test('edit distance counts a swap as one', () {
@@ -62,48 +71,74 @@ void main() {
     });
   });
 
-  testWidgets('results: top card, groups, why, people not repeated, mic',
-      (tester) async {
+  testWidgets('results: top card, groups, why, people not repeated, mic', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(393, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(ChangeNotifierProvider<Session>.value(
-      value: Session(),
-      child: MaterialApp(
-        theme: buildTheme(const Brand(), Brightness.light),
-        home: SearchScreen(
-          onOpen: (_) {},
-          dictation: FakeDictation(),
-          initialResults: const {
-            'query': 'rice',
-            'total': 4,
-            'groups': [
-              {
-                'kind': 'notes', 'label': 'Notes', 'count': 2,
-                'items': [
-                  {'id': 1, 'title': 'Shopping', 'sub': 'Checklist · 4 items',
-                   'why': 'in the checklist', 'route': 'notes'},
-                  {'id': 4, 'title': 'Rice recipes', 'sub': 'Cooking',
-                   'why': 'in the note', 'route': 'notes'},
-                ]
-              },
-              {
-                'kind': 'expenses', 'label': 'Expenses', 'count': 1,
-                'items': [
-                  {'id': 2, 'title': 'Groceries', 'sub': 'Rice and dal',
-                   'amount': 124500, 'route': 'expenses'}
-                ]
-              },
-              // Drawn as faces from /api/people, so not repeated as a group.
-              {
-                'kind': 'people', 'label': 'People', 'count': 1,
-                'items': [{'id': 3, 'title': 'Meera', 'route': 'gallery'}]
-              },
-            ],
-          },
+    await tester.pumpWidget(
+      ChangeNotifierProvider<Session>.value(
+        value: Session(),
+        child: MaterialApp(
+          theme: buildTheme(const Brand(), Brightness.light),
+          home: SearchScreen(
+            onOpen: (_) {},
+            dictation: FakeDictation(),
+            initialResults: const {
+              'query': 'rice',
+              'total': 4,
+              'groups': [
+                {
+                  'kind': 'notes',
+                  'label': 'Notes',
+                  'count': 2,
+                  'items': [
+                    {
+                      'id': 1,
+                      'title': 'Shopping',
+                      'sub': 'Checklist · 4 items',
+                      'why': 'in the checklist',
+                      'route': 'notes',
+                    },
+                    {
+                      'id': 4,
+                      'title': 'Rice recipes',
+                      'sub': 'Cooking',
+                      'why': 'in the note',
+                      'route': 'notes',
+                    },
+                  ],
+                },
+                {
+                  'kind': 'expenses',
+                  'label': 'Expenses',
+                  'count': 1,
+                  'items': [
+                    {
+                      'id': 2,
+                      'title': 'Groceries',
+                      'sub': 'Rice and dal',
+                      'amount': 124500,
+                      'route': 'expenses',
+                    },
+                  ],
+                },
+                // Drawn as faces from /api/people, so not repeated as a group.
+                {
+                  'kind': 'people',
+                  'label': 'People',
+                  'count': 1,
+                  'items': [
+                    {'id': 3, 'title': 'Meera', 'route': 'gallery'},
+                  ],
+                },
+              ],
+            },
+          ),
         ),
       ),
-    ));
+    );
     await tester.pump();
     expect(find.byKey(const Key('search-top-result')), findsOneWidget);
     expect(find.text('Top result · Note'), findsOneWidget);
@@ -120,5 +155,101 @@ void main() {
     expect(fmtRupees(2450), '₹2,450');
     expect(fmtRupees(124500), '₹1,24,500');
     expect(fmtRupees(12345678), '₹1,23,45,678');
+  });
+}
+
+Map<String, dynamic> _expenses(int shown, int count) => {
+  'query': 'bill',
+  'total': count,
+  'groups': [
+    {
+      'kind': 'expenses',
+      'label': 'Expenses',
+      'count': count,
+      'items': [
+        for (var i = 0; i < shown; i++)
+          {
+            'id': i + 1,
+            'title': 'Bill $i',
+            'amount': 100 + i,
+            'route': 'expenses',
+          },
+      ],
+    },
+  ],
+};
+
+final _page = find.byWidgetPredicate(
+  (w) => w is ListView && w.scrollDirection == Axis.vertical,
+);
+
+void _showMoreTests() {
+  Future<List<String>> pump(
+    WidgetTester tester,
+    Map<String, dynamic> first,
+    Map<String, dynamic> Function(int limit) answer,
+  ) async {
+    final asked = <String>[];
+    tester.view.physicalSize = const Size(393, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<Session>.value(
+        value: Session(),
+        child: MaterialApp(
+          theme: buildTheme(const Brand(), Brightness.light),
+          home: SearchScreen(
+            onOpen: (_) {},
+            dictation: FakeDictation(),
+            initialResults: first,
+            initialFilter: 'money',
+            fetch: (path, q) async {
+              asked.add(q['limit'] ?? '');
+              return answer(int.parse(q['limit'] ?? '6'));
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    return asked;
+  }
+
+  testWidgets('Show more asks for twice as many and the list grows', (
+    tester,
+  ) async {
+    final asked = await pump(
+      tester,
+      _expenses(25, 70),
+      (n) => _expenses(n.clamp(0, 70), 70),
+    );
+    final more = find.byKey(const Key('search-more-expenses'));
+    await tester.dragUntilVisible(more, _page, const Offset(0, -300));
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(asked, ['50']);
+    await tester.dragUntilVisible(
+      find.text('Bill 49'),
+      _page,
+      const Offset(0, -300),
+    );
+    expect(find.text('Bill 49'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an answer no longer than before stops offering more', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      _expenses(25, 70),
+      (n) => _expenses(25, 70),
+    ); // an older server
+    final more = find.byKey(const Key('search-more-expenses'));
+    await tester.dragUntilVisible(more, _page, const Offset(0, -300));
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(more, findsNothing);
+    expect(find.text('Showing the best 25 of 70'), findsOneWidget);
   });
 }
