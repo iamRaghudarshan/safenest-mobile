@@ -16,6 +16,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../backup.dart';
@@ -26,6 +27,7 @@ import '../widgets/library_growth.dart';
 import '../widgets/memory_hero.dart';
 import '../widgets/photo_tile.dart' show absoluteMedia;
 import '../widgets/aurora_header.dart';
+import '../widgets/widget_home.dart';
 import '../widgets/home_dash.dart';
 import 'backup_screen.dart';
 
@@ -204,10 +206,14 @@ String? vividWhen(DateTime? taken, DateTime now) {
   return years <= 1 ? 'A year ago' : '$years years ago';
 }
 
+/// False: Home is the widget page (W1). True brings back Aurora Home.
+const kAuroraHome = false;
+
 class _VividHomeState extends State<VividHome> {
   VividHomeData _d = const VividHomeData();
   final _dash = GlobalKey<HomeDashState>();
   final _aurora = GlobalKey<AuroraHeaderState>();
+  final _widgets = GlobalKey<WidgetHomeState>();
 
   @override
   void initState() {
@@ -475,6 +481,45 @@ extension on _VividHomeState {
   Widget _buildBold(BuildContext context) {
     final theme = Theme.of(context);
     final allowed = widget.allowed;
+
+    // WIDGET HOME (canvas "SafeNest Home round 3", option W1, 10 Dec 2026):
+    // iPhone-style widgets — Photos memory, Drive, licence, money, this
+    // computer, storage, shortcuts. Aurora Home below stays for reference
+    // behind [kAuroraHome] and is not reachable in the app.
+    if (!kAuroraHome) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
+        child: Scaffold(
+          backgroundColor: const Color(0xFFF6F1FF),
+          body: RefreshIndicator(
+            onRefresh: () async {
+              await Future.wait([
+                _load(),
+                _widgets.currentState?.reload() ?? Future<void>.value(),
+              ]);
+            },
+            child: ListView(padding: EdgeInsets.zero, children: [
+              WidgetHome(
+                key: _widgets,
+                name: _d.name,
+                lastRun: _d.lastRun,
+                memoryTitle: _d.memory?.title,
+                memorySub: _d.memory?.sub,
+                memoryImage: _d.memory?.imageUrl,
+                photoTotal: _d.photos,
+                docTotal: _d.documents,
+                allowed: allowed,
+                onOpen: widget.onOpen,
+                onOpenPhotos: widget.onOpenPhotos,
+                onOpenFiles: widget.onOpenFiles,
+              ),
+              // Clear of the floating bar, which sits over the bottom of the page.
+              const ColoredBox(color: Color(0xFFE3F3FF), child: SizedBox(height: 84)),
+            ]),
+          ),
+        ),
+      );
+    }
 
     // AURORA HOME (canvas option K, 7 Dec 2026): the gradient header with the
     // storage card, then a light sheet that rides up over it carrying the

@@ -83,29 +83,26 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
 
-    expect(find.byKey(const ValueKey('bold-search')), findsOneWidget);
-    expect(find.byKey(const ValueKey('bold-photos')), findsOneWidget);
-    expect(find.byKey(const ValueKey('bold-files')), findsOneWidget);
-    // The Photos card carries the count. Aurora Home (L, 7 Dec 2026) is ONE
-    // page: the old section list must not follow it.
-    expect(find.textContaining('12,480', findRichText: true), findsOneWidget);
+    // Widget Home (W1, 10 Dec 2026): search, Photos and Drive lead.
+    expect(find.byKey(const ValueKey('home-search')), findsOneWidget);
+    expect(find.byKey(const ValueKey('widget-photos')), findsOneWidget);
+    expect(find.byKey(const ValueKey('widget-drive')), findsOneWidget);
+    expect(find.text('12,480'), findsOneWidget);
     expect(find.text('Recent media'), findsNothing);
-    expect(find.text('Recent files'), findsNothing);
-    expect(find.byKey(const ValueKey('aurora-money')), findsOneWidget);
-    // Aurora Home (7 Dec 2026): the shortcuts card under the bento.
+    expect(find.byKey(const ValueKey('widget-money')), findsOneWidget);
+    expect(find.byKey(const ValueKey('widget-storage')), findsOneWidget);
     Finder short(String t) => find.descendant(
-        of: find.byKey(const ValueKey('aurora-shortcuts')), matching: find.text(t));
-    for (final a in ['Expenses', 'Reminders', 'Notes', 'Vault', 'Habits']) {
+        of: find.byKey(const ValueKey('widget-shortcuts')), matching: find.text(t));
+    for (final a in ['Notes', 'Vault', 'To-dos', 'Reminders']) {
       expect(short(a), findsOneWidget, reason: 'shortcut "$a"');
     }
-    expect(find.byKey(const ValueKey('aurora-storage')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('bold-search')));
-    // The shortcuts sit below the fold on the one-page Home.
-    await tester.ensureVisible(short('Expenses'));
+    await tester.tap(find.byKey(const ValueKey('home-search')));
+    // The shortcuts sit below the fold.
+    await tester.ensureVisible(short('Notes'));
     await tester.pump();
-    await tester.tap(short('Expenses'));
-    expect(opened, ['search', 'expenses']);
+    await tester.tap(short('Notes'));
+    expect(opened, ['search', 'notes']);
   });
 
   testWidgets('a shortcut the account may not use is not offered',
@@ -120,9 +117,9 @@ void main() {
     )));
     await tester.pump();
     Finder short(String t) => find.descendant(
-        of: find.byKey(const ValueKey('aurora-shortcuts')), matching: find.text(t));
+        of: find.byKey(const ValueKey('widget-shortcuts')), matching: find.text(t));
     expect(short('Notes'), findsOneWidget);
-    expect(short('Expenses'), findsNothing);
+    expect(short('To-dos'), findsNothing);
     expect(short('Vault'), findsNothing);
   });
 
