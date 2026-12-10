@@ -15,6 +15,8 @@ import 'package:safenest/screens/vivid_home.dart';
 import 'package:safenest/theme.dart';
 
 Future<void> _useRealFont() async {
+  // CI has no Windows fonts; set NO_REAL_FONT=1 to draw with its square font.
+  if (Platform.environment['NO_REAL_FONT'] != null) return;
   for (final path in [r'C:\Windows\Fonts\segoeui.ttf', r'C:\Windows\Fonts\arial.ttf']) {
     final f = File(path);
     if (!f.existsSync()) continue;

@@ -1238,14 +1238,21 @@ class _DetailHead extends StatelessWidget {
       ),
       if ((pill ?? '').isNotEmpty) ...[
         const SizedBox(width: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: pc.withValues(alpha: .18),
-            borderRadius: BorderRadius.circular(99),
-            border: Border.all(color: pc.withValues(alpha: .4)),
+        // Flexible so a long state ("✓ Own copy") on a narrow phone with big
+        // text shortens rather than pushing past the card.
+        Flexible(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: pc.withValues(alpha: .18),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: pc.withValues(alpha: .4)),
+            ),
+            child: Text(pill!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: pc, fontSize: 10.5, fontWeight: FontWeight.w800)),
           ),
-          child: Text(pill!, style: TextStyle(color: pc, fontSize: 10.5, fontWeight: FontWeight.w800)),
         ),
       ],
     ]);
