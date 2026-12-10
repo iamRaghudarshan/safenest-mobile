@@ -11,7 +11,7 @@
 ///   shortcuts   Notes, Vault, To-dos, Reminders
 ///   DETAILS     Licence, This computer, Storage — frosted glass, compact
 ///
-/// The page sits on a deep aurora background so the glass has colour to frost.
+/// The page is lavender mist (option A4) under frosted white detail cards.
 /// Every widget but the greeting can be hidden from the "edit widgets" sheet;
 /// the choice is kept in preferences under `home.widgets.hidden`.
 library;
@@ -418,18 +418,20 @@ class WidgetHomeState extends State<WidgetHome> {
 
 const _white = TextStyle(color: Colors.white);
 const _label = TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .3);
-const _pageBase = Color(0xFF2D2A7A);
+/// Lavender mist (canvas option A4, 10 Dec 2026).
+const kHomePageColour = Color(0xFFF2EFFF);
+const _pageBase = kHomePageColour;
 
-/// Deep violet with soft coloured glows, so the glass has something to frost.
+/// Lavender with soft lilac and periwinkle glows behind the frosted cards.
 class _AuroraPainter extends CustomPainter {
   const _AuroraPainter();
 
   static const _glows = <(double, double, double, Color)>[
-    (.10, .03, .55, Color(0xFFFF8A5C)),
-    (.95, .20, .60, Color(0xFF2A6BFF)),
-    (.05, .42, .65, Color(0xFFE8467C)),
-    (1.0, .62, .65, Color(0xFF00B3A4)),
-    (.0, .86, .70, Color(0xFF7B2CFF)),
+    (.0, .04, .60, Color(0xFFD6C8FF)),
+    (1.0, .22, .60, Color(0xFFB9CBFF)),
+    (.0, .48, .60, Color(0xFFE6C8FF)),
+    (1.0, .70, .60, Color(0xFFC4D2FF)),
+    (.10, .92, .65, Color(0xFFDCCFFF)),
   ];
 
   @override
@@ -441,7 +443,7 @@ class _AuroraPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF4B2A9E), Color(0xFF3A2A8F), _pageBase],
+          colors: [_pageBase, _pageBase],
         ).createShader(rect),
     );
     for (final (x, y, r, c) in _glows) {
@@ -451,7 +453,7 @@ class _AuroraPainter extends CustomPainter {
         centre,
         radius,
         Paint()
-          ..shader = RadialGradient(colors: [c.withValues(alpha: .75), c.withValues(alpha: 0)])
+          ..shader = RadialGradient(colors: [c, c.withValues(alpha: 0)])
               .createShader(Rect.fromCircle(center: centre, radius: radius)),
       );
     }
@@ -522,7 +524,7 @@ class _Glass extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: r,
-        boxShadow: const [BoxShadow(color: Color(0x590A0528), blurRadius: 30, offset: Offset(0, 12))],
+        boxShadow: const [BoxShadow(color: Color(0x243C288C), blurRadius: 26, offset: Offset(0, 10))],
       ),
       child: ClipRRect(
         borderRadius: r,
@@ -534,10 +536,9 @@ class _Glass extends StatelessWidget {
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0x40FFFFFF), Color(0x1AFFFFFF), Color(0x0FFFFFFF)],
-                stops: [0, .4, 1],
+                colors: [Color(0xC7FFFFFF), Color(0x8CFFFFFF)],
               ),
-              border: Border.all(color: Colors.white.withValues(alpha: .3)),
+              border: Border.all(color: Colors.white.withValues(alpha: .95)),
             ),
             child: Material(
               type: MaterialType.transparency,
@@ -559,7 +560,7 @@ class _Section extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
         child: Text(text,
             style: TextStyle(
-                color: Colors.white.withValues(alpha: .72), fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: .6)),
+                color: const Color(0xFF6A6290), fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: .6)),
       );
 }
 
@@ -1186,7 +1187,7 @@ class _Shortcuts extends StatelessWidget {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(m.$2,
-                        maxLines: 1, style: _white.copyWith(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                        maxLines: 1, style: const TextStyle(color: _ink, fontSize: 11.5, fontWeight: FontWeight.w700)),
                   ),
                 ]),
               ),
@@ -1199,8 +1200,9 @@ class _Shortcuts extends StatelessWidget {
 
 // ------------------------------------------------------------------ details (glass)
 
-const _keyStyle = TextStyle(color: Color(0xADFFFFFF), fontSize: 10.5, fontWeight: FontWeight.w600);
-const _valStyle = TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800);
+const _ink = Color(0xFF1B1640);
+const _keyStyle = TextStyle(color: Color(0xFF6A6290), fontSize: 10.5, fontWeight: FontWeight.w600);
+const _valStyle = TextStyle(color: _ink, fontSize: 12.5, fontWeight: FontWeight.w800);
 
 /// Icon chip + title + status pill: the first line of every details card.
 class _DetailHead extends StatelessWidget {
@@ -1213,7 +1215,7 @@ class _DetailHead extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pc = pillColour ?? const Color(0xFF7FF5C4);
+    final pc = pillColour ?? const Color(0xFF0B7A50);
     return Row(children: [
       Container(
         width: 26,
@@ -1226,6 +1228,7 @@ class _DetailHead extends StatelessWidget {
       ),
       const SizedBox(width: 8),
       Expanded(
+        flex: 3,
         child: Text.rich(
           TextSpan(children: [
             TextSpan(text: title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
@@ -1233,7 +1236,7 @@ class _DetailHead extends StatelessWidget {
           ]),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white),
+          style: const TextStyle(color: _ink),
         ),
       ),
       if ((pill ?? '').isNotEmpty) ...[
@@ -1244,7 +1247,7 @@ class _DetailHead extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: pc.withValues(alpha: .18),
+              color: pc.withValues(alpha: .10),
               borderRadius: BorderRadius.circular(99),
               border: Border.all(color: pc.withValues(alpha: .4)),
             ),
@@ -1275,7 +1278,7 @@ class _Meter extends StatelessWidget {
             child: SizedBox(
               height: 6,
               child: Stack(fit: StackFit.expand, children: [
-                const ColoredBox(color: Color(0x29FFFFFF)),
+                const ColoredBox(color: Color(0x141B1640)),
                 FractionallySizedBox(
                   alignment: Alignment.centerLeft,
                   widthFactor: value.clamp(0, 1),
@@ -1353,20 +1356,20 @@ class _LicenceWidget extends StatelessWidget {
           colours: const [Color(0xFFFFD35A), Color(0xFFD97706)],
           title: 'Licence',
           pill: loaded ? (blocked ? '! ${look.label}' : '✓ ${look.label}') : '…',
-          pillColour: blocked ? const Color(0xFFFF8A8A) : null,
+          pillColour: blocked ? const Color(0xFFC81E4A) : null,
         ),
         const SizedBox(height: 9),
         _Meter(
           value: look.ring,
           colours: const [Color(0xFFF5B301), Color(0xFFD97706)],
           text: reading,
-          textColour: const Color(0xFFFFD35A),
+          textColour: const Color(0xFFB45309),
         ),
         const SizedBox(height: 9),
         _Facts(facts),
         if (v('reason').isNotEmpty && blocked) ...[
           const SizedBox(height: 8),
-          Text(v('reason'), style: _keyStyle.copyWith(color: const Color(0xFFFFB4B4), fontSize: 11.5)),
+          Text(v('reason'), style: _keyStyle.copyWith(color: const Color(0xFFC81E4A), fontSize: 11.5)),
         ],
       ]),
     );
@@ -1423,7 +1426,7 @@ class _ComputerWidget extends StatelessWidget {
           title: 'This computer',
           sub: v('hostname'),
           pill: !loaded ? '…' : (online ? '● Online' : '● Offline'),
-          pillColour: online || !loaded ? null : const Color(0xFFFF8A8A),
+          pillColour: online || !loaded ? null : const Color(0xFFC81E4A),
         ),
         if (total > 0) ...[
           const SizedBox(height: 9),
@@ -1431,7 +1434,7 @@ class _ComputerWidget extends StatelessWidget {
             value: ((total - free) / total).toDouble(),
             colours: const [Color(0xFF38BDF8), Color(0xFF2A6BFF)],
             text: '${_bytes(free)} free',
-            textColour: const Color(0xFF8FD3FF),
+            textColour: const Color(0xFF1D5FD6),
           ),
         ],
         if (facts.isNotEmpty) ...[
@@ -1487,13 +1490,13 @@ class _StorageWidget extends StatelessWidget {
                 child: Text(k,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
+                    style: const TextStyle(color: _ink, fontSize: 12, fontWeight: FontWeight.w700))),
             if (n.isNotEmpty) Text(n, style: _keyStyle.copyWith(fontSize: 11)),
             SizedBox(
               width: 58,
               child: Text(_bytes(v),
                   textAlign: TextAlign.right,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                  style: const TextStyle(color: _ink, fontSize: 12, fontWeight: FontWeight.w800)),
             ),
           ]),
         );
@@ -1530,7 +1533,7 @@ class _StorageWidget extends StatelessWidget {
             child: SizedBox(
               height: 6,
               child: ColoredBox(
-                color: const Color(0x29FFFFFF),
+                color: const Color(0x141B1640),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   for (final (v, c) in parts)
                     if (v > 0) Expanded(flex: math.max(1, (v / s.total * 1000).round()), child: ColoredBox(color: c)),
@@ -1557,15 +1560,15 @@ class _StorageWidget extends StatelessWidget {
                   width: w,
                   padding: const EdgeInsets.fromLTRB(7, 5, 7, 5),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: .10),
+                    color: Colors.white.withValues(alpha: .7),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.white.withValues(alpha: .14)),
+                    border: Border.all(color: const Color(0x143C288C)),
                   ),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
-                      child: Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
+                      child: Text(value, style: const TextStyle(color: _ink, fontSize: 13, fontWeight: FontWeight.w800)),
                     ),
                     Text(label,
                         maxLines: 1,
