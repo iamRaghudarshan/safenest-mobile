@@ -150,9 +150,9 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
 
-    // The greeting is the first text on the screen (Aurora Home, 7 Dec 2026).
-    // If its top edge is above the inset, it is behind the notch.
-    final greeting = find.textContaining(RegExp(r'^Good (morning|afternoon|evening)$'));
+    // The greeting is the first text on the screen (the greeting card, 10 Dec
+    // 2026). If its top edge is above the inset, it is behind the notch.
+    final greeting = find.textContaining(RegExp(r'^Good (morning|afternoon|evening|night)'));
     expect(greeting, findsWidgets);
     final top = tester.getTopLeft(greeting.first).dy;
     expect(top, greaterThanOrEqualTo(59.0),

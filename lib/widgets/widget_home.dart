@@ -1,20 +1,23 @@
-/// Home as iPhone-style widgets — canvas "SafeNest Home round 3", option W1,
-/// picked 10 Dec 2026 (with licence, storage and computer added).
+/// Home as iPhone-style widgets on glass — canvas "SafeNest Home details",
+/// picked 10 Dec 2026 (W1, then the full-details round).
 ///
-///   header      date, greeting, search, "edit widgets"
+///   greeting    profile photo, good morning/afternoon/evening/night, date;
+///               the card's sky follows the time of day
 ///   Photos      wide memory widget (album cover or newest photo) + count
-///   Drive       two newest files + count      | Licence  state, days left
+///   Drive       two newest files on white rows, with size
 ///   Money       spent this month + the next two things due, with Pay
-///   Computer    system, version, online, disk / memory / processor, uptime
-///   Storage     used and free, split Photos / Drive / Other
+///   modules     compact 4-across tiles: loans, insurance, investments,
+///               to-dos, habits, notes, sheets, vault
 ///   shortcuts   Notes, Vault, To-dos, Reminders
+///   DETAILS     Licence, This computer, Storage — frosted glass, compact
 ///
-/// Every widget can be hidden from the "edit widgets" sheet; the choice is
-/// kept in preferences under `home.widgets.hidden`. Nothing new is asked of
-/// the server — these are the endpoints Aurora Home already read.
+/// The page sits on a deep aurora background so the glass has colour to frost.
+/// Every widget but the greeting can be hidden from the "edit widgets" sheet;
+/// the choice is kept in preferences under `home.widgets.hidden`.
 library;
 
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -23,7 +26,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../session.dart';
 import '../thumb_cache.dart';
 import 'aurora_bento.dart' show auroraMoney, dueWhen;
-import 'aurora_system.dart' show LicenceLook, niceDate, uptimeText;
+import 'aurora_system.dart' show LicenceLook;
+import 'avatar.dart';
 
 num? _n(Object? v) => v is num ? v : num.tryParse('${v ?? ''}');
 
@@ -46,29 +50,72 @@ String _bytes(num n) {
 }
 
 const _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const _monthsLong = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
-];
 const _monthsShort = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const _monthsMid = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// "2 Sep 2026" from either "2026-09-02" or the server's "02-09-2026[, 9:12 AM]".
+/// Anything else comes back as it was; nothing at all is "".
+String homeDay(Object? raw) {
+  final s = '${raw ?? ''}'.trim();
+  var m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(s);
+  if (m != null) return '${int.parse(m[3]!)} ${_monthsMid[int.parse(m[2]!) - 1]} ${m[1]}';
+  m = RegExp(r'^(\d{2})-(\d{2})-(\d{4})').firstMatch(s);
+  if (m != null) return '${int.parse(m[1]!)} ${_monthsMid[int.parse(m[2]!) - 1]} ${m[3]}';
+  return s;
+}
+
+/// The four skies of the greeting card.
+enum DayPart { morning, afternoon, evening, night }
+
+/// 5–11 morning, 12–16 afternoon, 17–20 evening, 21–4 night.
+DayPart dayPartOf(int hour) => hour >= 5 && hour < 12
+    ? DayPart.morning
+    : hour >= 12 && hour < 17
+        ? DayPart.afternoon
+        : hour >= 17 && hour < 21
+            ? DayPart.evening
+            : DayPart.night;
+
+String greetingOf(DayPart p) => switch (p) {
+      DayPart.morning => 'Good morning',
+      DayPart.afternoon => 'Good afternoon',
+      DayPart.evening => 'Good evening',
+      DayPart.night => 'Good night',
+    };
 
 /// The widgets the edit sheet can hide, in page order.
 const kHomeWidgets = <(String, String)>[
   ('photos', 'Photos memory'),
   ('drive', 'Drive'),
-  ('licence', 'Licence'),
   ('money', 'Spent & due'),
+  ('modules', 'Your modules'),
+  ('shortcuts', 'Shortcuts'),
+  ('licence', 'Licence'),
   ('computer', 'This computer'),
   ('storage', 'Storage'),
-  ('shortcuts', 'Shortcuts'),
 ];
 
 /// Storage split for the Storage widget. Pure, so it is tested.
 class StorageSplit {
-  const StorageSplit({required this.total, required this.free, required this.photos, required this.drive});
-  final num total, free, photos, drive;
+  const StorageSplit({
+    required this.total,
+    required this.free,
+    required this.photos,
+    required this.drive,
+    this.photoFiles,
+    this.driveFiles,
+    this.avatars = 0,
+    this.avatarFiles,
+    this.database,
+  });
+  final num total, free, photos, drive, avatars;
+  final int? photoFiles, driveFiles, avatarFiles;
+
+  /// The records database (admins only — the server sends it to them alone).
+  final num? database;
+
   num get used => math.max<num>(0, total - free);
-  num get other => math.max<num>(0, used - photos - drive);
+  num get other => math.max<num>(0, used - photos - drive - avatars - (database ?? 0));
 
   static StorageSplit? of(Map<String, dynamic>? sto, {bool admin = false}) {
     if (sto == null) return null;
@@ -77,8 +124,20 @@ class StorageSplit {
     if (total <= 0) return null;
     final use = ((admin ? sto['server'] : null) ?? sto['mine']);
     final mods = use is Map && use['modules'] is Map ? use['modules'] as Map : const {};
-    num part(String k) => _n((mods[k] is Map ? mods[k] as Map : const {})['bytes']) ?? 0;
-    return StorageSplit(total: total, free: free, photos: part('gallery'), drive: part('documents'));
+    Map part(String k) => mods[k] is Map ? mods[k] as Map : const {};
+    num bytes(String k) => _n(part(k)['bytes']) ?? 0;
+    int? files(String k) => _n(part(k)['files'])?.toInt();
+    return StorageSplit(
+      total: total,
+      free: free,
+      photos: bytes('gallery'),
+      drive: bytes('documents'),
+      photoFiles: files('gallery'),
+      driveFiles: files('documents'),
+      avatars: bytes('avatars'),
+      avatarFiles: files('avatars'),
+      database: admin ? _n(sto['database']) : null,
+    );
   }
 }
 
@@ -97,6 +156,7 @@ class WidgetHome extends StatefulWidget {
     this.onOpenPhotos,
     this.onOpenFiles,
     this.debug,
+    this.now,
   });
 
   final String name;
@@ -117,12 +177,15 @@ class WidgetHome extends StatefulWidget {
   /// briefing, documents, licence, host, version, storage.
   final Map<String, dynamic>? debug;
 
+  /// The clock the greeting reads (tests); the real one when null.
+  final DateTime? now;
+
   @override
   State<WidgetHome> createState() => WidgetHomeState();
 }
 
 class WidgetHomeState extends State<WidgetHome> {
-  Map<String, dynamic>? _stats, _lic, _host, _sto;
+  Map<String, dynamic>? _stats, _totals, _lic, _host, _sto;
   List<Map<String, dynamic>> _dues = const [], _docs = const [];
   int? _docTotal;
   String _version = '';
@@ -209,6 +272,7 @@ class WidgetHomeState extends State<WidgetHome> {
     void set() {
       final d = m(dash);
       if (d != null && d['stats'] is Map) _stats = Map<String, dynamic>.from(d['stats'] as Map);
+      if (d != null && d['moduleTotals'] is Map) _totals = Map<String, dynamic>.from(d['moduleTotals'] as Map);
       _dues = list(brief, 'dues');
       _docs = list(docs, 'items').take(2).toList();
       if (docs is Map && docs['total'] is num) _docTotal = (docs['total'] as num).toInt();
@@ -242,6 +306,7 @@ class WidgetHomeState extends State<WidgetHome> {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      useRootNavigator: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(8, 0, 8, 12), children: [
@@ -276,42 +341,16 @@ class WidgetHomeState extends State<WidgetHome> {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    final now = DateTime.now();
-    final h = now.hour;
-    final greet = h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
-    final date = '${_days[now.weekday - 1]} ${now.day} ${_monthsLong[now.month - 1]}';
     const gap = SizedBox(height: 14);
 
     final children = <Widget>[
-      // ── header ─────────────────────────────────────────────────────────
-      Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(date,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Color(0xFF6A6290), fontSize: 13, fontWeight: FontWeight.w700)),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(greet,
-                  style: const TextStyle(
-                      color: Color(0xFF1B1640), fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -.6)),
-            ),
-          ]),
-        ),
-        _RoundButton(
-            key: const ValueKey('home-search'),
-            icon: Icons.search_rounded,
-            label: 'Search',
-            onTap: () => widget.onOpen?.call('search')),
-        const SizedBox(width: 8),
-        _RoundButton(
-            key: const ValueKey('home-edit-widgets'),
-            icon: Icons.dashboard_customize_outlined,
-            label: 'Edit widgets',
-            onTap: _editWidgets),
-      ]),
+      _Greeting(
+        name: widget.name,
+        now: widget.now ?? DateTime.now(),
+        onSearch: () => widget.onOpen?.call('search'),
+        onEdit: _editWidgets,
+        onProfile: () => widget.onOpen?.call('profile'),
+      ),
       gap,
     ];
 
@@ -326,65 +365,113 @@ class WidgetHomeState extends State<WidgetHome> {
         onTap: widget.onOpenPhotos,
       ));
     }
-
-    final drive = _show('drive') && _may('documents');
-    final lic = _show('licence');
-    if (drive || lic) {
-      // Square at normal text size; a little taller when the phone's text is
-      // turned up, so the licence lines are never cut.
-      final grow = (MediaQuery.textScalerOf(context).scale(100) - 100).clamp(0, 60);
-      add(SizedBox(
-        height: 170 + grow * .9,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (drive) Expanded(child: _DriveWidget(docs: _docs, total: _docTotal, onTap: widget.onOpenFiles)),
-          if (drive && lic) const SizedBox(width: 14),
-          if (lic) Expanded(child: _LicenceWidget(lic: _lic, loaded: _loaded, onTap: () => widget.onOpen?.call('profile'))),
-        ]),
-      ));
+    if (_show('drive') && _may('documents')) {
+      add(_DriveWidget(docs: _docs, total: _docTotal, loaded: _loaded, onTap: widget.onOpenFiles));
     }
-
     if (_show('money')) {
       add(_MoneyWidget(stats: _stats, dues: _dues, loaded: _loaded, onPay: _pay, onOpen: widget.onOpen));
     }
-    if (_show('computer')) {
-      add(_ComputerWidget(
-          host: _host,
-          version: _version,
-          storage: _sto,
-          online: _online,
-          loaded: _loaded,
-          onTap: () => widget.onOpen?.call('profile')));
-    }
-    if (_show('storage')) {
-      add(_StorageWidget(split: StorageSplit.of(_sto, admin: _admin), loaded: _loaded));
+    if (_show('modules')) {
+      final tiles = _ModuleTiles.from(_totals, _may);
+      if (tiles.isNotEmpty) {
+        children.add(const _Section('YOUR MODULES'));
+        add(_ModuleTiles(tiles: tiles, onOpen: widget.onOpen));
+      }
     }
     if (_show('shortcuts')) {
       add(_Shortcuts(may: _may, onOpen: widget.onOpen, dueCount: _dues.length));
     }
 
-    return Container(
-      key: const ValueKey('widget-home'),
-      decoration: const BoxDecoration(
-        color: Color(0xFFF6F1FF),
-        gradient: RadialGradient(
-          center: Alignment(-1, -1),
-          radius: 1.3,
-          colors: [Color(0xFFFFE3D1), Color(0xFFF1EBFF), Color(0xFFE3F3FF)],
-          stops: [0, .5, 1],
-        ),
+    final details = [
+      if (_show('licence'))
+        _LicenceWidget(lic: _lic, loaded: _loaded, onTap: () => widget.onOpen?.call('profile')),
+      if (_show('computer'))
+        _ComputerWidget(
+            host: _host,
+            version: _version,
+            storage: _sto,
+            online: _online,
+            loaded: _loaded,
+            onTap: () => widget.onOpen?.call('profile')),
+      if (_show('storage'))
+        _StorageWidget(
+            split: StorageSplit.of(_sto, admin: _admin), totals: _totals, may: _may, loaded: _loaded),
+    ];
+    if (details.isNotEmpty) {
+      children.add(const _Section('DETAILS'));
+      for (final d in details) {
+        add(d);
+      }
+    }
+
+    return Stack(key: const ValueKey('widget-home'), children: [
+      const Positioned.fill(child: CustomPaint(painter: _AuroraPainter())),
+      Padding(
+        padding: EdgeInsets.fromLTRB(16, top + 12, 16, 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
       ),
-      padding: EdgeInsets.fromLTRB(18, top + 14, 18, 0),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-    );
+    ]);
   }
 }
 
-// ------------------------------------------------------------------ pieces
+// ------------------------------------------------------------------ surfaces
 
 const _white = TextStyle(color: Colors.white);
 const _label = TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .3);
+const _pageBase = Color(0xFF2D2A7A);
 
-/// A rounded widget surface: gradient, soft coloured shadow, a light top edge.
+/// Deep violet with soft coloured glows, so the glass has something to frost.
+class _AuroraPainter extends CustomPainter {
+  const _AuroraPainter();
+
+  static const _glows = <(double, double, double, Color)>[
+    (.10, .03, .55, Color(0xFFFF8A5C)),
+    (.95, .20, .60, Color(0xFF2A6BFF)),
+    (.05, .42, .65, Color(0xFFE8467C)),
+    (1.0, .62, .65, Color(0xFF00B3A4)),
+    (.0, .86, .70, Color(0xFF7B2CFF)),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF4B2A9E), Color(0xFF3A2A8F), _pageBase],
+        ).createShader(rect),
+    );
+    for (final (x, y, r, c) in _glows) {
+      final centre = Offset(size.width * x, size.height * y);
+      final radius = size.width * r;
+      canvas.drawCircle(
+        centre,
+        radius,
+        Paint()
+          ..shader = RadialGradient(colors: [c.withValues(alpha: .75), c.withValues(alpha: 0)])
+              .createShader(Rect.fromCircle(center: centre, radius: radius)),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_AuroraPainter old) => false;
+}
+
+/// A light sheen across the top-left of a card: what makes it read as glass.
+const _sheen = BoxDecoration(
+  gradient: LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0x38FFFFFF), Color(0x00FFFFFF)],
+    stops: [0, .38],
+  ),
+);
+
+/// A colourful widget: gradient, coloured shadow, white rim and a sheen.
 class _Widget extends StatelessWidget {
   const _Widget({
     super.key,
@@ -392,22 +479,25 @@ class _Widget extends StatelessWidget {
     required this.child,
     this.onTap,
     this.padding = const EdgeInsets.all(14),
+    this.radius = 26,
   });
   final List<Color> colours;
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsets padding;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
-    final r = BorderRadius.circular(26);
+    final r = BorderRadius.circular(radius);
     return Container(
       decoration: BoxDecoration(
         borderRadius: r,
         gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colours),
-        boxShadow: [BoxShadow(color: colours.last.withValues(alpha: .26), blurRadius: 20, offset: const Offset(0, 10))],
-        border: Border(top: BorderSide(color: Colors.white.withValues(alpha: .45), width: 1)),
+        boxShadow: [BoxShadow(color: colours.last.withValues(alpha: .35), blurRadius: 20, offset: const Offset(0, 10))],
+        border: Border.all(color: Colors.white.withValues(alpha: .35)),
       ),
+      foregroundDecoration: _sheen.copyWith(borderRadius: r),
       child: ClipRRect(
         borderRadius: r,
         child: Material(
@@ -419,54 +509,259 @@ class _Widget extends StatelessWidget {
   }
 }
 
-class _RoundButton extends StatelessWidget {
-  const _RoundButton({super.key, required this.icon, required this.label, this.onTap});
-  final IconData icon;
-  final String label;
+/// Frosted glass: blurs the aurora behind it, white rim brighter top-left.
+class _Glass extends StatelessWidget {
+  const _Glass({super.key, required this.child, this.onTap, this.padding = const EdgeInsets.fromLTRB(14, 12, 14, 13)});
+  final Widget child;
   final VoidCallback? onTap;
+  final EdgeInsets padding;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        label: label,
-        child: Material(
-          color: Colors.white.withValues(alpha: .8),
-          borderRadius: BorderRadius.circular(14),
-          elevation: 0,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: onTap,
-            child: SizedBox(width: 44, height: 44, child: Icon(icon, size: 20, color: const Color(0xFF1B1640))),
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(22);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: r,
+        boxShadow: const [BoxShadow(color: Color(0x590A0528), blurRadius: 30, offset: Offset(0, 12))],
+      ),
+      child: ClipRRect(
+        borderRadius: r,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: r,
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0x40FFFFFF), Color(0x1AFFFFFF), Color(0x0FFFFFFF)],
+                stops: [0, .4, 1],
+              ),
+              border: Border.all(color: Colors.white.withValues(alpha: .3)),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child)),
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+        child: Text(text,
+            style: TextStyle(
+                color: Colors.white.withValues(alpha: .72), fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: .6)),
       );
 }
 
 /// The small "PHOTOS" style label with a white icon chip.
 class _Tag extends StatelessWidget {
-  const _Tag(this.text, this.icon, this.iconColour, {this.dark = false});
+  const _Tag(this.text, this.icon, this.iconColour);
   final String text;
   final IconData icon;
   final Color iconColour;
-  final bool dark;
 
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
         Container(
           width: 20,
           height: 20,
-          decoration: BoxDecoration(color: dark ? const Color(0xFF3A2300) : Colors.white, borderRadius: BorderRadius.circular(6)),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
           child: Icon(icon, size: 13, color: iconColour),
         ),
         const SizedBox(width: 6),
-        Flexible(
-          child: Text(text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: _label.copyWith(color: dark ? const Color(0xFF3A2300) : Colors.white)),
-        ),
+        Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: _label)),
       ]);
 }
+
+// ------------------------------------------------------------------ greeting
+
+class _Greeting extends StatelessWidget {
+  const _Greeting({required this.name, required this.now, this.onSearch, this.onEdit, this.onProfile});
+  final String name;
+  final DateTime now;
+  final VoidCallback? onSearch, onEdit, onProfile;
+
+  static const _skies = <DayPart, List<Color>>{
+    DayPart.morning: [Color(0xFFFFE8A3), Color(0xFFFFC3A0), Color(0xFFFFAFBD)],
+    DayPart.afternoon: [Color(0xFFA8E6FF), Color(0xFF7CC4FF), Color(0xFF8FA8FF)],
+    DayPart.evening: [Color(0xFFFF9A76), Color(0xFFE8467C), Color(0xFF6B2FD8)],
+    DayPart.night: [Color(0xFF2B2D7A), Color(0xFF3B2A8A), Color(0xFF5B3FB0)],
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final part = dayPartOf(now.hour);
+    final light = part == DayPart.morning || part == DayPart.afternoon;
+    final ink = switch (part) {
+      DayPart.morning => const Color(0xFF3A2300),
+      DayPart.afternoon => const Color(0xFF0B2A55),
+      _ => Colors.white,
+    };
+    final first = name.trim().split(RegExp(r'\s+')).first;
+    final h = now.hour % 12 == 0 ? 12 : now.hour % 12;
+    final time = '$h:${now.minute.toString().padLeft(2, '0')} ${now.hour < 12 ? 'am' : 'pm'}';
+    final date = '${_days[now.weekday - 1]}, ${now.day} ${_monthsMid[now.month - 1]} · $time';
+    final r = BorderRadius.circular(24);
+
+    Widget button(Key key, IconData icon, String label, VoidCallback? onTap) => Semantics(
+          button: true,
+          label: label,
+          child: Material(
+            color: Colors.white.withValues(alpha: light ? .45 : .16),
+            shape: CircleBorder(side: BorderSide(color: Colors.white.withValues(alpha: .55))),
+            child: InkWell(
+              key: key,
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox(width: 38, height: 38, child: Icon(icon, size: 18, color: ink)),
+            ),
+          ),
+        );
+
+    return Container(
+      key: const ValueKey('widget-greeting'),
+      decoration: BoxDecoration(
+        borderRadius: r,
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _skies[part]!),
+        border: Border.all(color: Colors.white.withValues(alpha: .55)),
+        boxShadow: [BoxShadow(color: _skies[part]!.last.withValues(alpha: .35), blurRadius: 22, offset: const Offset(0, 10))],
+      ),
+      foregroundDecoration: _sheen.copyWith(borderRadius: r),
+      child: ClipRRect(
+        borderRadius: r,
+        child: Stack(children: [
+          Positioned.fill(child: CustomPaint(painter: _SkyPainter(part))),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              GestureDetector(onTap: onProfile, child: _Face(name: name)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(first.isEmpty ? greetingOf(part) : '${greetingOf(part)}, $first',
+                        style: TextStyle(color: ink, fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -.3)),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(date,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: ink.withValues(alpha: .8), fontSize: 11.5, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              button(const ValueKey('home-search'), Icons.search_rounded, 'Search', onSearch),
+              const SizedBox(width: 6),
+              button(const ValueKey('home-edit-widgets'), Icons.dashboard_customize_outlined, 'Edit widgets', onEdit),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Profile photo with a white ring; initials when there is no session (tests).
+class _Face extends StatelessWidget {
+  const _Face({required this.name});
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    var hasSession = true;
+    try {
+      context.read<Session>();
+    } catch (_) {
+      hasSession = false;
+    }
+    final letter = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+    return Container(
+      padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white.withValues(alpha: .9),
+        boxShadow: const [BoxShadow(color: Color(0x2E000000), blurRadius: 12, offset: Offset(0, 4))],
+      ),
+      child: hasSession
+          ? const Avatar(size: 46)
+          : Container(
+              width: 46,
+              height: 46,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(colors: [Color(0xFFFFD1A8), Color(0xFFC97B5A)]),
+              ),
+              child: Text(letter, style: _white.copyWith(fontSize: 19, fontWeight: FontWeight.w800)),
+            ),
+    );
+  }
+}
+
+/// Sun, cloud, sunset or moon and stars behind the greeting.
+class _SkyPainter extends CustomPainter {
+  const _SkyPainter(this.part);
+  final DayPart part;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final p = Paint();
+    switch (part) {
+      case DayPart.morning:
+        p.color = const Color(0x59FFF6C9);
+        canvas.drawCircle(Offset(w - 34, 20), 34, p);
+        p.color = const Color(0xFFFFF6C9);
+        canvas.drawCircle(Offset(w - 34, 20), 21, p);
+      case DayPart.afternoon:
+        p.color = const Color(0xFFFFFBE0);
+        canvas.drawCircle(Offset(w - 44, 10), 20, p);
+        p.color = Colors.white.withValues(alpha: .6);
+        canvas.drawOval(Rect.fromCenter(center: Offset(w - 100, h - 14), width: 80, height: 24), p);
+      case DayPart.evening:
+        p.color = const Color(0xD9FFD27A);
+        canvas.drawCircle(Offset(w - 34, h - 6), 26, p);
+        p.color = const Color(0x59280E46);
+        canvas.drawPath(
+          Path()
+            ..moveTo(w - 190, h)
+            ..lineTo(w - 140, h - 24)
+            ..lineTo(w - 100, h - 10)
+            ..lineTo(w - 50, h - 32)
+            ..lineTo(w, h - 14)
+            ..lineTo(w, h)
+            ..close(),
+          p,
+        );
+      case DayPart.night:
+        p.color = const Color(0xFFFFF3C4);
+        canvas.drawCircle(Offset(w - 34, 22), 15, p);
+        p.color = const Color(0xFF3A3290);
+        canvas.drawCircle(Offset(w - 27, 17), 13, p);
+        p.color = Colors.white;
+        for (final (x, y, r) in const [(120.0, 16.0, 1.6), (90.0, 48.0, 1.2), (150.0, 38.0, 1.4), (70.0, 66.0, 1.0), (20.0, 60.0, 1.3)]) {
+          canvas.drawCircle(Offset(w - x, y), r, p);
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SkyPainter old) => old.part != part;
+}
+
+// ------------------------------------------------------------------ photos, drive, money
 
 class _PhotosWidget extends StatelessWidget {
   const _PhotosWidget({this.title, this.sub, this.image, this.total, this.onTap});
@@ -477,15 +772,18 @@ class _PhotosWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasImage = (image ?? '').isNotEmpty;
+    final r = BorderRadius.circular(26);
     return Container(
       key: const ValueKey('widget-photos'),
-      height: 170,
+      height: 180,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: r,
+        border: Border.all(color: Colors.white.withValues(alpha: .35)),
         boxShadow: const [BoxShadow(color: Color(0x59C83C78), blurRadius: 30, offset: Offset(0, 14))],
       ),
+      foregroundDecoration: _sheen.copyWith(borderRadius: r),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: r,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -544,7 +842,8 @@ class _PhotosWidget extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: .25), borderRadius: BorderRadius.circular(99)),
-                      child: Text(_count(total), style: _white.copyWith(fontSize: 12, fontWeight: FontWeight.w800)),
+                      child: Text('${_count(total)} photos',
+                          style: _white.copyWith(fontSize: 12, fontWeight: FontWeight.w800)),
                     ),
                   ]),
                 ]),
@@ -557,113 +856,69 @@ class _PhotosWidget extends StatelessWidget {
   }
 }
 
-class _DriveWidget extends StatelessWidget {
-  const _DriveWidget({required this.docs, required this.total, this.onTap});
-  final List<Map<String, dynamic>> docs;
-  final int? total;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    String name(Map<String, dynamic> d) => '${d['title'] ?? d['filename'] ?? d['orig_name'] ?? 'File'}';
-    // Two newest files fit at normal text size; one when the phone's text is
-    // turned up, rather than a second one cut in half.
-    final shown = docs.take(MediaQuery.textScalerOf(context).scale(1) > 1.15 ? 1 : 2);
-    return _Widget(
-      key: const ValueKey('widget-drive'),
-      colours: const [Color(0xFF2EE59D), Color(0xFF0EA371)],
-      onTap: onTap,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const _Tag('DRIVE', Icons.folder_outlined, Color(0xFF0EA371)),
-        const SizedBox(height: 8),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (final d in shown) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                decoration: BoxDecoration(color: Colors.white.withValues(alpha: .2), borderRadius: BorderRadius.circular(9)),
-                child: Text(name(d),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _white.copyWith(fontSize: 12, fontWeight: FontWeight.w700)),
-              ),
-              const SizedBox(height: 5),
-            ],
-          ]),
-        ),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text.rich(TextSpan(children: [
-            TextSpan(text: _count(total), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            const TextSpan(text: ' files', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-          ]), style: _white),
-        ),
-      ]),
-    );
-  }
+(IconData, Color) _fileLook(String name) {
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  return switch (ext) {
+    'pdf' => (Icons.picture_as_pdf_outlined, const Color(0xFFE0245E)),
+    'xlsx' || 'xls' || 'csv' || 'ods' => (Icons.table_chart_outlined, const Color(0xFF0EA371)),
+    'jpg' || 'jpeg' || 'png' || 'heic' || 'webp' || 'gif' => (Icons.image_outlined, const Color(0xFF3B5BFD)),
+    'mp4' || 'mov' || 'mkv' => (Icons.movie_outlined, const Color(0xFF7B2CFF)),
+    'doc' || 'docx' || 'txt' || 'md' => (Icons.article_outlined, const Color(0xFF2A6BFF)),
+    _ => (Icons.insert_drive_file_outlined, const Color(0xFF5B7A6E)),
+  };
 }
 
-class _LicenceWidget extends StatelessWidget {
-  const _LicenceWidget({required this.lic, required this.loaded, this.onTap});
-  final Map<String, dynamic>? lic;
+class _DriveWidget extends StatelessWidget {
+  const _DriveWidget({required this.docs, required this.total, required this.loaded, this.onTap});
+  final List<Map<String, dynamic>> docs;
+  final int? total;
   final bool loaded;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final look = LicenceLook.of(lic);
-    // Dark ink on the gold of an active licence, white on purple and red.
-    final light = look.colours[1].computeLuminance() > .4;
-    final ink = light ? const Color(0xFF3A2300) : Colors.white;
-    final licensed = lic != null && lic!['licensed'] == true;
-    final who = licensed ? '${lic!['name'] ?? ''}'.trim() : '';
-    final days = look.days;
-    final foot = look.forever
-        ? 'No expiry'
-        : days == null
-            ? '—'
-            : days < 0
-                ? 'Ended'
-                : '$days days left';
-    final until = look.forever || days == null ? '' : niceDate(lic?['expires_on']);
+    String name(Map<String, dynamic> d) => '${d['title'] ?? d['filename'] ?? d['orig_name'] ?? 'File'}';
+    String file(Map<String, dynamic> d) => '${d['filename'] ?? d['orig_name'] ?? d['title'] ?? ''}';
     return _Widget(
-      key: const ValueKey('widget-licence'),
-      colours: [look.colours[2], look.colours[1], look.colours[0]],
+      key: const ValueKey('widget-drive'),
+      colours: const [Color(0xFF2EE59D), Color(0xFF0EA371)],
       onTap: onTap,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _Tag('LICENCE', Icons.verified_user_outlined, light ? const Color(0xFFFFD35A) : look.colours[0], dark: light),
-        const Spacer(),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(loaded ? look.label : '…',
-              style: TextStyle(color: ink, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -.4)),
-        ),
-        Text(who.isNotEmpty ? who : (licensed ? 'Licensed copy' : 'Runs on your computer'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w700)),
+        Row(children: [
+          const Expanded(child: _Tag('DRIVE', Icons.folder_outlined, Color(0xFF0EA371))),
+          Text('${_count(total)} files', style: _white.copyWith(fontSize: 12, fontWeight: FontWeight.w800)),
+        ]),
         const SizedBox(height: 10),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(3),
-          child: LinearProgressIndicator(
-            value: look.ring,
-            minHeight: 6,
-            backgroundColor: ink.withValues(alpha: .18),
-            valueColor: AlwaysStoppedAnimation(ink),
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(foot,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: ink, fontSize: 11.5, fontWeight: FontWeight.w800)),
-        if (until.isNotEmpty)
-          Text('${days != null && days < 0 ? 'on' : 'till'} $until',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: ink.withValues(alpha: .85), fontSize: 11, fontWeight: FontWeight.w700)),
+        if (docs.isEmpty)
+          Text(loaded ? 'No files yet' : '…', style: _white.copyWith(fontSize: 13, fontWeight: FontWeight.w700))
+        else
+          for (final (i, d) in docs.indexed) ...[
+            if (i > 0) const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: const [BoxShadow(color: Color(0x2E043C28), blurRadius: 10, offset: Offset(0, 4))],
+              ),
+              child: Row(children: [
+                Icon(_fileLook(file(d).isEmpty ? name(d) : file(d)).$1,
+                    size: 17, color: _fileLook(file(d).isEmpty ? name(d) : file(d)).$2),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(name(d),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Color(0xFF0B3D2C), fontSize: 12.5, fontWeight: FontWeight.w800)),
+                ),
+                if (_n(d['size_bytes']) case final s? when s > 0) ...[
+                  const SizedBox(width: 8),
+                  Text(_bytes(s),
+                      style: const TextStyle(color: Color(0xFF5B7A6E), fontSize: 10.5, fontWeight: FontWeight.w700)),
+                ],
+              ]),
+            ),
+          ],
       ]),
     );
   }
@@ -688,7 +943,7 @@ class _MoneyWidget extends StatelessWidget {
     Widget due(Map<String, dynamic> d, bool first) {
       final days = _n(d['days'])?.toInt() ?? 0;
       final amount = _n(d['amount']);
-      final when = '${dueWhen(days)}${amount != null && amount > 0 ? ' · ${auroraMoney(amount)}' : ''}';
+      final when = '${amount != null && amount > 0 ? '${auroraMoney(amount)} · ' : ''}${dueWhen(days)}';
       final title = '${d['title'] ?? ''}';
       if (!first) {
         return Container(
@@ -700,7 +955,7 @@ class _MoneyWidget extends StatelessWidget {
       }
       return Container(
         padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: .95), borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
         child: Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -739,9 +994,10 @@ class _MoneyWidget extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
       child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         SizedBox(
-          width: 100,
+          width: 104,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            FittedBox(fit: BoxFit.scaleDown, child: Text('SPENT · $month', style: _label)),
+            FittedBox(
+                fit: BoxFit.scaleDown, child: _Tag('SPENT · $month', Icons.account_balance_wallet_outlined, const Color(0xFFFF6A3D))),
             const SizedBox(height: 4),
             FittedBox(
               fit: BoxFit.scaleDown,
@@ -785,6 +1041,331 @@ class _MoneyWidget extends StatelessWidget {
   }
 }
 
+// ------------------------------------------------------------------ modules
+
+typedef _Tile = ({String key, String label, IconData icon, List<Color> colours, String value});
+
+class _ModuleTiles extends StatelessWidget {
+  const _ModuleTiles({required this.tiles, this.onOpen});
+  final List<_Tile> tiles;
+  final void Function(String key)? onOpen;
+
+  /// (open key, totals key, label, icon, colours, money total key)
+  static const _all = <(String, String, String, IconData, List<Color>, String?)>[
+    ('loans', 'loans', 'Loans', Icons.account_balance_outlined, [Color(0xFF7B8CFF), Color(0xFF4338CA)], 'loansValue'),
+    ('insurance', 'insurance', 'Insurance', Icons.shield_outlined, [Color(0xFF5FD3C6), Color(0xFF0F8F8A)], null),
+    ('investments', 'investments', 'Investments', Icons.trending_up_rounded, [Color(0xFF4ADE80), Color(0xFF15803D)],
+        'investValue'),
+    ('todos', 'todo', 'To-dos', Icons.check_circle_outline_rounded, [Color(0xFF5FE0FF), Color(0xFF0B8FD6)], null),
+    ('habits', 'habits', 'Habits', Icons.local_fire_department_outlined, [Color(0xFFFF9A8B), Color(0xFFE0457B)], null),
+    ('notes', 'notes', 'Notes', Icons.sticky_note_2_outlined, [Color(0xFFC07BFF), Color(0xFF7B2CFF)], null),
+    ('sheets', 'sheets', 'Sheets', Icons.grid_on_outlined, [Color(0xFF34D399), Color(0xFF047857)], null),
+    ('vault', 'vault', 'Vault', Icons.lock_outline_rounded, [Color(0xFFFF7EB3), Color(0xFFBE185D)], null),
+  ];
+
+  /// The tiles to draw: modules the account may open and the server counted.
+  static List<_Tile> from(Map<String, dynamic>? totals, bool Function(String) may) {
+    if (totals == null) return const [];
+    return [
+      for (final (open, k, label, icon, colours, money) in _all)
+        if (may(open) && _n(totals[k]) != null)
+          (
+            key: open,
+            label: label,
+            icon: icon,
+            colours: colours,
+            value: money != null && (_n(totals[money]) ?? 0) > 0
+                ? auroraMoney(_n(totals[money]))
+                : _count(_n(totals[k])!.toInt()),
+          ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        key: const ValueKey('widget-modules'),
+        builder: (context, box) {
+          const cols = 4, gap = 8.0;
+          final w = (box.maxWidth - gap * (cols - 1)) / cols;
+          return Wrap(spacing: gap, runSpacing: gap, children: [
+            for (final t in tiles)
+              SizedBox(
+                width: w,
+                child: _Widget(
+                  key: ValueKey('module-${t.key}'),
+                  colours: t.colours,
+                  radius: 16,
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 9),
+                  onTap: () => onOpen?.call(t.key),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
+                      child: Icon(t.icon, size: 13, color: t.colours.last),
+                    ),
+                    const SizedBox(height: 6),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(t.value, style: _white.copyWith(fontSize: 16, fontWeight: FontWeight.w800)),
+                    ),
+                    Text(t.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _white.copyWith(fontSize: 10, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+          ]);
+        },
+      );
+}
+
+class _Shortcuts extends StatelessWidget {
+  const _Shortcuts({required this.may, this.onOpen, required this.dueCount});
+  final bool Function(String) may;
+  final void Function(String key)? onOpen;
+  final int dueCount;
+
+  static const _all = <(String, String, IconData, List<Color>)>[
+    ('notes', 'Notes', Icons.sticky_note_2_outlined, [Color(0xFFC07BFF), Color(0xFF7B2CFF)]),
+    ('vault', 'Vault', Icons.lock_outline_rounded, [Color(0xFFFF7EB3), Color(0xFFE0245E)]),
+    ('todos', 'To-dos', Icons.check_circle_outline_rounded, [Color(0xFF5FE0FF), Color(0xFF0B8FD6)]),
+    ('reminders', 'Reminders', Icons.notifications_none_rounded, [Color(0xFFFFE066), Color(0xFFF5A300)]),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [for (final m in _all) if (may(m.$1)) m];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return _Glass(
+      key: const ValueKey('widget-shortcuts'),
+      padding: const EdgeInsets.fromLTRB(8, 14, 8, 12),
+      child: Row(children: [
+        for (final m in items)
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => onOpen?.call(m.$1),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Stack(clipBehavior: Clip.none, children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: m.$4),
+                        border: Border.all(color: Colors.white.withValues(alpha: .35)),
+                        boxShadow: [BoxShadow(color: m.$4.last.withValues(alpha: .35), blurRadius: 16, offset: const Offset(0, 8))],
+                      ),
+                      child: Icon(m.$3, color: Colors.white, size: 26),
+                    ),
+                    if (m.$1 == 'reminders' && dueCount > 0)
+                      Positioned(
+                        top: -4,
+                        right: -4,
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 18),
+                          height: 18,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE0245E),
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: Text(dueCount > 9 ? '9+' : '$dueCount',
+                              style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                  ]),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(m.$2,
+                        maxLines: 1, style: _white.copyWith(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ details (glass)
+
+const _keyStyle = TextStyle(color: Color(0xADFFFFFF), fontSize: 10.5, fontWeight: FontWeight.w600);
+const _valStyle = TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800);
+
+/// Icon chip + title + status pill: the first line of every details card.
+class _DetailHead extends StatelessWidget {
+  const _DetailHead({required this.icon, required this.colours, required this.title, this.sub, this.pill, this.pillColour});
+  final IconData icon;
+  final List<Color> colours;
+  final String title;
+  final String? sub, pill;
+  final Color? pillColour;
+
+  @override
+  Widget build(BuildContext context) {
+    final pc = pillColour ?? const Color(0xFF7FF5C4);
+    return Row(children: [
+      Container(
+        width: 26,
+        height: 26,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colours),
+        ),
+        child: Icon(icon, size: 15, color: Colors.white),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text.rich(
+          TextSpan(children: [
+            TextSpan(text: title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+            if ((sub ?? '').isNotEmpty) TextSpan(text: ' · $sub', style: _keyStyle.copyWith(fontSize: 11)),
+          ]),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white),
+        ),
+      ),
+      if ((pill ?? '').isNotEmpty) ...[
+        const SizedBox(width: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: pc.withValues(alpha: .18),
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: pc.withValues(alpha: .4)),
+          ),
+          child: Text(pill!, style: TextStyle(color: pc, fontSize: 10.5, fontWeight: FontWeight.w800)),
+        ),
+      ],
+    ]);
+  }
+}
+
+/// A thin bar with its reading on the right.
+class _Meter extends StatelessWidget {
+  const _Meter({required this.value, required this.colours, required this.text, required this.textColour});
+  final double value;
+  final List<Color> colours;
+  final String text;
+  final Color textColour;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: SizedBox(
+              height: 6,
+              child: Stack(fit: StackFit.expand, children: [
+                const ColoredBox(color: Color(0x29FFFFFF)),
+                FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: value.clamp(0, 1),
+                  child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: colours))),
+                ),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(text, style: TextStyle(color: textColour, fontSize: 11.5, fontWeight: FontWeight.w800)),
+      ]);
+}
+
+/// Label-over-value pairs, two to a row.
+class _Facts extends StatelessWidget {
+  const _Facts(this.facts);
+  final List<(String, String, bool)> facts;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < facts.length; i += 2) {
+      Widget cell((String, String, bool) f) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(f.$1, maxLines: 1, overflow: TextOverflow.ellipsis, style: _keyStyle),
+            Text(f.$2,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: f.$3 ? _valStyle.copyWith(fontFamily: 'monospace', fontSize: 11.5) : _valStyle),
+          ]);
+      if (i > 0) rows.add(const SizedBox(height: 6));
+      rows.add(Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: cell(facts[i])),
+        const SizedBox(width: 12),
+        Expanded(child: i + 1 < facts.length ? cell(facts[i + 1]) : const SizedBox()),
+      ]));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+  }
+}
+
+class _LicenceWidget extends StatelessWidget {
+  const _LicenceWidget({required this.lic, required this.loaded, this.onTap});
+  final Map<String, dynamic>? lic;
+  final bool loaded;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = LicenceLook.of(lic);
+    final licensed = lic != null && lic!['licensed'] == true;
+    final blocked = lic?['blocked'] == true;
+    String v(String k) => '${lic?[k] ?? ''}'.trim();
+    final days = look.days;
+    final reading = look.forever
+        ? 'No expiry'
+        : days == null
+            ? '—'
+            : days < 0
+                ? 'Ended'
+                : '$days days left';
+    final facts = <(String, String, bool)>[
+      if (v('name').isNotEmpty) ('Licensed to', v('name'), false),
+      ('Valid until', look.forever || !licensed ? 'Never ends' : (homeDay(lic?['expires_on']).isEmpty ? '—' : homeDay(lic?['expires_on'])), false),
+      ('Type', !licensed ? 'Own copy' : (look.forever ? 'Lifetime' : 'Time-limited'), false),
+      if (v('key_id').isNotEmpty) ('Key', v('key_id'), true),
+      if (v('email').isNotEmpty) ('Email', v('email'), false),
+    ];
+    return _Glass(
+      key: const ValueKey('widget-licence'),
+      onTap: onTap,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _DetailHead(
+          icon: Icons.verified_user_outlined,
+          colours: const [Color(0xFFFFD35A), Color(0xFFD97706)],
+          title: 'Licence',
+          pill: loaded ? (blocked ? '! ${look.label}' : '✓ ${look.label}') : '…',
+          pillColour: blocked ? const Color(0xFFFF8A8A) : null,
+        ),
+        const SizedBox(height: 9),
+        _Meter(
+          value: look.ring,
+          colours: const [Color(0xFFF5B301), Color(0xFFD97706)],
+          text: reading,
+          textColour: const Color(0xFFFFD35A),
+        ),
+        const SizedBox(height: 9),
+        _Facts(facts),
+        if (v('reason').isNotEmpty && blocked) ...[
+          const SizedBox(height: 8),
+          Text(v('reason'), style: _keyStyle.copyWith(color: const Color(0xFFFFB4B4), fontSize: 11.5)),
+        ],
+      ]),
+    );
+  }
+}
+
 class _ComputerWidget extends StatelessWidget {
   const _ComputerWidget({
     required this.host,
@@ -807,306 +1388,188 @@ class _ComputerWidget extends StatelessWidget {
     final os = v('os_name').isNotEmpty
         ? v('os_name')
         : platform.isEmpty
-            ? 'Your computer'
+            ? ''
             : platform[0].toUpperCase() + platform.substring(1);
     final ver = version.isNotEmpty ? version : v('app_version');
     final web = v('public_url').replaceFirst(RegExp(r'^https?://'), '').replaceFirst(RegExp(r'/$'), '');
-    final up = _n(h['uptime_seconds']);
-
-    final gauges = <(String, String, double, Color)>[];
     final disk = storage?['disk'] is Map ? storage!['disk'] as Map : null;
     final total = _n(disk?['total']) ?? 0, free = _n(disk?['free']) ?? 0;
-    if (total > 0) {
-      gauges.add(('Disk', '${_bytes(free)} free', ((total - free) / total).clamp(0, 1).toDouble(), const Color(0xFF38BDF8)));
-    }
-    final memT = _n(h['mem_total']) ?? 0, memU = _n(h['mem_used']);
-    if (memT > 0 && memU != null) {
-      gauges.add(('Memory', '${(memU / 1073741824).toStringAsFixed(1)} / ${_bytes(memT)}',
-          (memU / memT).clamp(0, 1).toDouble(), const Color(0xFFA78BFA)));
-    }
-    final cpu = _n(h['cpu_percent']);
-    if (cpu != null) {
-      final cores = _n(h['cpu_count']);
-      gauges.add(('Processor', cores != null ? '${cores.toInt()} cores' : 'in use',
-          (cpu / 100).clamp(0, 1).toDouble(), const Color(0xFF34D399)));
-    }
+    final moves = _n(host?['moves'])?.toInt() ?? 0;
 
-    const sub = TextStyle(color: Color(0xFFAAB4E8), fontSize: 11.5, fontWeight: FontWeight.w600);
-    return _Widget(
+    final facts = <(String, String, bool)>[
+      if (os.isNotEmpty) ('System', os, false),
+      if (ver.isNotEmpty) ('SafeNest', ver, false),
+      if (web.isNotEmpty) ('Web address', web, false),
+      if (v('local_ip').isNotEmpty) ('Home network', v('local_ip'), false),
+      if (v('data_dir').isNotEmpty) ('Data folder', v('data_dir'), true),
+      if (homeDay(h['first_seen']).isNotEmpty) ('Running since', homeDay(h['first_seen']), false),
+      if (moves > 0) ('Computers used', '${moves + 1}', false),
+    ];
+
+    return _Glass(
       key: const ValueKey('widget-computer'),
-      colours: const [Color(0xFF1F2A5C), Color(0xFF0F1433)],
       onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              gradient: const LinearGradient(colors: [Color(0xFF5FE0FF), Color(0xFF2A6BFF)]),
-            ),
-            child: const Icon(Icons.desktop_windows_outlined, color: Colors.white, size: 17),
+        _DetailHead(
+          icon: Icons.desktop_windows_outlined,
+          colours: const [Color(0xFF5FE0FF), Color(0xFF2A6BFF)],
+          title: 'This computer',
+          sub: v('hostname'),
+          pill: !loaded ? '…' : (online ? '● Online' : '● Offline'),
+          pillColour: online || !loaded ? null : const Color(0xFFFF8A8A),
+        ),
+        if (total > 0) ...[
+          const SizedBox(height: 9),
+          _Meter(
+            value: ((total - free) / total).toDouble(),
+            colours: const [Color(0xFF38BDF8), Color(0xFF2A6BFF)],
+            text: '${_bytes(free)} free',
+            textColour: const Color(0xFF8FD3FF),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('This computer',
-                  style: _white.copyWith(fontSize: 14, fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
-              Text([os, if (ver.isNotEmpty) 'SafeNest $ver'].join(' · '),
-                  style: sub, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ]),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            decoration: BoxDecoration(
-              color: (online ? const Color(0xFF5FF0B0) : const Color(0xFFFF8A8A)).withValues(alpha: .14),
-              borderRadius: BorderRadius.circular(99),
-            ),
-            child: Text(!loaded ? '…' : (online ? '● Online' : '● Offline'),
-                style: TextStyle(
-                    color: online ? const Color(0xFF5FF0B0) : const Color(0xFFFF8A8A),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800)),
-          ),
-        ]),
-        if (gauges.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Row(children: [
-            for (final (i, g) in gauges.indexed) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Expanded(child: _Gauge(name: g.$1, detail: g.$2, value: g.$3, colour: g.$4)),
-            ],
-          ]),
         ],
-        if (up != null || web.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Row(children: [
-            if (up != null) Text(uptimeText(up).replaceFirst('up', 'Up'), style: sub.copyWith(fontWeight: FontWeight.w700)),
-            const Spacer(),
-            if (web.isNotEmpty)
-              Flexible(
-                child: Text(web,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: sub.copyWith(fontWeight: FontWeight.w700)),
-              ),
-          ]),
+        if (facts.isNotEmpty) ...[
+          const SizedBox(height: 9),
+          _Facts(facts),
+        ] else if (loaded) ...[
+          const SizedBox(height: 8),
+          const Text('Not available right now', style: _valStyle),
         ],
       ]),
     );
   }
 }
 
-class _Gauge extends StatelessWidget {
-  const _Gauge({required this.name, required this.detail, required this.value, required this.colour});
-  final String name, detail;
-  final double value;
-  final Color colour;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: .06), borderRadius: BorderRadius.circular(16)),
-        child: Column(children: [
-          SizedBox(
-            width: 54,
-            height: 54,
-            child: Stack(fit: StackFit.expand, children: [
-              CircularProgressIndicator(
-                value: value,
-                strokeWidth: 6,
-                backgroundColor: Colors.white.withValues(alpha: .12),
-                valueColor: AlwaysStoppedAnimation(colour),
-              ),
-              Center(
-                child: Text('${(value * 100).round()}%',
-                    style: _white.copyWith(fontSize: 12, fontWeight: FontWeight.w800)),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 6),
-          FittedBox(
-              fit: BoxFit.scaleDown, child: Text(name, style: _white.copyWith(fontSize: 11.5, fontWeight: FontWeight.w800))),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(detail,
-                style: const TextStyle(color: Color(0xFFAAB4E8), fontSize: 10.5, fontWeight: FontWeight.w600)),
-          ),
-        ]),
-      );
-}
-
 class _StorageWidget extends StatelessWidget {
-  const _StorageWidget({required this.split, required this.loaded});
+  const _StorageWidget({required this.split, required this.totals, required this.may, required this.loaded});
   final StorageSplit? split;
+  final Map<String, dynamic>? totals;
+  final bool Function(String) may;
   final bool loaded;
 
-  static const _photos = Color(0xFF3B5BFD), _drive = Color(0xFF0EA371), _other = Color(0xFFC07BFF);
+  static const _photos = Color(0xFF3B5BFD),
+      _drive = Color(0xFF0EA371),
+      _db = Color(0xFFE0245E),
+      _faces = Color(0xFFF5A300),
+      _other = Color(0xFFC07BFF);
+
+  /// (permission key, totals key, label, money)
+  static const _chips = <(String, String, String, bool)>[
+    ('gallery', 'gallery', 'Photos', false),
+    ('documents', 'documents', 'Documents', false),
+    ('sheets', 'sheets', 'Sheets', false),
+    ('expenses', 'expenses', 'Spent', true),
+    ('loans', 'loans', 'Loans', false),
+    ('cards', 'cards', 'Cards', false),
+    ('insurance', 'insurance', 'Insurance', false),
+    ('investments', 'investments', 'Investments', false),
+    ('reminders', 'reminders', 'Reminders', false),
+    ('todos', 'todo', 'To-dos', false),
+    ('habits', 'habits', 'Habits', false),
+    ('vault', 'vault', 'Vault', false),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    const ink = Color(0xFF1B1640), mute = Color(0xFF6A6290);
     final s = split;
-    // Shrinks as one line rather than spilling past the card with a wide font.
-    Widget row(Color c, String k, num v) => FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text.rich(
-            TextSpan(children: [
-              TextSpan(text: '● ', style: TextStyle(color: c)),
-              TextSpan(text: '$k  '),
-              TextSpan(text: _bytes(v), style: const TextStyle(fontWeight: FontWeight.w800)),
-            ]),
-            maxLines: 1,
-            style: const TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w700),
-          ),
-        );
-
-    return Container(
-      key: const ValueKey('widget-storage'),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-        gradient: const LinearGradient(
-            begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Colors.white, Color(0xFFF3EFFF)]),
-        boxShadow: const [BoxShadow(color: Color(0x243C288C), blurRadius: 24, offset: Offset(0, 12))],
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Flexible(
-            child: Text('STORAGE',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: mute, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .3)),
-          ),
-          const Spacer(),
-          if (s != null)
-            Flexible(
-              child: Text('${_bytes(s.total)} drive',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: mute, fontSize: 12, fontWeight: FontWeight.w700)),
-            ),
-        ]),
-        const SizedBox(height: 6),
-        if (s == null)
-          Text(loaded ? 'Not available right now' : '…',
-              style: const TextStyle(color: ink, fontSize: 15, fontWeight: FontWeight.w800))
-        else ...[
-          Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+    Widget row(Color c, String k, String n, num v) => Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Row(children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2))),
+            const SizedBox(width: 7),
             Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text.rich(TextSpan(children: [
-                  TextSpan(text: _bytes(s.used), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-                  const TextSpan(text: ' used', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: mute)),
-                ]), style: const TextStyle(color: ink)),
-              ),
+                child: Text(k,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
+            if (n.isNotEmpty) Text(n, style: _keyStyle.copyWith(fontSize: 11)),
+            SizedBox(
+              width: 58,
+              child: Text(_bytes(v),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
             ),
-            Text('${_bytes(s.free)} free',
-                style: const TextStyle(color: Color(0xFF0EA371), fontSize: 13, fontWeight: FontWeight.w800)),
           ]),
-          const SizedBox(height: 10),
+        );
+    String files(int? f) => f == null ? '' : '${_count(f)} files';
+
+    final t = totals;
+    final chips = [
+      if (t != null)
+        for (final (perm, k, label, money) in _chips)
+          if (may(perm) && _n(t[k]) != null)
+            (money ? auroraMoney(_n(t[k])) : _count(_n(t[k])!.toInt()), label),
+    ];
+
+    final parts = s == null
+        ? const <(num, Color)>[]
+        : [(s.photos, _photos), (s.drive, _drive), (s.database ?? 0, _db), (s.avatars, _faces), (s.other, _other)];
+
+    return _Glass(
+      key: const ValueKey('widget-storage'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _DetailHead(
+          icon: Icons.storage_rounded,
+          colours: const [Color(0xFFC07BFF), Color(0xFF6D3FD6)],
+          title: 'Storage',
+          sub: s == null ? null : '${_bytes(s.used)} of ${_bytes(s.total)}',
+          pill: s == null ? null : '${_bytes(s.free)} free',
+        ),
+        const SizedBox(height: 9),
+        if (s == null)
+          Text(loaded ? 'Not available right now' : '…', style: _valStyle)
+        else ...[
           ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(3),
             child: SizedBox(
-              height: 12,
+              height: 6,
               child: ColoredBox(
-                color: const Color(0xFFEBE7F6),
+                color: const Color(0x29FFFFFF),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  for (final (v, c) in [(s.photos, _photos), (s.drive, _drive), (s.other, _other)])
+                  for (final (v, c) in parts)
                     if (v > 0) Expanded(flex: math.max(1, (v / s.total * 1000).round()), child: ColoredBox(color: c)),
                   if (s.free > 0) Expanded(flex: math.max(1, (s.free / s.total * 1000).round()), child: const SizedBox()),
                 ]),
               ),
             ),
           ),
+          const SizedBox(height: 4),
+          row(_photos, 'Photos & videos', files(s.photoFiles), s.photos),
+          row(_drive, 'Drive files', files(s.driveFiles), s.drive),
+          if (s.database != null) row(_db, 'Records database', 'all modules', s.database!),
+          if (s.avatars > 0) row(_faces, 'Profile pictures', files(s.avatarFiles), s.avatars),
+          row(_other, 'Other on this drive', 'not SafeNest', s.other),
+        ],
+        if (chips.isNotEmpty) ...[
           const SizedBox(height: 10),
-          Row(children: [
-            Expanded(child: row(_photos, 'Photos', s.photos)),
-            const SizedBox(width: 16),
-            Expanded(child: row(_drive, 'Drive', s.drive)),
-          ]),
-          const SizedBox(height: 6),
-          Row(children: [
-            Expanded(child: row(_other, 'Other', s.other)),
-            const SizedBox(width: 16),
-            const Expanded(child: SizedBox()),
-          ]),
+          LayoutBuilder(builder: (context, box) {
+            const cols = 4, gap = 6.0;
+            final w = (box.maxWidth - gap * (cols - 1)) / cols;
+            return Wrap(spacing: gap, runSpacing: gap, children: [
+              for (final (value, label) in chips)
+                Container(
+                  width: w,
+                  padding: const EdgeInsets.fromLTRB(7, 5, 7, 5),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: .10),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.white.withValues(alpha: .14)),
+                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
+                    ),
+                    Text(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _keyStyle.copyWith(fontSize: 10, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+            ]);
+          }),
         ],
       ]),
     );
-  }
-}
-
-class _Shortcuts extends StatelessWidget {
-  const _Shortcuts({required this.may, this.onOpen, required this.dueCount});
-  final bool Function(String) may;
-  final void Function(String key)? onOpen;
-  final int dueCount;
-
-  static const _all = <(String, String, IconData, List<Color>)>[
-    ('notes', 'Notes', Icons.sticky_note_2_outlined, [Color(0xFFC07BFF), Color(0xFF7B2CFF)]),
-    ('vault', 'Vault', Icons.lock_outline_rounded, [Color(0xFFFF7EB3), Color(0xFFE0245E)]),
-    ('todos', 'To-dos', Icons.check_rounded, [Color(0xFF5FE0FF), Color(0xFF0B8FD6)]),
-    ('reminders', 'Reminders', Icons.notifications_none_rounded, [Color(0xFFFFE066), Color(0xFFF5A300)]),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final items = [for (final m in _all) if (may(m.$1)) m];
-    if (items.isEmpty) return const SizedBox.shrink();
-    return Row(key: const ValueKey('widget-shortcuts'), children: [
-      for (final m in items)
-        Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => onOpen?.call(m.$1),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Stack(clipBehavior: Clip.none, children: [
-                  Container(
-                    width: 58,
-                    height: 58,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(18),
-                      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: m.$4),
-                      boxShadow: [BoxShadow(color: m.$4.last.withValues(alpha: .35), blurRadius: 16, offset: const Offset(0, 8))],
-                    ),
-                    child: Icon(m.$3, color: Colors.white, size: 25),
-                  ),
-                  if (m.$1 == 'reminders' && dueCount > 0)
-                    Positioned(
-                      top: -4,
-                      right: -4,
-                      child: Container(
-                        constraints: const BoxConstraints(minWidth: 18),
-                        height: 18,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE0245E),
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: Colors.white, width: 2),
-                        ),
-                        child: Text(dueCount > 9 ? '9+' : '$dueCount',
-                            style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)),
-                      ),
-                    ),
-                ]),
-                const SizedBox(height: 6),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(m.$2,
-                      maxLines: 1,
-                      style: const TextStyle(color: Color(0xFF1B1640), fontSize: 11.5, fontWeight: FontWeight.w700)),
-                ),
-              ]),
-            ),
-          ),
-        ),
-    ]);
   }
 }

@@ -1,4 +1,4 @@
-// The widget Home (canvas W1, 10 Dec 2026): fits at real phone widths and text
+// The widget Home (canvas W1 + the details round, 10 Dec 2026): fits at real phone widths and text
 // sizes with real-looking answers, hides what the edit sheet turns off, and
 // splits storage correctly. SHOT_DIR=<dir> also writes a PNG per size.
 import 'dart:io';
@@ -18,6 +18,11 @@ const _gb = 1073741824;
 final _debug = <String, dynamic>{
   'dashboard': {
     'stats': {'monthSpend': 18420, 'monthIncome': 52000},
+    'moduleTotals': {
+      'loans': 2, 'loansValue': 620000, 'cards': 3, 'insurance': 4, 'investments': 6, 'investValue': 840000,
+      'expenses': 18420, 'reminders': 5, 'todo': 7, 'habits': 3, 'gallery': 18240, 'vault': 22,
+      'notes': 48, 'documents': 1206, 'sheets': 14,
+    },
   },
   'briefing': {
     'dues': [
@@ -28,14 +33,21 @@ final _debug = <String, dynamic>{
   'documents': {
     'total': 1206,
     'items': [
-      {'title': 'Car insurance 2026 renewal.pdf'},
-      {'title': 'Home budget.xlsx'},
+      {'title': 'Car insurance 2026 renewal.pdf', 'size_bytes': 2100000},
+      {'title': 'Home budget.xlsx', 'size_bytes': 48000},
     ],
   },
-  'licence': {'licensed': true, 'state': 'ok', 'days_left': 284, 'expires_on': '2027-09-21', 'name': 'Raghu Family'},
+  'licence': {
+    'licensed': true, 'state': 'ok', 'days_left': 284, 'expires_on': '21-09-2027', 'name': 'Raghu Family',
+    'email': 'family@example.com', 'key_id': 'K-7F3A21',
+  },
   'host': {
     'current': {
+      'hostname': 'HOME-PC',
       'os_name': 'Windows 11 Pro',
+      'local_ip': '192.168.1.20',
+      'data_dir': r'D:\SafeNest\data',
+      'first_seen': '02-09-2026, 9:12 AM',
       'public_url': 'https://safenesthub.in/',
       'uptime_seconds': 535000,
       'mem_total': 16 * _gb,
@@ -49,8 +61,9 @@ final _debug = <String, dynamic>{
     'disk': {'total': 1000 * _gb, 'free': 412 * _gb},
     'mine': {
       'modules': {
-        'gallery': {'bytes': 380 * _gb},
-        'documents': {'bytes': 140 * _gb},
+        'gallery': {'files': 18240, 'bytes': 380 * _gb},
+        'documents': {'files': 1206, 'bytes': 140 * _gb},
+        'avatars': {'files': 5, 'bytes': 2 * 1048576},
       },
     },
   },
@@ -104,6 +117,7 @@ void main() {
               photoTotal: 18240,
               docTotal: 1206,
               debug: _debug,
+              now: DateTime(2026, 12, 10, 8, 15),
             ),
           ),
           scale: scale,
@@ -119,10 +133,17 @@ void main() {
           });
         }
         expect(err, isNull, reason: 'overflow at ${width.toInt()}dp, text x$scale');
-        for (final k in ['photos', 'drive', 'licence', 'money', 'computer', 'storage', 'shortcuts']) {
+        for (final k in ['greeting', 'photos', 'drive', 'licence', 'money', 'modules', 'computer', 'storage', 'shortcuts']) {
           expect(find.byKey(ValueKey('widget-$k')), findsOneWidget, reason: k);
         }
-        expect(find.text('Active'), findsOneWidget);
+        expect(find.textContaining('Good morning, Raghu'), findsOneWidget);
+        expect(find.textContaining('Active'), findsOneWidget);
+        expect(find.text('21 Sep 2027'), findsOneWidget);
+        expect(find.text('K-7F3A21'), findsOneWidget);
+        expect(find.text('192.168.1.20'), findsOneWidget);
+        expect(find.text('2 Sep 2026'), findsOneWidget);
+        expect(find.text('Profile pictures'), findsOneWidget);
+        expect(find.byKey(const ValueKey('module-notes')), findsOneWidget);
         expect(find.textContaining('284 days left'), findsOneWidget);
         expect(find.text('Pay'), findsOneWidget);
         expect(find.textContaining('Windows 11 Pro'), findsOneWidget);
@@ -155,13 +176,36 @@ void main() {
     expect(find.byKey(const ValueKey('widget-photos')), findsNothing);
     expect(find.byKey(const ValueKey('widget-drive')), findsNothing);
     expect(find.text('Vault'), findsNothing);
-    expect(find.text('Notes'), findsOneWidget);
+    expect(find.text('Notes'), findsWidgets);
+    expect(find.byKey(const ValueKey('module-loans')), findsNothing);
+  });
+
+  test('the greeting follows the time of day', () {
+    expect(dayPartOf(5), DayPart.morning);
+    expect(dayPartOf(11), DayPart.morning);
+    expect(dayPartOf(12), DayPart.afternoon);
+    expect(dayPartOf(16), DayPart.afternoon);
+    expect(dayPartOf(17), DayPart.evening);
+    expect(dayPartOf(20), DayPart.evening);
+    expect(dayPartOf(21), DayPart.night);
+    expect(dayPartOf(0), DayPart.night);
+    expect(dayPartOf(4), DayPart.night);
+    expect(greetingOf(DayPart.night), 'Good night');
+  });
+
+  test('dates read in both shapes the server writes', () {
+    expect(homeDay('2027-09-21'), '21 Sep 2027');
+    expect(homeDay('21-09-2027'), '21 Sep 2027');
+    expect(homeDay('02-09-2026, 9:12 AM'), '2 Sep 2026');
+    expect(homeDay(null), '');
   });
 
   test('storage splits into photos, drive and the rest', () {
     final s = StorageSplit.of(_debug['storage'] as Map<String, dynamic>)!;
     expect(s.used, 588 * _gb);
-    expect(s.other, 68 * _gb);
+    expect(s.other, 68 * _gb - 2 * 1048576);
+    expect(s.photoFiles, 18240);
+    expect(s.database, isNull, reason: 'only admins are sent the database size');
     expect(StorageSplit.of(null), isNull);
     expect(StorageSplit.of({'disk': {'total': 0, 'free': 0}}), isNull);
   });

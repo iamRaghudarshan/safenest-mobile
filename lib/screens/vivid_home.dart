@@ -488,9 +488,9 @@ extension on _VividHomeState {
     // behind [kAuroraHome] and is not reachable in the app.
     if (!kAuroraHome) {
       return AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
+        value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
         child: Scaffold(
-          backgroundColor: const Color(0xFFF6F1FF),
+          backgroundColor: const Color(0xFF2D2A7A),
           body: RefreshIndicator(
             onRefresh: () async {
               await Future.wait([
@@ -514,7 +514,7 @@ extension on _VividHomeState {
                 onOpenFiles: widget.onOpenFiles,
               ),
               // Clear of the floating bar, which sits over the bottom of the page.
-              const ColoredBox(color: Color(0xFFE3F3FF), child: SizedBox(height: 84)),
+              const ColoredBox(color: Color(0xFF2D2A7A), child: SizedBox(height: 84)),
             ]),
           ),
         ),

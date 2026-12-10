@@ -87,7 +87,7 @@ void main() {
     expect(find.byKey(const ValueKey('home-search')), findsOneWidget);
     expect(find.byKey(const ValueKey('widget-photos')), findsOneWidget);
     expect(find.byKey(const ValueKey('widget-drive')), findsOneWidget);
-    expect(find.text('12,480'), findsOneWidget);
+    expect(find.text('12,480 photos'), findsOneWidget);
     expect(find.text('Recent media'), findsNothing);
     expect(find.byKey(const ValueKey('widget-money')), findsOneWidget);
     expect(find.byKey(const ValueKey('widget-storage')), findsOneWidget);
