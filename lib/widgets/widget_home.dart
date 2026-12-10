@@ -459,7 +459,12 @@ class _Tag extends StatelessWidget {
           child: Icon(icon, size: 13, color: iconColour),
         ),
         const SizedBox(width: 6),
-        Text(text, style: _label.copyWith(color: dark ? const Color(0xFF3A2300) : Colors.white)),
+        Flexible(
+          child: Text(text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _label.copyWith(color: dark ? const Color(0xFF3A2300) : Colors.white)),
+        ),
       ]);
 }
 
@@ -942,11 +947,20 @@ class _StorageWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     const ink = Color(0xFF1B1640), mute = Color(0xFF6A6290);
     final s = split;
-    Widget row(Color c, String k, num v) => Row(children: [
-          Text('● ', style: TextStyle(color: c, fontSize: 12)),
-          Expanded(child: Text(k, style: const TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w700))),
-          Text(_bytes(v), style: const TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w700)),
-        ]);
+    // Shrinks as one line rather than spilling past the card with a wide font.
+    Widget row(Color c, String k, num v) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: '● ', style: TextStyle(color: c)),
+              TextSpan(text: '$k  '),
+              TextSpan(text: _bytes(v), style: const TextStyle(fontWeight: FontWeight.w800)),
+            ]),
+            maxLines: 1,
+            style: const TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+        );
 
     return Container(
       key: const ValueKey('widget-storage'),
@@ -959,10 +973,20 @@ class _StorageWidget extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const Text('STORAGE', style: TextStyle(color: mute, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .3)),
+          const Flexible(
+            child: Text('STORAGE',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: mute, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .3)),
+          ),
           const Spacer(),
           if (s != null)
-            Text('${_bytes(s.total)} drive', style: const TextStyle(color: mute, fontSize: 12, fontWeight: FontWeight.w700)),
+            Flexible(
+              child: Text('${_bytes(s.total)} drive',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: mute, fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
         ]),
         const SizedBox(height: 6),
         if (s == null)

@@ -57,6 +57,9 @@ final _debug = <String, dynamic>{
 };
 
 Future<void> _useRealFont() async {
+  // CI has no Windows fonts and draws every glyph a full square wide; set
+  // NO_REAL_FONT=1 to see that here.
+  if (Platform.environment['NO_REAL_FONT'] != null) return;
   for (final path in [r'C:\Windows\Fonts\segoeui.ttf', r'C:\Windows\Fonts\arial.ttf']) {
     final f = File(path);
     if (!f.existsSync()) continue;
