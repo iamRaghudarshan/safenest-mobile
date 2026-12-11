@@ -274,18 +274,23 @@ class _VividHomeState extends State<VividHome> {
             ),
       ]..sort((x, y) => y.count.compareTo(x.count));
       if (albums.isNotEmpty) {
+        // The biggest album leads, because the one with the most photographs
+        // in it is the one somebody spent the most of a day on — but only one
+        // that HAS a cover. The biggest album with no cover led before, and
+        // Home's Photos card then showed the plain artwork while the owner
+        // had thousands of photos (reported 11 Dec 2026). No album with a
+        // cover: the newest photo below takes its place.
+        final withCover = albums.where((a) => (a.imageUrl ?? '').isNotEmpty);
         next = next.copyWith(
           albums: albums,
-          // The biggest album leads, because the one with the most photographs
-          // in it is the one somebody spent the most of a day on.
-          memory: albums.first,
+          memory: withCover.isEmpty ? null : withCover.first,
         );
       }
     } catch (_) {}
 
     // Nothing worth leading with? Fall back to the newest photograph, which
     // is never wrong and is always something of theirs.
-    if (next.memory == null) {
+    if ((next.memory?.imageUrl ?? '').isEmpty) {
       try {
         final g = await api.get('/api/gallery', {'limit': '1'});
         final items = (g is Map ? g['items'] : null) as List? ?? const [];

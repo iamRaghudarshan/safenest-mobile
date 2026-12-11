@@ -16,6 +16,7 @@
 /// the choice is kept in preferences under `home.widgets.hidden`.
 library;
 
+import 'connection_card.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -351,6 +352,10 @@ class WidgetHomeState extends State<WidgetHome> {
         onEdit: _editWidgets,
         onProfile: () => widget.onOpen?.call('profile'),
       ),
+      gap,
+      // How the phone reaches the computer: Wi-Fi (direct) or the internet.
+      // Folded to one line; tap to choose (connection_card.dart).
+      const ConnectionCard(),
       gap,
     ];
 
