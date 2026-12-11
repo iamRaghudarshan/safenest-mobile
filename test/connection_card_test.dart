@@ -1,6 +1,7 @@
 // "Connect to your computer" on Home: which line it shows, and the domain it names.
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:safenest/connect_route.dart';
 import 'package:safenest/widgets/connection_card.dart';
 
 void main() {
@@ -17,5 +18,11 @@ void main() {
     expect(hostLabel('https://safenesthub.in'), 'safenesthub.in');
     expect(hostLabel('https://safenest.raghudarshan.online'), 'safenest.raghudarshan.online');
     expect(hostLabel(null), 'your domain');
+  });
+
+  test('Wi-Fi chosen but not connected says why', () {
+    expect(wifiMissNote(NetKind.other), contains('mobile data'));
+    expect(wifiMissNote(NetKind.local), contains('same Wi-Fi'));
+    expect(wifiMissNote(NetKind.none), contains('no connection'));
   });
 }

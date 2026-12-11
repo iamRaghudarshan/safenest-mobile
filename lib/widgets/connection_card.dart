@@ -48,9 +48,20 @@ class ConnectionCard extends StatefulWidget {
   State<ConnectionCard> createState() => _ConnectionCardState();
 }
 
+/// Why "Directly through Wi-Fi" did not connect, in words the person can act on.
+String wifiMissNote(NetKind net) => switch (net) {
+      NetKind.local => "Couldn't find your computer on this Wi-Fi, so it's using the internet. "
+          'Check the phone is on the same Wi-Fi as the computer and the computer is on. '
+          'Some office or guest Wi-Fi blocks devices from seeing each other.',
+      NetKind.none => 'This phone has no connection right now.',
+      NetKind.other => "This phone isn't on Wi-Fi (it's on mobile data), so it's using the internet. "
+          'Join the same Wi-Fi as your computer to connect directly.',
+    };
+
 class _ConnectionCardState extends State<ConnectionCard> {
   bool _open = false;
   bool _busy = false;
+  String? _note;
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +94,9 @@ class _ConnectionCardState extends State<ConnectionCard> {
         ),
       ConnState.internet => (
           'Connected through the internet',
-          'Using $host',
+          session.directMode == DirectMode.always
+              ? 'Wi-Fi chosen · computer not found on this Wi-Fi'
+              : 'Using $host',
           const [Color(0xFF2563EB), _violet],
           Icons.public_rounded,
         ),
@@ -114,14 +127,24 @@ class _ConnectionCardState extends State<ConnectionCard> {
     }
 
     Future<void> choose(DirectMode m) async {
-      setState(() => _busy = true);
+      setState(() {
+        _busy = true;
+        _note = null;
+      });
+      String? note;
       try {
         await session.setDirectMode(m);
+        // Wi-Fi chosen but the computer did not answer on it: the route has
+        // quietly stayed on the internet, so say why instead of looking broken.
+        if (m == DirectMode.always && !session.connectedDirectly) {
+          note = wifiMissNote(await currentNetKind());
+        }
       } finally {
         if (mounted) {
           setState(() {
             _busy = false;
-            _open = false;
+            _note = note;
+            _open = note != null;
           });
         }
       }
@@ -204,6 +227,24 @@ class _ConnectionCardState extends State<ConnectionCard> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (_note != null)
+                    Container(
+                      key: const ValueKey('home-connection-note'),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF4E0),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFFD97706)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(_note!,
+                              style: const TextStyle(color: Color(0xFF7A4A06), fontSize: 11, height: 1.35)),
+                        ),
+                      ]),
+                    ),
                   _Choice(
                     key: const ValueKey('home-connection-wifi'),
                     chosen: wifiChosen,
