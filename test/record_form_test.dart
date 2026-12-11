@@ -58,7 +58,7 @@ const _writableFields = <String, List<String>>{
     'notify_push', 'notify_email', 'is_done'
   ],
   'todos': ['title', 'priority', 'due_date', 'status', 'recurrence'],
-  'cards': ['bank', 'last4', 'credit_limit', 'billing_day', 'due_date'],
+  'cards': ['bank', 'last4', 'credit_limit', 'billing_day', 'due_date', 'statement_amount'],
   'loans': [
     'lender', 'loan_type', 'principal', 'interest_rate', 'emi',
     'tenure_months', 'outstanding', 'start_date', 'next_due_date', 'status',

@@ -101,6 +101,13 @@ class CardFace extends StatelessWidget {
         : null;
     final dueDay = card['due_day'] is num ? (card['due_day'] as num).toInt() : null;
     final limit = _money(card['credit_limit']);
+    // The bill date is its own day (the server says null when it is not
+    // known), and this month's bill amount when one has been entered.
+    final billDay = card['bill_day'] is num ? (card['bill_day'] as num).toInt() : null;
+    final bill = _money(card['statement_amount']);
+    num? asNum(dynamic v) => v is num ? v : num.tryParse('${v ?? ''}');
+    final lim = asNum(card['credit_limit']), amt = asNum(card['statement_amount']);
+    final usedShare = (lim != null && lim > 0 && amt != null && amt > 0) ? amt / lim : null;
 
     return GestureDetector(
       onTap: onTap,
@@ -198,10 +205,34 @@ class CardFace extends StatelessWidget {
                           : '${card['next_due_fmt'] ?? '${ordinal(dueDay)} monthly'}',
                     ),
                   ),
+                  if (billDay != null) ...[
+                    Expanded(child: _field('Bill date', '${ordinal(billDay)} monthly')),
+                  ],
                   if (limit.isNotEmpty)
-                    _field('Limit', limit, right: true),
+                    _field(bill.isNotEmpty ? 'This bill' : 'Limit',
+                        bill.isNotEmpty ? bill : limit,
+                        right: true),
                 ],
               ),
+              // How much of the limit this bill uses — under 30% is what a
+              // credit score likes, so the bar turns amber past it.
+              if (usedShare != null) ...[
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: usedShare.clamp(0.0, 1.0),
+                    minHeight: 5,
+                    backgroundColor: Colors.white.withValues(alpha: 0.25),
+                    valueColor: AlwaysStoppedAnimation(
+                        usedShare > 0.30 ? const Color(0xFFFBBF24) : Colors.white),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text('${(usedShare * 100).round()}% of the $limit limit used',
+                    style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.85), fontSize: 11)),
+              ],
               if (onPay != null) ...[
                 const SizedBox(height: 12),
                 Container(

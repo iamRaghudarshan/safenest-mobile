@@ -43,6 +43,7 @@ import '../widgets/sn_menu.dart';
 import '../widgets/sn_name_dialog.dart';
 import '../widgets/sn_pickers.dart';
 import '../widgets/smart_tips.dart';
+import '../widgets/cards_overview.dart';
 
 class ModuleListScreen extends StatefulWidget {
   const ModuleListScreen({
@@ -329,7 +330,25 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
           },
         );
       case 'cards':
-        return BestCardTip(key: const ValueKey('best-card'), load: () => get('/api/cards/best'), version: _rows);
+        // Design v1 (11 Dec 2026): this month, next bills, the month strip,
+        // the card to buy with today and tips, all from one server call.
+        Map<String, dynamic>? row(int id) {
+          final r = _rows.where((x) => '${x['id']}' == '$id');
+          return r.isEmpty ? null : r.first;
+        }
+        return CardsOverview(
+          key: const ValueKey('cards-overview-host'),
+          load: () => get('/api/cards/overview'),
+          version: _rows,
+          onPay: (id) {
+            final r = row(id);
+            if (r != null) _pay(r, paid: true);
+          },
+          onOpen: (id) {
+            final r = row(id);
+            if (r != null) _openSheet(r);
+          },
+        );
     }
     return null;
   }

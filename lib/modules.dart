@@ -186,7 +186,8 @@ const kModules = <ModuleSpec>[
     amountField: 'credit_limit',
     dateField: 'next_due_fmt',
     blurb: 'Credit cards and what is due',
-    // Exactly cards.py's FIELDS, and no more. `statement_amount` and `status`
+    // Exactly cards.py's FIELDS, and no more. (`statement_amount` is accepted
+    // again from 11 Dec 2026 — cards.py FIELDS now lists it.) `statement_amount` and `status`
     // were both offered here and neither is accepted by the endpoint — they were
     // dropped on the floor, so typing a statement amount appeared to work and
     // then the value was simply gone.
@@ -198,9 +199,12 @@ const kModules = <ModuleSpec>[
           required: true, masterType: 'bank'),
       ModuleField('last4', 'Last 4 digits', FieldKind.text),
       ModuleField('credit_limit', 'Limit', FieldKind.money),
-      ModuleField('billing_day', 'Billing day', FieldKind.number,
-          hint: 'Day of the month the bill is generated'),
-      ModuleField('due_date', 'Due date', FieldKind.date),
+      // Two different days on a real card: the statement (bill) is made on
+      // one and must be paid about twenty days later, on the other.
+      ModuleField('billing_day', 'Bill date (day of month)', FieldKind.number,
+          hint: 'On your statement as "Statement date", e.g. 3'),
+      ModuleField('due_date', 'Payment due date', FieldKind.date),
+      ModuleField('statement_amount', "This month's bill", FieldKind.money),
     ],
   ),
   ModuleSpec(
