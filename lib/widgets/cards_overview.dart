@@ -263,28 +263,12 @@ class _Summary extends StatelessWidget {
   return ('in $d days', _ok, const Color(0xFFE3F5EC));
 }
 
-class _Logo extends StatelessWidget {
-  const _Logo(this.bank);
-  final String bank;
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const _wdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  @override
-  Widget build(BuildContext context) {
-    final g = gradientFor(bank);
-    final short = bank.trim().isEmpty ? 'CARD' : bank.trim().split(' ').first;
-    return Container(
-      width: 42,
-      height: 28,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
-        gradient: LinearGradient(colors: g),
-      ),
-      child: Text(short.length > 5 ? short.substring(0, 5) : short,
-          style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)),
-    );
-  }
-}
-
+/// Design C (11 Dec 2026): each unpaid bill is a ticket — the due date big on
+/// its bank's colour on the left, the card, amount and its own Mark paid on
+/// the right — so every date reads at a glance.
 class _NextDue extends StatelessWidget {
   const _NextDue({required this.rows, required this.onPay, required this.onOpen});
   final List<Map> rows;
@@ -294,74 +278,115 @@ class _NextDue extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    Widget row(Map r) {
+    Widget ticket(Map r, int i) {
+      final id = _n(r['id']).toInt();
       final days = _n(r['days']).toInt();
       final (label, fg, bg) = _daysPill(days);
+      final g = gradientFor('${r['bank'] ?? ''}');
+      final due = DateTime.tryParse('${r['due']}');
       final bill = r['bill_fmt'];
-      return InkWell(
-        onTap: () => onOpen(_n(r['id']).toInt()),
-        child: Row(children: [
-          _Logo('${r['bank'] ?? ''}'),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${r['name']}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-              Text('Due ${r['due_fmt']}${bill != null ? ' · bill was $bill' : ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
-            ]),
-          ),
-          const SizedBox(width: 8),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(r['amount'] == null ? '—' : inr(_n(r['amount'])),
-                style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                    fontFeatures: [FontFeature.tabularFigures()])),
-            const SizedBox(height: 2),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
-              child: Text(label,
-                  style: TextStyle(color: fg, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      final white = TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 10.5);
+      return Padding(
+        padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+        child: Material(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: ValueKey('cards-ticket-$id'),
+            onTap: () => onOpen(id),
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+              ),
+              child: IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  // The date stub, in the bank's colour.
+                  Container(
+                    width: 78,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                          begin: Alignment.topLeft, end: Alignment.bottomRight, colors: g),
+                    ),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Text(due == null ? '' : _months[due.month - 1].toUpperCase(),
+                          style: white.copyWith(letterSpacing: 1.2)),
+                      Text(due == null ? '—' : '${due.day}',
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, height: 1.05)),
+                      Text(due == null ? '' : _wdays[due.weekday - 1],
+                          style: white.copyWith(fontWeight: FontWeight.w700, fontSize: 11)),
+                    ]),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Expanded(
+                            child: Text('${r['name']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+                            child: Text(label,
+                                style: TextStyle(color: fg, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                          ),
+                        ]),
+                        const SizedBox(height: 2),
+                        Text(bill != null ? 'Bill was $bill' : 'Due ${r['due_fmt']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+                        const SizedBox(height: 6),
+                        Row(children: [
+                          Expanded(
+                            child: Text(
+                              r['amount'] == null ? 'Amount not added' : inr(_n(r['amount'])),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: r['amount'] == null
+                                  ? TextStyle(fontSize: 12, color: cs.onSurfaceVariant)
+                                  : const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 17,
+                                      fontFeatures: [FontFeature.tabularFigures()]),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          FilledButton(
+                            key: i == 0 ? const ValueKey('cards-next-pay') : null,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: g.last,
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                            ),
+                            onPressed: () => onPay(id),
+                            child: const Text('Mark paid'),
+                          ),
+                        ]),
+                      ]),
+                    ),
+                  ),
+                ]),
+              ),
             ),
-          ]),
-        ]),
+          ),
+        ),
       );
     }
 
-    final first = rows.first;
-    return _Box(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        row(first),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(
-            child: FilledButton(
-              key: const ValueKey('cards-next-pay'),
-              style: FilledButton.styleFrom(
-                  backgroundColor: _brand, visualDensity: VisualDensity.compact),
-              onPressed: () => onPay(_n(first['id']).toInt()),
-              child: const Text('Mark as paid'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(
-                foregroundColor: _brand, visualDensity: VisualDensity.compact),
-            onPressed: () => onOpen(_n(first['id']).toInt()),
-            child: const Text('Open card'),
-          ),
-        ]),
-        for (final r in rows.skip(1).take(1)) ...[
-          Divider(height: 20, color: cs.outlineVariant.withValues(alpha: 0.6)),
-          row(r),
-        ],
-      ]),
+    return Column(
+      key: const ValueKey('cards-next'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [for (var i = 0; i < rows.length && i < 3; i++) ticket(rows[i], i)],
     );
   }
 }
