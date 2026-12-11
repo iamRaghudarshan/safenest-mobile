@@ -48,20 +48,178 @@ class ConnectionCard extends StatefulWidget {
   State<ConnectionCard> createState() => _ConnectionCardState();
 }
 
-/// Why "Directly through Wi-Fi" did not connect, in words the person can act on.
-String wifiMissNote(NetKind net) => switch (net) {
-      NetKind.local => "Couldn't find your computer on this Wi-Fi, so it's using the internet. "
-          'Check the phone is on the same Wi-Fi as the computer and the computer is on. '
-          'Some office or guest Wi-Fi blocks devices from seeing each other.',
-      NetKind.none => 'This phone has no connection right now.',
-      NetKind.other => "This phone isn't on Wi-Fi (it's on mobile data), so it's using the internet. "
-          'Join the same Wi-Fi as your computer to connect directly.',
-    };
+/// Switch to "Directly through Wi-Fi" and, if that does not connect, find out
+/// why. Returns null when it connected, else the reason for the alert.
+///
+/// Before blaming the network it asks the computer, over the internet, for its
+/// addresses again and tries once more: the commonest real cause at home is
+/// that the router gave the computer a new address since the phone last asked.
+/// Then it looks at the phone's network and tries the address itself, with a
+/// longer wait than the route switch allows, so the reason is observed rather
+/// than guessed. Every step is injected, so each path has a test.
+Future<WifiMiss?> connectThroughWifi({
+  required Future<void> Function() chooseWifi,
+  required bool Function() connected,
+  required Future<void> Function() refreshAddresses,
+  required Future<void> Function() reevaluate,
+  required Future<NetKind> Function() netKind,
+  required Future<LanCheck> Function() checkComputer,
+}) async {
+  await chooseWifi();
+  if (connected()) return null;
+  final net = await netKind();
+  if (net == NetKind.local) {
+    await refreshAddresses();
+    await reevaluate();
+    if (connected()) return null;
+  }
+  final lan = net == NetKind.local ? await checkComputer() : LanCheck.unreachable;
+  if (lan == LanCheck.ok) {
+    // It answered on the slower second look: a sleepy radio, not a fault.
+    await reevaluate();
+    if (connected()) return null;
+  }
+  return diagnoseWifi(net: net, lan: lan);
+}
+
+enum WifiAlertChoice { retry, internet }
+
+/// The alert shown when "Directly through Wi-Fi" did not connect.
+Future<WifiAlertChoice?> showWifiAlert(BuildContext context, WifiAdvice advice,
+        {String computerWifi = '', String computerAddress = ''}) =>
+    showDialog<WifiAlertChoice>(
+      context: context,
+      useRootNavigator: true,
+      builder: (_) => WifiAlert(
+          advice: advice, computerWifi: computerWifi, computerAddress: computerAddress),
+    );
+
+class WifiAlert extends StatelessWidget {
+  const WifiAlert(
+      {super.key, required this.advice, this.computerWifi = '', this.computerAddress = ''});
+  final WifiAdvice advice;
+  final String computerWifi;
+  final String computerAddress;
+
+  @override
+  Widget build(BuildContext context) {
+    final addr = computerAddress.replaceFirst(RegExp(r'^https?://'), '');
+    return Dialog(
+      key: const ValueKey('wifi-alert'),
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const _Badge(colours: [Color(0xFFF59E0B), Color(0xFFD97706)], icon: Icons.wifi_off_rounded),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(advice.title,
+                    style: const TextStyle(color: _ink, fontSize: 16, fontWeight: FontWeight.w800, height: 1.25)),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            Text(advice.why, style: const TextStyle(color: _soft, fontSize: 13, height: 1.4)),
+            const SizedBox(height: 12),
+            for (var i = 0; i < advice.steps.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(color: Color(0xFFEEEAFB), shape: BoxShape.circle),
+                    child: Text('${i + 1}',
+                        style: const TextStyle(color: _violet, fontSize: 11, fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(advice.steps[i],
+                        style: const TextStyle(color: _ink, fontSize: 12.5, height: 1.4)),
+                  ),
+                ]),
+              ),
+            if (computerWifi.isNotEmpty || addr.isNotEmpty)
+              Container(
+                key: const ValueKey('wifi-alert-computer'),
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5F3FF),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('YOUR COMPUTER',
+                      style: TextStyle(color: _soft, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
+                  const SizedBox(height: 4),
+                  if (computerWifi.isNotEmpty)
+                    _InfoLine(icon: Icons.wifi_rounded, text: 'Wi-Fi: $computerWifi'),
+                  if (addr.isNotEmpty)
+                    _InfoLine(icon: Icons.computer_rounded, text: 'Address: $addr'),
+                ]),
+              ),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(
+                child: TextButton(
+                  key: const ValueKey('wifi-alert-internet'),
+                  onPressed: () => Navigator.of(context).pop(WifiAlertChoice.internet),
+                  child: const Text('Use internet'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('wifi-alert-retry'),
+                  style: FilledButton.styleFrom(backgroundColor: _violet),
+                  onPressed: () => Navigator.of(context).pop(WifiAlertChoice.retry),
+                  child: const Text('Try again'),
+                ),
+              ),
+            ]),
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Until then the app keeps working through the internet, and it '
+                'switches to Wi-Fi by itself once your computer can be reached.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _soft, fontSize: 10.5, height: 1.35),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Row(children: [
+          Icon(icon, size: 14, color: _violet),
+          const SizedBox(width: 6),
+          Expanded(
+            child: SelectableText(text,
+                style: const TextStyle(color: _ink, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      );
+}
 
 class _ConnectionCardState extends State<ConnectionCard> {
   bool _open = false;
   bool _busy = false;
-  String? _note;
 
   @override
   Widget build(BuildContext context) {
@@ -127,26 +285,46 @@ class _ConnectionCardState extends State<ConnectionCard> {
     }
 
     Future<void> choose(DirectMode m) async {
-      setState(() {
-        _busy = true;
-        _note = null;
-      });
-      String? note;
+      setState(() => _busy = true);
+      WifiMiss? miss;
       try {
-        await session.setDirectMode(m);
-        // Wi-Fi chosen but the computer did not answer on it: the route has
-        // quietly stayed on the internet, so say why instead of looking broken.
-        if (m == DirectMode.always && !session.connectedDirectly) {
-          note = wifiMissNote(await currentNetKind());
+        if (m == DirectMode.always) {
+          miss = await connectThroughWifi(
+            chooseWifi: () => session.setDirectMode(m),
+            connected: () => session.connectedDirectly,
+            refreshAddresses: () => session.fetchConnectInfo(force: true),
+            reevaluate: session.reevaluateRoute,
+            netKind: currentNetKind,
+            checkComputer: () async {
+              final info = session.connectInfo;
+              if (info == null) return LanCheck.noAddress;
+              return checkLan(info.lan, info, timeout: const Duration(seconds: 3));
+            },
+          );
+        } else {
+          await session.setDirectMode(m);
         }
       } finally {
         if (mounted) {
           setState(() {
             _busy = false;
-            _note = note;
-            _open = note != null;
+            _open = false;
           });
         }
+      }
+      if (miss == null || !mounted) return;
+      final info = session.connectInfo;
+      final pick = await showWifiAlert(
+        this.context,
+        wifiAdvice(miss, computerWifi: info?.wifi ?? '', lanUrl: info?.lan ?? ''),
+        computerWifi: info?.wifi ?? '',
+        computerAddress: info?.lan ?? '',
+      );
+      if (!mounted) return;
+      if (pick == WifiAlertChoice.retry) {
+        await choose(DirectMode.always);
+      } else if (pick == WifiAlertChoice.internet) {
+        await choose(DirectMode.never);
       }
     }
 
@@ -227,24 +405,6 @@ class _ConnectionCardState extends State<ConnectionCard> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (_note != null)
-                    Container(
-                      key: const ValueKey('home-connection-note'),
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF4E0),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFFD97706)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(_note!,
-                              style: const TextStyle(color: Color(0xFF7A4A06), fontSize: 11, height: 1.35)),
-                        ),
-                      ]),
-                    ),
                   _Choice(
                     key: const ValueKey('home-connection-wifi'),
                     chosen: wifiChosen,

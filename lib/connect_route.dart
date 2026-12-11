@@ -76,6 +76,7 @@ class ConnectInfo {
     required this.public,
     required this.serverId,
     required this.lanKey,
+    this.wifi = '',
   });
 
   /// `http://192.168.x.y:port`, or '' — always a PRIVATE address.
@@ -85,6 +86,10 @@ class ConnectInfo {
   final String public;
   final String serverId;
   final List<int> lanKey;
+
+  /// The Wi-Fi network the computer is on ("PTSPL_WAP 2"), or '' — shown in
+  /// the "couldn't connect through Wi-Fi" alert. Display only, never trusted.
+  final String wifi;
 
   /// Validates as it parses: anything that could route the token somewhere it
   /// must not go is dropped here, so no later code has to remember to check.
@@ -103,6 +108,7 @@ class ConnectInfo {
       public: cleanPublicAddress('${j['public'] ?? ''}'),
       serverId: sid,
       lanKey: List.unmodifiable(key),
+      wifi: '${j['wifi'] ?? ''}'.trim(),
     );
   }
 
@@ -111,6 +117,7 @@ class ConnectInfo {
         'public': public,
         'server_id': serverId,
         'lan_key': base64.encode(lanKey),
+        if (wifi.isNotEmpty) 'wifi': wifi,
       };
 
   @override
@@ -119,10 +126,11 @@ class ConnectInfo {
       other.lan == lan &&
       other.public == public &&
       other.serverId == serverId &&
+      other.wifi == wifi &&
       listEquals(other.lanKey, lanKey);
 
   @override
-  int get hashCode => Object.hash(lan, public, serverId, Object.hashAll(lanKey));
+  int get hashCode => Object.hash(lan, public, serverId, wifi, Object.hashAll(lanKey));
 }
 
 String _trimSlash(String s) => s.trim().replaceAll(RegExp(r'/+$'), '');
@@ -247,8 +255,37 @@ typedef LanProbe = Future<bool> Function(String lanUrl, ConnectInfo info);
 ///
 /// Sends NO Authorization header — the token is what this protects. Any
 /// failure (timeout, refusal, wrong id, wrong MAC, a non-private address) is
-/// simply "no".
+/// simply "no". [checkLan] says which failure it was.
 Future<bool> proveLan(
+  String lanUrl,
+  ConnectInfo info, {
+  Duration timeout = kProveTimeout,
+  http.Client Function()? client,
+  List<int>? nonce,
+}) async =>
+    await checkLan(lanUrl, info, timeout: timeout, client: client, nonce: nonce) ==
+    LanCheck.ok;
+
+/// What happened when the phone tried the computer's Wi-Fi address.
+enum LanCheck {
+  /// It answered, and proved it is this computer.
+  ok,
+
+  /// No usable address to try.
+  noAddress,
+
+  /// Nothing answered: a different network, Wi-Fi that keeps devices apart,
+  /// the computer asleep or off, or its firewall.
+  unreachable,
+
+  /// Something answered at that address but it is not this computer — most
+  /// often the computer's address changed and another device now has it.
+  notThisComputer,
+}
+
+/// The same proof as [proveLan], reporting which way it failed so the app can
+/// say something more useful than "it did not work".
+Future<LanCheck> checkLan(
   String lanUrl,
   ConnectInfo info, {
   Duration timeout = kProveTimeout,
@@ -256,25 +293,122 @@ Future<bool> proveLan(
   List<int>? nonce,
 }) async {
   final base = cleanLanAddress(lanUrl);
-  if (base.isEmpty) return false;
+  if (base.isEmpty) return LanCheck.noAddress;
   final n = nonce ?? freshNonce();
   final c = (client ?? http.Client.new)();
+  final http.Response res;
   try {
-    final res = await c
+    res = await c
         .post(Uri.parse('$base/api/connect/prove'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'nonce': base64.encode(n)}))
         .timeout(timeout);
-    if (res.statusCode != 200) return false;
-    final j = jsonDecode(res.body);
-    if (j is! Map || '${j['server_id']}' != info.serverId) return false;
-    final mac = base64.decode('${j['mac'] ?? ''}');
-    return constantTimeEquals(mac, proofMac(info.lanKey, n, info.serverId));
   } catch (_) {
-    return false;
-  } finally {
     c.close();
+    return LanCheck.unreachable;
   }
+  c.close();
+  try {
+    if (res.statusCode != 200) return LanCheck.notThisComputer;
+    final j = jsonDecode(res.body);
+    if (j is! Map || '${j['server_id']}' != info.serverId) return LanCheck.notThisComputer;
+    final mac = base64.decode('${j['mac'] ?? ''}');
+    return constantTimeEquals(mac, proofMac(info.lanKey, n, info.serverId))
+        ? LanCheck.ok
+        : LanCheck.notThisComputer;
+  } catch (_) {
+    return LanCheck.notThisComputer;
+  }
+}
+
+// --- why Wi-Fi did not connect --------------------------------------------
+
+/// The reason, decided from facts the phone can observe.
+enum WifiMiss {
+  /// On mobile data, not Wi-Fi.
+  mobileData,
+
+  /// No network at all.
+  noConnection,
+
+  /// The computer has not told the phone its Wi-Fi address (an older version
+  /// on the computer, or it has no Wi-Fi/LAN address).
+  noAddress,
+
+  /// On Wi-Fi, but the computer did not answer there.
+  unreachable,
+
+  /// Something else answered at the computer's address.
+  notThisComputer,
+}
+
+/// Pure, so every branch has a test.
+WifiMiss diagnoseWifi({required NetKind net, required LanCheck lan}) {
+  if (net == NetKind.none) return WifiMiss.noConnection;
+  if (net == NetKind.other) return WifiMiss.mobileData;
+  return switch (lan) {
+    LanCheck.noAddress => WifiMiss.noAddress,
+    LanCheck.notThisComputer => WifiMiss.notThisComputer,
+    // `ok` here means it answered on a second look after the route had
+    // already given up — treat as the transient "did not answer" case.
+    LanCheck.unreachable || LanCheck.ok => WifiMiss.unreachable,
+  };
+}
+
+/// What the alert says: a title, one sentence of why, and what to do, in order.
+@immutable
+class WifiAdvice {
+  const WifiAdvice(this.title, this.why, this.steps);
+  final String title;
+  final String why;
+  final List<String> steps;
+}
+
+/// [computerWifi] is the network name the computer reported, when it did.
+WifiAdvice wifiAdvice(WifiMiss miss, {String computerWifi = '', String lanUrl = ''}) {
+  final net = computerWifi.isEmpty ? 'the same Wi-Fi as your computer' : '“$computerWifi”';
+  final addr = lanUrl.replaceFirst(RegExp(r'^https?://'), '');
+  return switch (miss) {
+    WifiMiss.mobileData => WifiAdvice(
+        'This phone is on mobile data',
+        'A direct connection only works when the phone and the computer are on the same Wi-Fi.',
+        ['Turn on Wi-Fi on this phone and join $net.', 'Then tap Try again.'],
+      ),
+    WifiMiss.noConnection => const WifiAdvice(
+        'No connection on this phone',
+        'The phone is not on Wi-Fi or mobile data right now.',
+        ['Turn on Wi-Fi and join the same network as your computer.', 'Then tap Try again.'],
+      ),
+    WifiMiss.noAddress => const WifiAdvice(
+        "Your computer hasn't shared its Wi-Fi address",
+        'The phone does not yet know where to find the computer on your Wi-Fi.',
+        [
+          'Make sure the computer is connected to Wi-Fi or a network cable, not only to a mobile hotspot or VPN.',
+          'Update SafeNest on the computer to the latest version, then tap Try again.',
+        ],
+      ),
+    WifiMiss.unreachable => WifiAdvice(
+        "Couldn't find your computer on this Wi-Fi",
+        addr.isEmpty
+            ? 'The phone is on Wi-Fi, but your computer did not answer on it.'
+            : 'The phone is on Wi-Fi, but your computer did not answer at $addr.',
+        [
+          'Join $net on this phone. Many routers have two networks (2.4 GHz and 5 GHz, or a guest network); it must be the same one.',
+          'Check the computer is switched on, awake, and SafeNest is running.',
+          'Office, hotel and guest Wi-Fi often stop devices seeing each other. There, use the internet instead.',
+        ],
+      ),
+    WifiMiss.notThisComputer => WifiAdvice(
+        'A different device answered',
+        addr.isEmpty
+            ? "Your computer's Wi-Fi address seems to have changed."
+            : "Something at $addr answered, but it isn't your computer. Its Wi-Fi address has probably changed.",
+        [
+          'Tap Try again — the phone will ask the computer for its new address over the internet.',
+          'If it keeps happening, give the computer a fixed address in your router settings.',
+        ],
+      ),
+  };
 }
 
 /// The first candidate that proves, or null.

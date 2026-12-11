@@ -228,6 +228,43 @@ void main() {
       expect(await http.runWithClient(() => proveLan('http://8.8.8.8', kInfo), () => c), isFalse);
       expect(asked, 0);
     });
+
+    // checkLan is the same proof, naming the failure for the "couldn't connect
+    // through Wi-Fi" alert.
+    test('checkLan names each outcome', () async {
+      Future<LanCheck> check(_Lan lan, [ConnectInfo? info]) =>
+          http.runWithClient(() => checkLan(kLan, info ?? kInfo), _Net(lan: lan).client);
+      expect(await check(_Lan.real), LanCheck.ok);
+      expect(await check(_Lan.off), LanCheck.unreachable);
+      expect(await check(_Lan.impostor), LanCheck.notThisComputer);
+      final other = ConnectInfo(lan: kLan, public: kPublic, serverId: 'f' * 32, lanKey: kKey);
+      expect(await check(_Lan.real, other), LanCheck.notThisComputer);
+      expect(await checkLan('', kInfo), LanCheck.noAddress);
+      expect(await checkLan('http://8.8.8.8', kInfo), LanCheck.noAddress);
+    });
+
+    test('checkLan: a slow answer is unreachable, a 404 is not this computer', () async {
+      final slow = MockClient((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        return _json(200, {});
+      });
+      expect(
+          await http.runWithClient(
+              () => checkLan(kLan, kInfo, timeout: const Duration(milliseconds: 50)), () => slow),
+          LanCheck.unreachable);
+      final notFound = MockClient((_) async => http.Response('nope', 404));
+      expect(await http.runWithClient(() => checkLan(kLan, kInfo), () => notFound),
+          LanCheck.notThisComputer);
+    });
+
+    test('the computer\'s Wi-Fi name is carried and stored, and optional', () {
+      final j = {...kInfo.toJson(), 'wifi': ' PTSPL_WAP '};
+      final i = ConnectInfo.fromJson(j)!;
+      expect(i.wifi, 'PTSPL_WAP');
+      expect(ConnectInfo.fromJson(i.toJson()), i);
+      expect(ConnectInfo.fromJson(kInfo.toJson())!.wifi, '');
+      expect(kInfo.toJson().containsKey('wifi'), isFalse);
+    });
   });
 
   group('Session switching', () {
