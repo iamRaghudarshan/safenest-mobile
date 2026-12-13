@@ -23,6 +23,13 @@
 /// ORDER MATTERS: the order of the list is the page order of the PDF, which is
 /// why pages can be reordered and removed before saving and why that is not a
 /// nicety.
+///
+/// WHERE IT GOES AND IN WHAT FORM (13 Dec 2026). A scan started inside a
+/// folder is filed in that folder ([folderId]); it used to land at the top
+/// level whatever folder was open. It can be saved as one PDF — every page A4,
+/// made on the computer — or as one image per page. Pages can come from the
+/// camera or from the phone's gallery. Sending is scan_upload.dart, shared
+/// with Sync so a scan kept on the phone lands in the same place later.
 library;
 
 import 'dart:io';
@@ -34,20 +41,35 @@ import 'package:provider/provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../api.dart';
+import '../scan_upload.dart';
 import '../offline/store.dart';
 import '../masters.dart';
 import '../dates.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets/brand_button.dart';
+import '../widgets/sn_menu.dart';
 import '../widgets/sn_pickers.dart';
 
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key, this.initialPages});
+  const ScanScreen({
+    super.key,
+    this.initialPages,
+    this.folderId = 0,
+    this.folderName = '',
+    this.fromGallery = false,
+  });
 
   /// For tests — page image paths, so the screen can be laid out without a
   /// camera.
   final List<String>? initialPages;
+
+  /// The folder the scan was started in; 0 is the top level ("My files").
+  final int folderId;
+  final String folderName;
+
+  /// Open the phone's gallery first instead of the camera.
+  final bool fromGallery;
 
   @override
   State<ScanScreen> createState() => _ScanScreenState();
@@ -59,6 +81,7 @@ class _ScanScreenState extends State<ScanScreen> {
   List<String> _pages = [];
   String _category = 'other';
   DateTime? _expiry;
+  ScanFormat _format = ScanFormat.pdf;
   bool _busy = false;
   String? _error;
 
@@ -73,7 +96,7 @@ class _ScanScreenState extends State<ScanScreen> {
     // decided; making them tap a second button to start is a step with nothing
     // in it.
     if (widget.initialPages == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scan(gallery: widget.fromGallery));
     }
   }
 
@@ -95,12 +118,16 @@ class _ScanScreenState extends State<ScanScreen> {
     }
   }
 
-  Future<void> _scan() async {
+  Future<void> _scan({bool gallery = false}) async {
+    setState(() => _error = null);
     try {
       final got = await CunningDocumentScanner.getPictures(
         // The server refuses more than 30 and says so; stopping at the same
         // number means nobody scans 40 pages and is told afterwards.
         noOfPages: 30 - _pages.length,
+        // Gallery photos go through the same scanner: on Android the page is
+        // still found, straightened and cleaned up before it comes back.
+        scannerSource: gallery ? ScannerSource.gallery : ScannerSource.camera,
       );
       if (got == null || got.isEmpty) {
         // Cancelled. If there is nothing at all, leave — an empty scan screen
@@ -112,8 +139,11 @@ class _ScanScreenState extends State<ScanScreen> {
     } on CunningDocumentScannerException catch (e) {
       if (mounted) {
         setState(() => _error = e.message.contains('permission')
-            ? 'SafeNest has not been allowed to use the camera. '
-                'Settings → Privacy → Camera → SafeNest.'
+            ? (gallery
+                ? 'SafeNest has not been allowed to see your photos. '
+                    'Settings → Privacy → Photos → SafeNest.'
+                : 'SafeNest has not been allowed to use the camera. '
+                    'Settings → Privacy → Camera → SafeNest.')
             : 'The scanner could not start.');
       }
     } catch (_) {
@@ -121,6 +151,26 @@ class _ScanScreenState extends State<ScanScreen> {
     }
   }
 
+
+  /// "Add pages": the camera or the gallery.
+  Future<void> _addPages() => showSnMenu<void>(
+        context,
+        title: 'Add pages',
+        subtitle: '${30 - _pages.length} more can be added',
+        items: [
+          SnMenuItem(
+            label: 'Scan with the camera',
+            icon: Icons.photo_camera_outlined,
+            onTap: () => _scan(),
+          ),
+          SnMenuItem(
+            label: 'Choose from gallery',
+            icon: Icons.photo_library_outlined,
+            hint: 'Photos already on this phone',
+            onTap: () => _scan(gallery: true),
+          ),
+        ],
+      );
 
   /// Hold a scan on this phone until it can be sent.
   ///
@@ -189,7 +239,7 @@ class _ScanScreenState extends State<ScanScreen> {
         return;
       }
 
-      final fields = {
+      final form = {
         'title': title,
         'category': _category,
         'notes': _notes.text.trim(),
@@ -197,6 +247,13 @@ class _ScanScreenState extends State<ScanScreen> {
           'expiry_date':
               '${_expiry!.year}-${_expiry!.month.toString().padLeft(2, '0')}'
                   '-${_expiry!.day.toString().padLeft(2, '0')}',
+      };
+      // Kept with a queued scan so Sync sends it the same way, to the same
+      // folder (scan_upload.splitScanFields).
+      final queuedFields = {
+        ...form,
+        if (widget.folderId != 0) kScanFolderField: '${widget.folderId}',
+        kScanFormatField: scanFormatName(_format),
       };
 
       var queued = false;
@@ -207,14 +264,10 @@ class _ScanScreenState extends State<ScanScreen> {
           // "try there, then here", which is a different promise.
           throw const _KeepHere();
         }
-        await session.api.postMultipartFiles(
-          '/api/documents/scan',
-          fileField: 'files',
-          files: files,
-          fields: fields,
-        );
+        await uploadScan(session.api,
+            pages: files, form: form, folderId: widget.folderId, format: _format);
       } on _KeepHere {
-        await _queue(store, files, fields);
+        await _queue(store, files, queuedFields);
         queued = true;
       } on ApiError catch (e) {
         // A REFUSAL IS NOT AN OUTAGE -- the same rule the record modules use.
@@ -224,17 +277,17 @@ class _ScanScreenState extends State<ScanScreen> {
         if (e.status > 0) rethrow;
         // Could not REACH it, and they wanted the computer. Hold it rather
         // than lose it, and say which happened.
-        await _queue(store, files, fields);
+        await _queue(store, files, queuedFields);
         queued = true;
       }
 
       navigator.pop(true);
       messenger.showSnackBar(SnackBar(
-          content: Text(queued
-              ? 'Saved on this phone — ${files.length} '
-                  '${files.length == 1 ? "page" : "pages"}, send it with Sync'
-              : 'Saved — ${files.length} '
-                  '${files.length == 1 ? "page" : "pages"} in one document'),
+          content: Text(scanSavedMessage(
+              pages: files.length,
+              format: _format,
+              folderName: _whereName,
+              queued: queued)),
           duration: Duration(seconds: queued ? 4 : 2)));
     } on ApiError catch (e) {
       if (!mounted) return;
@@ -244,6 +297,9 @@ class _ScanScreenState extends State<ScanScreen> {
       });
     }
   }
+
+  String get _whereName =>
+      widget.folderId == 0 || widget.folderName.isEmpty ? 'My files' : widget.folderName;
 
   @override
   Widget build(BuildContext context) {
@@ -256,24 +312,35 @@ class _ScanScreenState extends State<ScanScreen> {
         actions: [
           if (_pages.isNotEmpty && _pages.length < 30)
             TextButton.icon(
-              onPressed: _busy ? null : _scan,
+              key: const ValueKey('scan-add-pages'),
+              onPressed: _busy ? null : _addPages,
               icon: const Icon(Icons.add_a_photo_outlined, size: 18),
               label: const Text('Add pages'),
             ),
         ],
       ),
       body: _pages.isEmpty
-          ? _Waiting(error: _error, onRetry: _scan)
+          ? _Waiting(
+              error: _error,
+              gallery: widget.fromGallery,
+              onRetry: () => _scan(gallery: widget.fromGallery),
+            )
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
               children: [
+                _SaveInto(name: _whereName, topLevel: widget.folderId == 0),
+                const SizedBox(height: 14),
                 Text(
                     '${_pages.length} '
-                    '${_pages.length == 1 ? "page" : "pages"} — saved as one PDF',
+                    '${_pages.length == 1 ? "page" : "pages"} — '
+                    '${_format == ScanFormat.pdf ? "saved as one PDF" : (_pages.length == 1 ? "saved as an image" : "saved as ${_pages.length} images")}',
                     style: const TextStyle(
                         fontSize: 15, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
-                Text('Drag to reorder. The order here is the order in the file.',
+                Text(
+                    _format == ScanFormat.pdf
+                        ? 'Drag to reorder. The order here is the order in the file.'
+                        : 'Drag to reorder. Each page is saved as its own image.',
                     style: theme.textTheme.bodySmall),
                 const SizedBox(height: 12),
 
@@ -309,6 +376,14 @@ class _ScanScreenState extends State<ScanScreen> {
                   ),
                 ),
 
+                const SizedBox(height: 16),
+                Text('Save as', style: theme.textTheme.bodySmall),
+                const SizedBox(height: 8),
+                _FormatChoice(
+                  value: _format,
+                  pages: _pages.length,
+                  onChanged: _busy ? null : (f) => setState(() => _format = f),
+                ),
                 const SizedBox(height: 18),
                 TextField(
                   controller: _title,
@@ -495,9 +570,10 @@ class _Page extends StatelessWidget {
 }
 
 class _Waiting extends StatelessWidget {
-  const _Waiting({required this.error, required this.onRetry});
+  const _Waiting({required this.error, required this.onRetry, this.gallery = false});
   final String? error;
   final VoidCallback onRetry;
+  final bool gallery;
 
   @override
   Widget build(BuildContext context) => ListView(children: [
@@ -522,7 +598,7 @@ class _Waiting extends StatelessWidget {
                   size: 34, color: Colors.white),
             ),
             const SizedBox(height: 18),
-            Text(error ?? 'Opening the camera…',
+            Text(error ?? (gallery ? 'Opening your photos…' : 'Opening the camera…'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     fontSize: 17, fontWeight: FontWeight.w700)),
@@ -530,8 +606,11 @@ class _Waiting extends StatelessWidget {
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 300),
               child: Text(
-                  'Hold the page in the frame — the edges are found for you, and '
-                  'you can add more pages before saving.',
+                  gallery
+                      ? 'Pick the photos of your document — you can add more '
+                          'pages before saving.'
+                      : 'Hold the page in the frame — the edges are found for you, and '
+                          'you can add more pages before saving.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: 13.5,
@@ -557,4 +636,112 @@ class _Waiting extends StatelessWidget {
 /// which happened. Two parallel routes would drift.
 class _KeepHere implements Exception {
   const _KeepHere();
+}
+
+/// The line shown once a scan is saved. Pure, so each case has a test.
+String scanSavedMessage({
+  required int pages,
+  required ScanFormat format,
+  required String folderName,
+  required bool queued,
+}) {
+  final what = format == ScanFormat.pdf
+      ? (pages == 1 ? 'a 1-page PDF' : 'a $pages-page PDF')
+      : (pages == 1 ? '1 image' : '$pages images');
+  return queued
+      ? 'Saved on this phone — $what for $folderName, sent on the next Sync'
+      : 'Saved $what in $folderName';
+}
+
+/// "Saving into: Bills" — where the scan will be filed.
+class _SaveInto extends StatelessWidget {
+  const _SaveInto({required this.name, required this.topLevel});
+  final String name;
+  final bool topLevel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const ValueKey('scan-save-into'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        Icon(topLevel ? Icons.home_outlined : Icons.folder_rounded,
+            size: 18, color: topLevel ? theme.colorScheme.onSurfaceVariant : const Color(0xFFE0A100)),
+        const SizedBox(width: 8),
+        Text('Saving into ', style: theme.textTheme.bodySmall),
+        Expanded(
+          child: Text(name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+        ),
+      ]),
+    );
+  }
+}
+
+/// PDF or separate images, each with one line saying what you get.
+class _FormatChoice extends StatelessWidget {
+  const _FormatChoice({required this.value, required this.pages, required this.onChanged});
+  final ScanFormat value;
+  final int pages;
+  final ValueChanged<ScanFormat>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(ScanFormat f, IconData icon, String title, String sub) {
+      final theme = Theme.of(context);
+      final on = value == f;
+      final tint = kModuleColours['documents']!;
+      return Expanded(
+        child: Material(
+          color: on ? tint.withValues(alpha: 0.08) : Colors.transparent,
+          borderRadius: BorderRadius.circular(13),
+          child: InkWell(
+            key: ValueKey('scan-format-${scanFormatName(f)}'),
+            borderRadius: BorderRadius.circular(13),
+            onTap: onChanged == null ? null : () => onChanged!(f),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(
+                    color: on ? tint : theme.colorScheme.outlineVariant, width: on ? 1.8 : 1.2),
+              ),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(icon, size: 20, color: on ? tint : theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title,
+                        style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: on ? tint : theme.colorScheme.onSurface)),
+                    const SizedBox(height: 2),
+                    Text(sub, style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5, height: 1.3)),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Equal heights, so the two choices read as a pair whatever wraps.
+    return IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      option(ScanFormat.pdf, Icons.picture_as_pdf_outlined, 'PDF',
+          pages == 1 ? 'One A4 page' : 'One file, every page A4'),
+      const SizedBox(width: 10),
+      option(ScanFormat.images, Icons.image_outlined, 'Images',
+          pages == 1 ? 'One JPG photo' : '$pages separate JPG photos'),
+    ]));
+  }
 }

@@ -29,6 +29,7 @@ import 'package:path/path.dart' as p;
 
 import '../api.dart';
 import '../memory/push.dart';
+import '../scan_upload.dart';
 import '../track/push.dart';
 import 'records.dart';
 import 'store.dart';
@@ -424,12 +425,21 @@ class SyncService extends ChangeNotifier {
           problems.add('The pages for "${f.title}" are no longer on this phone');
           continue;
         }
-        await _api().postMultipartFiles(
-          '/api/${f.module}/scan',
-          fileField: 'files',
-          files: parts,
-          fields: {for (final e in f.fields.entries) e.key: '${e.value}'},
-        );
+        if (f.module == 'documents') {
+          // The folder it was scanned in, and PDF or separate images — the
+          // same sending code as the scan screen, so a queued scan cannot
+          // land somewhere a direct one would not.
+          final s = splitScanFields(f.fields);
+          await uploadScan(_api(),
+              pages: parts, form: s.form, folderId: s.folderId, format: s.format);
+        } else {
+          await _api().postMultipartFiles(
+            '/api/${f.module}/scan',
+            fileField: 'files',
+            files: parts,
+            fields: {for (final e in f.fields.entries) e.key: '${e.value}'},
+          );
+        }
         await _store.fileConfirmed(f.id);
         // Only now. The upload is confirmed, so these are no longer the only
         // copy and the space can go back.

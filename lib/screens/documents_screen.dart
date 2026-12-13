@@ -738,18 +738,55 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           SnMenuItem(label: 'New folder', icon: SnActIcons.folder, hint: 'Inside the folder you are in', onTap: _newFolder),
           SnMenuItem(label: 'Upload files', icon: SnActIcons.upload, hint: 'One or many files', onTap: _uploadFiles),
           SnMenuItem(
+            label: 'Upload photos',
+            icon: Icons.photo_library_outlined,
+            hint: 'From your gallery, as they are',
+            onTap: _uploadPhotos,
+          ),
+          SnMenuItem(
             label: 'Upload a folder',
             icon: Icons.drive_folder_upload_outlined,
             hint: 'A whole folder, sub-folders kept',
             onTap: _uploadFolder,
           ),
           SnMenuItem(label: 'Scan a document', icon: SnActIcons.scan, hint: 'With the camera', onTap: _scan),
+          SnMenuItem(
+            label: 'Photos to PDF',
+            icon: Icons.picture_as_pdf_outlined,
+            hint: 'Pick photos from your gallery, save as PDF or images',
+            onTap: () => _scan(fromGallery: true),
+          ),
         ],
       );
 
-  Future<void> _scan() async {
-    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const ScanScreen()));
+  /// Opens the scanner filing into the folder in view — a scan made inside
+  /// "Bills" belongs in Bills, not at the top level.
+  Future<void> _scan({bool fromGallery = false}) async {
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => ScanScreen(
+              folderId: _uploadTarget,
+              folderName: _uploadTarget == 0 ? '' : _hereName,
+              fromGallery: fromGallery,
+            )));
     if (saved == true && mounted) _reload();
+  }
+
+  /// Photos from the gallery, uploaded as they are into the folder in view.
+  /// FileType.image opens the phone's photo picker (the Photos library on
+  /// iPhone), not the file browser.
+  Future<void> _uploadPhotos() async {
+    FilePickerResult? picked;
+    try {
+      picked = await FilePicker.pickFiles(type: FileType.image, allowMultiple: true, withData: false);
+    } catch (_) {
+      _say('SafeNest could not open your photos. Allow access in Settings and try again.');
+      return;
+    }
+    if (picked == null || picked.files.isEmpty || !mounted) return;
+    await _runUpload([
+      for (final f in picked.files)
+        if (f.path != null) (path: f.path!, name: f.name, rel: const <String>[]),
+    ]);
   }
 
   Future<void> _uploadFiles() async {

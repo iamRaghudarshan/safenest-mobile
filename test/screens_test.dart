@@ -414,6 +414,80 @@ void main() {
       expect(find.text('Save to my computer'), findsOneWidget);
     });
 
+    testWidgets('a scan started in a folder says it is saving there',
+        (tester) async {
+      tester.view.physicalSize = const Size(375, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_wrap(const ScanScreen(
+          initialPages: ['/tmp/p1.jpg'], folderId: 7, folderName: 'Electricity bills')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('scan-save-into')), findsOneWidget);
+      expect(find.text('Electricity bills'), findsOneWidget);
+    });
+
+    testWidgets('top level says My files', (tester) async {
+      tester.view.physicalSize = const Size(375, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_wrap(const ScanScreen(initialPages: ['/tmp/p1.jpg'])));
+      await tester.pump();
+      expect(find.text('My files'), findsOneWidget);
+    });
+
+    testWidgets('PDF or images: the choice changes what the page says',
+        (tester) async {
+      tester.view.physicalSize = const Size(375, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_wrap(const ScanScreen(
+          initialPages: ['/tmp/p1.jpg', '/tmp/p2.jpg', '/tmp/p3.jpg'])));
+      await tester.pump();
+      expect(find.text('One file, every page A4'), findsOneWidget);
+      expect(find.textContaining('saved as one PDF'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('scan-format-images')));
+      await tester.pump();
+      expect(find.textContaining('saved as 3 images'), findsOneWidget);
+      expect(find.text('3 separate JPG photos'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('scan-format-pdf')));
+      await tester.pump();
+      expect(find.textContaining('saved as one PDF'), findsOneWidget);
+    });
+
+    testWidgets('Add pages offers the camera and the gallery', (tester) async {
+      tester.view.physicalSize = const Size(375, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_wrap(const ScanScreen(initialPages: ['/tmp/p1.jpg'])));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('scan-add-pages')));
+      await tester.pumpAndSettle();
+      expect(find.text('Scan with the camera'), findsOneWidget);
+      expect(find.text('Choose from gallery'), findsOneWidget);
+    });
+
+    for (final size in const [Size(320, 568), Size(412, 892)]) {
+      for (final scale in const [1.0, 1.3]) {
+        testWidgets('the folder line and format choice fit ${size.width.toInt()}dp at ${scale}x text',
+            (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.view.reset);
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.pumpWidget(_wrap(const ScanScreen(
+              initialPages: ['/tmp/p1.jpg', '/tmp/p2.jpg'],
+              folderId: 3,
+              folderName: 'A very long folder name for household papers and receipts')));
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          await tester.tap(find.byKey(const ValueKey('scan-format-images')));
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
     testWidgets('a broken page path shows a placeholder, not a crash',
         (tester) async {
       tester.view.physicalSize = const Size(375, 667);
