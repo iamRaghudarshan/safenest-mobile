@@ -410,6 +410,10 @@ void main() {
       expect(find.text('What is it?'), findsOneWidget);
       // An expiry is what turns a filed passport into something the app can
       // warn about before it lapses.
+      await tester.scrollUntilVisible(find.text('Save to my computer'), 200,
+          scrollable: find
+              .byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)
+              .first);
       expect(find.text('Expires (optional)'), findsOneWidget);
       expect(find.text('Save to my computer'), findsOneWidget);
     });
@@ -487,6 +491,36 @@ void main() {
         });
       }
     }
+
+    testWidgets('Auto-enhance is on by default and can be turned off',
+        (tester) async {
+      tester.view.physicalSize = const Size(375, 1100);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_wrap(const ScanScreen(initialPages: ['/tmp/p1.jpg'])));
+      await tester.pump();
+      expect(find.text('Auto-enhance'), findsOneWidget);
+      expect(find.text('White paper, black text, shadows removed'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('scan-enhance')));
+      await tester.pump();
+      expect(find.text('Pages saved exactly as photographed'), findsOneWidget);
+    });
+
+    testWidgets('the camera screen says how to switch auto and manual capture',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      // No initial pages: the scanner is asked for at once. There is no
+      // plugin in a test, so it fails into the error state -- which must
+      // still show the tip, and fit.
+      await tester.pumpWidget(_wrap(const ScanScreen()));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('scan-capture-tip')), findsOneWidget);
+      expect(find.text('Auto or manual'), findsOneWidget);
+    });
 
     testWidgets('a broken page path shows a placeholder, not a crash',
         (tester) async {

@@ -125,6 +125,19 @@ void main() {
     });
   });
 
+  test('the clean-up request reaches the computer on both routes', () async {
+    for (final format in ScanFormat.values) {
+      final c = _Computer();
+      await http.runWithClient(
+          () => uploadScan(Api(baseUrl: 'https://pc.example', token: 't'),
+              pages: _pages, form: {'title': 'x', 'enhance': '1'}, format: format),
+          c.client);
+      final sent = c.reqs.where((r) => r.path != '/api/documents/move');
+      expect(sent, isNotEmpty);
+      expect(sent.every((r) => r.field('enhance') == '1'), isTrue, reason: '$format');
+    }
+  });
+
   test('a refusal is an ApiError the screen can show', () async {
     final refuse = MockClient((_) async => http.Response(jsonEncode({'detail': 'Folder not found'}), 404));
     await expectLater(

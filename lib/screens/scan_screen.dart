@@ -82,6 +82,11 @@ class _ScanScreenState extends State<ScanScreen> {
   String _category = 'other';
   DateTime? _expiry;
   ScanFormat _format = ScanFormat.pdf;
+
+  /// Clean the pages up on the computer: even white paper, no shadows or
+  /// colour cast, black text (documents.py enhance_page). On by default --
+  /// it is what makes a phone photo read like a scan.
+  bool _enhance = true;
   bool _busy = false;
   String? _error;
 
@@ -128,6 +133,15 @@ class _ScanScreenState extends State<ScanScreen> {
         // Gallery photos go through the same scanner: on Android the page is
         // still found, straightened and cleaned up before it comes back.
         scannerSource: gallery ? ScannerSource.gallery : ScannerSource.camera,
+        // The full ML Kit scanner: auto-capture, edge finding, straightening,
+        // shadow and finger removal, and its own filters.
+        androidScannerMode: AndroidScannerMode.full,
+        // JPEG at 92%: indistinguishable from the PNG the plugin defaults to,
+        // a fraction of the size to send, and really the type it is named as.
+        iosScannerOptions: const IosScannerOptions(
+          imageFormat: IosImageFormat.jpg,
+          jpgCompressionQuality: 0.92,
+        ),
       );
       if (got == null || got.isEmpty) {
         // Cancelled. If there is nothing at all, leave — an empty scan screen
@@ -242,6 +256,7 @@ class _ScanScreenState extends State<ScanScreen> {
       final form = {
         'title': title,
         'category': _category,
+        if (_enhance) 'enhance': '1',
         'notes': _notes.text.trim(),
         if (_expiry != null)
           'expiry_date':
@@ -383,6 +398,11 @@ class _ScanScreenState extends State<ScanScreen> {
                   value: _format,
                   pages: _pages.length,
                   onChanged: _busy ? null : (f) => setState(() => _format = f),
+                ),
+                const SizedBox(height: 10),
+                _EnhanceRow(
+                  value: _enhance,
+                  onChanged: _busy ? null : (v) => setState(() => _enhance = v),
                 ),
                 const SizedBox(height: 18),
                 TextField(
@@ -617,6 +637,10 @@ class _Waiting extends StatelessWidget {
                       height: 1.55,
                       color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ),
+            if (!gallery) ...[
+              const SizedBox(height: 18),
+              const _CaptureTip(),
+            ],
             if (error != null) ...[
               const SizedBox(height: 20),
               ConstrainedBox(
@@ -743,5 +767,78 @@ class _FormatChoice extends StatelessWidget {
       option(ScanFormat.images, Icons.image_outlined, 'Images',
           pages == 1 ? 'One JPG photo' : '$pages separate JPG photos'),
     ]));
+  }
+}
+
+/// Auto or manual capture. Both scanners have the switch in their own camera
+/// screen and neither lets an app set it, so this says where it is rather than
+/// offering a toggle here that would do nothing.
+class _CaptureTip extends StatelessWidget {
+  const _CaptureTip();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ios = Theme.of(context).platform == TargetPlatform.iOS;
+    return ConstrainedBox(
+      key: const ValueKey('scan-capture-tip'),
+      constraints: const BoxConstraints(maxWidth: 330),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.auto_awesome_outlined, size: 16, color: kModuleColours['documents']),
+            const SizedBox(width: 6),
+            const Text('Auto or manual', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 6),
+          Text(
+              ios
+                  ? 'Auto: hold the phone steady and the page is taken by itself. '
+                      'For manual, tap “Auto” at the top right of the camera, then '
+                      'press the shutter yourself.'
+                  : 'Auto: hold the phone steady and the page is taken by itself. '
+                      'For manual, tap the auto-capture button at the top of the '
+                      'camera to turn it off, then press the shutter yourself.',
+              style: TextStyle(fontSize: 12.5, height: 1.45, color: theme.colorScheme.onSurfaceVariant)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// "Auto-enhance": the clean-up done on the computer when the scan is saved.
+class _EnhanceRow extends StatelessWidget {
+  const _EnhanceRow({required this.value, required this.onChanged});
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const ValueKey('scan-enhance'),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: SwitchListTile(
+        value: value,
+        onChanged: onChanged,
+        contentPadding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        secondary: Icon(Icons.auto_fix_high_outlined, color: kModuleColours['documents']),
+        title: const Text('Auto-enhance', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        subtitle: Text(
+            value
+                ? 'White paper, black text, shadows removed'
+                : 'Pages saved exactly as photographed',
+            style: theme.textTheme.bodySmall),
+      ),
+    );
   }
 }
