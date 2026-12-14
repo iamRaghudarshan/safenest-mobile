@@ -382,9 +382,17 @@ class Session extends ChangeNotifier {
         _againInteractive = false;
       } while (_evaluateAgain);
     }();
-    _evaluating = run.whenComplete(() => _evaluating = null);
+    _evaluating = run.whenComplete(() {
+      _evaluating = null;
+      notifyListeners();
+    });
+    notifyListeners();
     return _evaluating!;
   }
+
+  /// True while the route is being decided (a network change, a resume, a
+  /// new choice), so a screen can say "Checking…" instead of a stale line.
+  bool get checkingRoute => _evaluating != null;
 
   Future<void> _evaluateOnce({required bool interactive}) async {
     final home = _home;

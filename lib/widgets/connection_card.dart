@@ -296,6 +296,10 @@ class _ConnectionCardState extends State<ConnectionCard> {
         ),
     };
     final problem = state == ConnState.away || state == ConnState.offlineMode;
+    // A network change or resume is being checked: say so rather than show
+    // the line from before it.
+    final shownSub =
+        !problem && session.checkingRoute ? 'Checking the best way to connect…' : sub;
 
     Future<void> retry() async {
       setState(() => _busy = true);
@@ -396,7 +400,7 @@ class _ConnectionCardState extends State<ConnectionCard> {
                         ),
                         const SizedBox(width: 5),
                         Expanded(
-                          child: Text(sub,
+                          child: Text(shownSub,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: _soft, fontSize: 11)),
