@@ -168,6 +168,11 @@ void main() {
               'path': '', 'can_change': false, 'size_bytes': 0, 'free_bytes': 0,
               'reason': 'This installation is run from its own folder.',
             },
+        '/api/system/reconcile': () => {
+              'clean': true, 'scope': 'everyone', 'accounts': 2,
+              'gallery': {'rows': 2072, 'missing_file': 0, 'missing_thumb': 0, 'stray_file': 0},
+              'documents': {'rows': 14, 'missing_file': 0, 'stray_file': 0},
+            },
       }),
       child: MaterialApp(
         theme: buildTheme(const Brand(), Brightness.light),
@@ -188,6 +193,11 @@ void main() {
     expect(find.text('Records'), findsOneWidget);
     // Empty slices are not listed as "0 B".
     expect(find.text('Uploads in progress'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Find missing files'), 200);
+    await tester.tap(find.text('Check'));
+    await _frames(tester);
+    expect(tester.widget<Text>(find.byKey(const Key('reconcile-clean'))).data,
+        'All 2086 photos and files are on the computer.');
   });
 
   testWidgets('an ordinary account sees its own records', (tester) async {

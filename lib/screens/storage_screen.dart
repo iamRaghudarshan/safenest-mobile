@@ -49,6 +49,24 @@ const _moduleIcons = <String, IconData>{
   'records': Icons.storage_rounded,
 };
 
+/// The same colour per kind as the web app's Storage section.
+const _kindTints = <String, Color>{
+  'gallery': Color(0xFF2457E6),
+  'documents': Color(0xFF1F9D74),
+  'records': Color(0xFFE08A1E),
+  'avatars': Color(0xFF7C4DDB),
+  'partial': Color(0xFFC2417A),
+};
+
+class _Kind {
+  const _Kind(this.key, this.bytes, this.files);
+  final String key;
+  final int bytes;
+
+  /// -1 for records, which are rows rather than files.
+  final int files;
+}
+
 class StorageScreen extends StatefulWidget {
   const StorageScreen({super.key, this.appName = 'the app'});
 
@@ -140,36 +158,24 @@ class _StorageScreenState extends State<StorageScreen> {
 
     // Largest first. A list in whatever order the server happened to build it
     // buries the one thing worth acting on.
-    final entries = modules.entries
-        .where((e) => (((e.value as Map)['bytes'] ?? 0) as num) > 0)
-        .toList()
-      ..sort((a, b) => (((b.value as Map)['bytes'] ?? 0) as num)
-          .compareTo(((a.value as Map)['bytes'] ?? 0) as num));
+    final kinds = <_Kind>[
+      for (final e in modules.entries)
+        if ((((e.value as Map)['bytes'] ?? 0) as num) > 0)
+          _Kind(e.key, (((e.value as Map)['bytes'] ?? 0) as num).toInt(),
+              (((e.value as Map)['files'] ?? 0) as num).toInt()),
+      if (dbBytes > 0) _Kind('records', dbBytes, -1),
+    ]..sort((a, b) => b.bytes.compareTo(a.bytes));
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 28),
       children: [
-        _totalCard(total, totalFiles,
-            everyone: server != null, mineBytes: mineBytes, dbBytes: dbBytes),
+        _totalCard(total, totalFiles, kinds,
+            everyone: server != null, mineBytes: mineBytes),
         _driveCard(),
         // Sits with storage rather than under settings: "is everything still
         // there?" is the same question as "what is on the disk", and it is
         // where somebody already is when a tile looks broken.
-        ReconcileCard(api: context.read<Session>().api),
-        _sectionTitle('What is using it'),
-        if (entries.isEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 4, 18, 8),
-            child: Text('Nothing stored yet.'),
-          )
-        else
-          ...entries.map((e) {
-            final m = (e.value as Map).cast<String, dynamic>();
-            final bytes = ((m['bytes'] ?? 0) as num).toInt();
-            final files = ((m['files'] ?? 0) as num).toInt();
-            return _moduleRow(e.key, bytes, files, total);
-          }),
-        if (dbBytes > 0) _moduleRow('records', dbBytes, -1, total),
+        ReconcileCard(api: context.read<Session>().api, everyone: server != null),
         _locationSection(),
       ],
     );
@@ -184,18 +190,21 @@ class _StorageScreenState extends State<StorageScreen> {
                 ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       );
 
-  Widget _totalCard(int total, int files,
-      {required bool everyone, required int mineBytes, required int dbBytes}) {
+  /// The total, one bar coloured by kind, and a pastel tile per kind — the
+  /// same picture as the web app's Storage section (option A, 14 Dec 2026).
+  Widget _totalCard(int total, int files, List<_Kind> kinds,
+      {required bool everyone, required int mineBytes}) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
           borderRadius: BorderRadius.circular(kRadius),
-          color: Color.lerp(theme.colorScheme.surface, kBrand, dark ? 0.16 : 0.08),
+          boxShadow: softShadow(dark),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(everyone ? 'Stored on your computer' : 'Your records',
@@ -210,25 +219,106 @@ class _StorageScreenState extends State<StorageScreen> {
           const SizedBox(height: 2),
           Text(
               '$files file${files == 1 ? '' : 's'}'
-              '${dbBytes > 0 ? ' · plus ${formatBytes(dbBytes)} of records' : ''}'
               '${everyone ? ' · yours ${formatBytes(mineBytes)}' : ''}',
               style: theme.textTheme.bodySmall),
+          if (total > 0 && kinds.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                height: 10,
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (var i = 0; i < kinds.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 2),
+                    // A floor, so a 33 KB slice beside 17 GB of photos is still
+                    // a visible sliver of its colour rather than nothing.
+                    Expanded(
+                      flex: ((kinds[i].bytes / total) * 1000).round().clamp(8, 1000),
+                      child: ColoredBox(color: _tint(kinds[i].key)),
+                    ),
+                  ],
+                ]),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          if (kinds.isEmpty)
+            const Text('Nothing stored yet.')
+          else
+            LayoutBuilder(builder: (context, c) {
+              final w = (c.maxWidth - 10) / 2;
+              return Wrap(spacing: 10, runSpacing: 10, children: [
+                for (final k in kinds)
+                  SizedBox(width: w, child: _tile(k, total)),
+              ]);
+            }),
         ]),
       ),
     );
   }
 
-  /// Free space on the computer's drive. The server reports it with the storage
-  /// totals; the records-location answer this used to rely on is empty on an
-  /// installation run from its own folder, so free space was never shown.
+  static Color _tint(String key) => _kindTints[key] ?? kBrand;
+
+  String _pct(int bytes, int total) {
+    if (total <= 0 || bytes <= 0) return '';
+    final s = bytes / total;
+    if (s < 0.01) return 'under 1%';
+    if (bytes < total && s > 0.99) return 'over 99%';
+    return '${(s * 100).round()}%';
+  }
+
+  Widget _tile(_Kind k, int total) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tint = _tint(k.key);
+    final label = _moduleLabels[k.key] ??
+        (k.key.isEmpty ? k.key : k.key[0].toUpperCase() + k.key.substring(1));
+    final pct = _pct(k.bytes, total);
+    final what = k.files < 0
+        ? 'Expenses and the rest'
+        : '${k.files} file${k.files == 1 ? '' : 's'}';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: dark ? 0.20 : 0.10),
+        borderRadius: BorderRadius.circular(kRadiusSm + 4),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          height: 30,
+          width: 30,
+          decoration: BoxDecoration(
+              color: tint, borderRadius: BorderRadius.circular(kRadiusSm)),
+          child: Icon(_moduleIcons[k.key] ?? Icons.folder_outlined,
+              size: 17, color: Colors.white),
+        ),
+        const SizedBox(height: 8),
+        Text(label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+        Text(formatBytes(k.bytes),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 2),
+        Text(pct.isEmpty ? what : '$what · $pct',
+            maxLines: 2,
+            style: TextStyle(
+                fontSize: 11,
+                color: dark ? tint.withValues(alpha: 0.95) : Color.lerp(tint, Colors.black, 0.25))),
+      ]),
+    );
+  }
+
+  /// Free space on the computer's drive, as a ring of how full it is.
   Widget _driveCard() {
     final disk = (_storage?['disk'] as Map?)?.cast<String, dynamic>();
     final free = ((disk?['free'] ?? 0) as num).toInt();
     final size = ((disk?['total'] ?? 0) as num).toInt();
     if (size <= 0) return const SizedBox.shrink();
     final used = size - free;
+    final share = (used / size).clamp(0.0, 1.0);
     final low = free < 5e9;
     final theme = Theme.of(context);
+    final colour = low ? kWarn : const Color(0xFF2457E6);
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
       child: Container(
@@ -238,113 +328,56 @@ class _StorageScreenState extends State<StorageScreen> {
           borderRadius: BorderRadius.circular(kRadius),
           boxShadow: softShadow(theme.brightness == Brightness.dark),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(formatBytes(free),
-                key: const Key('storage-free'),
-                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-            const Text(' free'),
-            const Spacer(),
-            Flexible(
-              child: Text('${formatBytes(used)} used of ${formatBytes(size)}',
-                  textAlign: TextAlign.right,
-                  style: theme.textTheme.bodySmall),
-            ),
-          ]),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: (used / size).clamp(0.0, 1.0),
-              minHeight: 7,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              valueColor: AlwaysStoppedAnimation(low ? kWarn : kBrand),
-            ),
+        child: Row(children: [
+          SizedBox(
+            width: 72,
+            height: 72,
+            child: Stack(alignment: Alignment.center, children: [
+              SizedBox.expand(
+                child: CircularProgressIndicator(
+                  value: share,
+                  strokeWidth: 9,
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                  valueColor: AlwaysStoppedAnimation(colour),
+                ),
+              ),
+              Column(mainAxisSize: MainAxisSize.min, children: [
+                Text('${(share * 100).round()}%',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                Text('used', style: theme.textTheme.labelSmall),
+              ]),
+            ]),
           ),
-          if (low) ...[
-            const SizedBox(height: 8),
-            Text('Less than 5 GB left. New photos and files stop saving when '
-                'the drive is full.',
-                style: theme.textTheme.bodySmall?.copyWith(color: kWarn)),
-          ],
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text("This computer's drive",
+                  style: TextStyle(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(formatBytes(free),
+                    key: const Key('storage-free'),
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: low ? kWarn : null)),
+                const Text(' free'),
+              ]),
+              Text('${formatBytes(used)} used of ${formatBytes(size)}',
+                  style: theme.textTheme.bodySmall),
+              if (low) ...[
+                const SizedBox(height: 6),
+                Text('Less than 5 GB left. New photos and files stop saving '
+                    'when the drive is full.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: kWarn)),
+              ],
+            ]),
+          ),
         ]),
       ),
-    );
-  }
-
-  /// How many kinds of thing actually have anything in them.
-  ///
-  /// A share is only worth showing when there is something to share WITH. With
-  /// photos as the only stored thing the bar sat at 100%, which is true and
-  /// reads as "your disk is full" — the one meaning it does not have. It is a
-  /// share of your own records, not of the drive.
-  int get _kindsWithData {
-    final mods = (((_storage?['server'] ?? _storage?['mine']) as Map?)?['modules']
-            as Map?) ??
-        {};
-    return mods.values
-        .where((m) => (((m as Map)['bytes'] ?? 0) as num) > 0)
-        .length;
-  }
-
-  String _pct(double share) =>
-      share > 0 && share < 0.01 ? 'under 1%' : '${(share * 100).round()}%';
-
-  Widget _moduleRow(String key, int bytes, int files, int total) {
-    final label = _moduleLabels[key] ??
-        (key.isEmpty ? key : key[0].toUpperCase() + key.substring(1));
-    final icon = _moduleIcons[key] ?? Icons.folder_outlined;
-    final share = total > 0 ? (bytes / total).clamp(0.0, 1.0) : 0.0;
-    final tint = key == 'records' ? const Color(0xFF8A94A8) : (kModuleColours[key] ?? kBrand);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Container(
-            height: 30,
-            width: 30,
-            decoration: BoxDecoration(
-                color: tint.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(kRadiusSm)),
-            child: Icon(icon, size: 17, color: tint),
-          ),
-          const SizedBox(width: 10),
-          // Expanded, or a long label plus a size pushes the row over on a
-          // narrow phone — an overflow no analyzer would have caught.
-          Expanded(
-            child: Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-          ),
-          const SizedBox(width: 8),
-          Text(formatBytes(bytes),
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-        ]),
-        const SizedBox(height: 7),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            value: share,
-            minHeight: 6,
-            backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-            valueColor: AlwaysStoppedAnimation(tint),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-            // "45% of your records" — never a bare percentage. And when this is
-            // the only thing stored, say so in words: "100%" of a single
-            // category is arithmetic, not information, and it frightens people
-            // into thinking their drive is full.
-            files < 0
-                ? 'Expenses, reminders and the rest · ${_pct(share)}'
-                : _kindsWithData <= 1
-                    ? '$files file${files == 1 ? '' : 's'} · all of it'
-                    : '$files file${files == 1 ? '' : 's'} · ${_pct(share)}',
-            style: Theme.of(context).textTheme.labelSmall),
-      ]),
     );
   }
 
@@ -435,9 +468,12 @@ class _StorageScreenState extends State<StorageScreen> {
 /// derived rows — embeddings and faces for photos that are gone — and never
 /// deletes a photograph.
 class ReconcileCard extends StatefulWidget {
-  const ReconcileCard({super.key, required this.api});
+  const ReconcileCard({super.key, required this.api, this.everyone = false});
 
   final Api api;
+
+  /// An administrator is answered for every account on the computer.
+  final bool everyone;
 
   @override
   State<ReconcileCard> createState() => _ReconcileCardState();
@@ -480,6 +516,9 @@ class _ReconcileCardState extends State<ReconcileCard> {
     final docs = (_result?['documents'] as Map?)?.cast<String, dynamic>();
     final missing = _n(gallery, 'missing_file') + _n(docs, 'missing_file');
     final strays = _n(gallery, 'stray_file') + _n(docs, 'stray_file');
+    final rows = _n(gallery, 'rows') + _n(docs, 'rows');
+    final mine = _result?['scope'] == 'mine' || (_result?['scope'] == null && !widget.everyone);
+    const tint = Color(0xFFC2417A);
 
     return Card(
       margin: const EdgeInsets.fromLTRB(14, 6, 14, 6),
@@ -490,11 +529,18 @@ class _ReconcileCardState extends State<ReconcileCard> {
           children: [
             Row(
               children: [
-                const Icon(Icons.fact_check_outlined, size: 20),
+                Container(
+                  height: 32,
+                  width: 32,
+                  decoration: BoxDecoration(
+                      color: tint.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(kRadiusSm)),
+                  child: const Icon(Icons.search_rounded, size: 18, color: tint),
+                ),
                 const SizedBox(width: 10),
                 const Expanded(
-                  child: Text('Check the files are all there',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text('Find missing files',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
                 ),
                 TextButton(
                   onPressed: _busy ? null : _run,
@@ -506,8 +552,8 @@ class _ReconcileCardState extends State<ReconcileCard> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'Compares your computer\'s records against the files on its '
-              'disk. It only looks — nothing is changed or deleted.',
+              'Checks every photo and file in the app is still on the '
+              'computer. It only looks — nothing is changed or deleted.',
               style: TextStyle(fontSize: 12.5, height: 1.4),
             ),
             if (_error != null) ...[
@@ -519,12 +565,16 @@ class _ReconcileCardState extends State<ReconcileCard> {
               // The good answer is stated as plainly as the bad one. "0
               // problems" read out of a table of numbers is not reassurance.
               if (missing == 0 && strays == 0)
-                const Row(children: [
-                  Icon(Icons.check_circle_outline, size: 18),
-                  SizedBox(width: 8),
+                Row(children: [
+                  const Icon(Icons.check_circle_outline,
+                      size: 18, color: Color(0xFF1F9D74)),
+                  const SizedBox(width: 8),
                   Expanded(
-                      child: Text('Everything matches.',
-                          style: TextStyle(fontSize: 13))),
+                      child: Text(
+                          'All ${mine ? 'your ' : ''}$rows photos and files are '
+                          'on the computer.',
+                          key: const Key('reconcile-clean'),
+                          style: const TextStyle(fontSize: 13))),
                 ])
               else ...[
                 if (missing > 0)
