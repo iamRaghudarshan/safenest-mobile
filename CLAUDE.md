@@ -297,7 +297,10 @@ happen by pushing a tag.
 
 ### Known release facts
 
-- **Latest: 1.98.0, Android build 249, iOS build 248** (14 December 2026).
+- **Latest: 1.98.1, Android build 250, iOS build 251** (14 December 2026).
+  Sheets thumbnail decoded at display size; published to `releases/` and
+  `mobile/` (android.json build 250). Not tested on a device.
+- **1.98.0, Android build 249, iOS build 248** (14 December 2026).
   Drive-style folders (grid icons, list rows) and starred folders. APK
   21,431,254 bytes, certificate `548e9143…984e`, published to `releases/` and
   `mobile/` (android.json build 249). The 1.97.x tags all shipped labelled
