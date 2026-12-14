@@ -297,7 +297,13 @@ happen by pushing a tag.
 
 ### Known release facts
 
-- **Latest: 1.98.1, Android build 250, iOS build 251** (14 December 2026).
+- **Latest: 1.98.2, Android build 252, iOS build 253** (14 December 2026).
+  Profile as coloured groups on their own pages (no Photos & backup), licence
+  page always shows a state, colourful Storage (tiles, drive ring, Find missing
+  files). Android 252 first failed on a Gradle network download and passed on
+  rerun-failed-jobs. Published to `releases/` and `mobile/` (build 252). Not
+  tested on a device.
+- **1.98.1, Android build 250, iOS build 251** (14 December 2026).
   Sheets thumbnail decoded at display size; published to `releases/` and
   `mobile/` (android.json build 250). Not tested on a device.
 - **1.98.0, Android build 249, iOS build 248** (14 December 2026).
