@@ -23,6 +23,26 @@ void main() {
     expect(hostLabel(null), 'your domain');
   });
 
+  group('the line names the connection actually in use', () {
+    // Reported 14 Dec 2026: "Connected through the internet · Using
+    // 192.168.0.74". The card named the address signed in with, and right
+    // after launch the app really was on that LAN address.
+    test('talking to a LAN address is Wi-Fi, whatever the route switch says', () {
+      expect(usingDirect(connectedDirectly: false, activeUrl: 'http://192.168.0.74:8080'), isTrue);
+      expect(usingDirect(connectedDirectly: true, activeUrl: 'https://app.safenesthub.in'), isTrue);
+      expect(usingDirect(connectedDirectly: false, activeUrl: 'https://app.safenesthub.in'), isFalse);
+      expect(usingDirect(connectedDirectly: false, activeUrl: null), isFalse);
+    });
+
+    test('"through the internet" names the domain, never a 192.168 address', () {
+      expect(internetHostLabel(public: 'https://app.safenesthub.in', home: 'http://192.168.0.74:8080'),
+          'safenesthub.in');
+      expect(internetHostLabel(public: '', home: 'https://app.safenesthub.in'), 'safenesthub.in');
+      expect(internetHostLabel(public: '', home: 'http://192.168.0.74:8080'), 'your domain');
+      expect(internetHostLabel(), 'your domain');
+    });
+  });
+
   group('why Wi-Fi did not connect', () {
     test('the phone\'s own network decides first', () {
       for (final lan in LanCheck.values) {

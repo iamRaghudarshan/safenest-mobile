@@ -32,6 +32,25 @@ ConnState connStateOf({required bool direct, required bool away, required bool o
   return direct ? ConnState.wifi : ConnState.internet;
 }
 
+/// Is the phone talking straight to the computer on the local network?
+///
+/// Read from the ADDRESS IN USE, not only from the route switch: before the
+/// computer's addresses are fetched (just after launch) the app talks to the
+/// address it signed in with, which may be the LAN one, while the route
+/// switch still reads "internet". The card said "through the internet ·
+/// 192.168.0.74" in that window, which is both halves wrong. Pure.
+bool usingDirect({required bool connectedDirectly, required String? activeUrl}) =>
+    connectedDirectly || isLanAddress(activeUrl ?? '');
+
+/// The internet address to name on "Through the internet": the computer's
+/// public address, else the signed-in one if that is not a LAN address. Never
+/// a 192.168.x.x, which is not the internet. Pure.
+String internetHostLabel({String? public, String? home}) {
+  if ((public ?? '').isNotEmpty) return hostLabel(public);
+  if ((home ?? '').isNotEmpty && !isLanAddress(home!)) return hostLabel(home);
+  return 'your domain';
+}
+
 /// "safenesthub.in" from "https://app.safenesthub.in/" — the domain, shown so
 /// "through the internet" names the address it goes through.
 String hostLabel(String? url) {
@@ -238,15 +257,20 @@ class _ConnectionCardState extends State<ConnectionCard> {
     if (!session.signedIn) return const SizedBox.shrink();
 
     final state = connStateOf(
-      direct: session.connectedDirectly,
+      direct: usingDirect(connectedDirectly: session.connectedDirectly, activeUrl: session.baseUrl),
       away: offline?.computerAway ?? false,
       offlineMode: offline?.on ?? false,
     );
-    final host = hostLabel(session.homeAddress ?? session.baseUrl);
+    // The address in use right now -- not the one signed in with, which
+    // showed "Using 192.168.0.74" on the internet route.
+    final host = hostLabel(session.baseUrl ?? session.homeAddress);
+    final active = Uri.tryParse(session.baseUrl ?? '')?.host ?? '';
+    final domain = internetHostLabel(
+        public: session.connectInfo?.public, home: session.homeAddress);
     final (title, sub, colours, icon) = switch (state) {
       ConnState.wifi => (
           'Connected through Wi-Fi',
-          'Direct to your computer · fastest',
+          active.isEmpty ? 'Direct to your computer · fastest' : 'Direct to your computer · $active',
           const [Color(0xFF16A34A), Color(0xFF0D9488)],
           Icons.wifi_rounded,
         ),
@@ -421,7 +445,7 @@ class _ConnectionCardState extends State<ConnectionCard> {
                     colours: const [Color(0xFF2563EB), _violet],
                     icon: Icons.public_rounded,
                     title: 'Through the internet',
-                    sub: 'Using $host · works anywhere',
+                    sub: 'Using $domain · works anywhere',
                     onTap: _busy ? null : () => choose(DirectMode.never),
                   ),
                   const Padding(
