@@ -1,15 +1,17 @@
 /// Profile — the settings the web app has, minus the ones that belong to a
 /// computer rather than to a person.
 ///
-/// WHAT IS HERE, and it mirrors screens/Profile.tsx group for group:
-///   Account        edit your name, change your password
-///   Appearance     light, dark or follow the phone
-///   Photos         back up this phone
-///   Customization  Manage lists — the categories and banks the forms offer
-///   Daily summary  whether it comes, at what hour, and what goes in it
-///   My data        notifications, activity log
-///   Your licence   read-only, from the copy you signed in to
-///   App            version, and what this app is keeping on the phone
+/// WHAT IS HERE: since 1.98.2 the screen is a name card and a list of seven
+/// coloured groups (widgets/profile_groups.dart), each opening its own page —
+/// the same groups and colours as the web app's Profile, which adds an eighth,
+/// Administration, that the phone leaves out:
+///   Account & security  edit profile, password, two-step, app lock, activity
+///   Look & feel         light/dark/auto cards, Home shortcuts, bottom bar
+///   Notifications       daily summary, history
+///   Photos & backup     back up this phone
+///   Connect devices     address, connection, home Wi-Fi, offline, sync
+///   Storage & data      storage, Manage lists
+///   Licence & updates   read-only licence, version, check for updates
 ///
 /// The middle two were missing for a long time and should not have been.
 /// "Manage lists" is not a settings nicety — the categories and banks it edits
@@ -48,6 +50,7 @@ import '../session.dart';
 import '../update.dart';
 import '../theme.dart';
 import '../widgets/notification_settings.dart';
+import '../widgets/profile_groups.dart';
 import '../connect_route.dart';
 import '../widgets/direct_connect_sheet.dart';
 import '../widgets/sn_menu.dart';
@@ -120,108 +123,156 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  /// The theme the user last picked here. The pushed Look & feel page does not
+  /// rebuild when the shell hands Profile a new [ProfileScreen.themeMode], so
+  /// the choice is kept locally as well and the page redraws from this.
+  late ThemeMode _mode = widget.themeMode;
+
+  @override
+  void didUpdateWidget(ProfileScreen old) {
+    super.didUpdateWidget(old);
+    if (old.themeMode != widget.themeMode) _mode = widget.themeMode;
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
     final appLock = context.watch<AppLock?>();
     final user = session.user;
     final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+
+    // One short status line per group, so the list answers the common
+    // question ("is app lock on?", "which version?") without opening anything.
+    String status(ProfileGroup g) {
+      switch (g.id) {
+        case 'account':
+          return appLock == null
+              ? g.sub
+              : 'App lock ${appLock.enabled ? 'on' : 'off'} · two-step, password';
+        case 'look':
+          return _mode == ThemeMode.light
+              ? 'Light'
+              : _mode == ThemeMode.dark
+                  ? 'Dark'
+                  : 'Follows the phone';
+        case 'devices':
+          return connectionStatusText(session);
+        case 'licence':
+          return _version.isEmpty ? g.sub : 'Version $_version';
+        default:
+          return g.sub;
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 28),
         children: [
-          // A hero card: the person's photo, name and email on a brand gradient,
-          // the whole thing tappable to edit. The web app's avatar-opens-edit,
-          // made the anchor of the screen it belongs to.
+          // A soft card, not a gradient: the strong brand gradient that was
+          // here read as loud next to the pastel groups below it.
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
             child: Material(
-              color: Colors.transparent,
+              color: Color.lerp(theme.colorScheme.surface, kBrand, dark ? 0.16 : 0.08),
+              borderRadius: BorderRadius.circular(18),
               child: InkWell(
                 onTap: () => _editProfile(context),
-                borderRadius: BorderRadius.circular(22),
-                child: Ink(
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [kBrand, Color(0xFF6366F1)],
-                    ),
-                    borderRadius: BorderRadius.circular(22),
-                    boxShadow: [
-                      BoxShadow(
-                          color: kBrand.withValues(alpha: 0.32),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8)),
-                    ],
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(children: [
-                      Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white.withValues(alpha: 0.25),
-                        ),
-                        child: Avatar(size: 62, onTap: () => _editProfile(context)),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('${user?['name'] ?? 'Signed in'}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800)),
-                            const SizedBox(height: 2),
-                            Text('${user?['email'] ?? ''}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.9),
-                                    fontSize: 13)),
-                            if (user?['role'] != null) ...[
-                              const SizedBox(height: 9),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.22),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  const Icon(Icons.verified_user,
-                                      size: 12, color: Colors.white),
-                                  const SizedBox(width: 4),
-                                  Text('${user!['role']}',
-                                      style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white)),
-                                ]),
+                borderRadius: BorderRadius.circular(18),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(children: [
+                    Avatar(size: 54, onTap: () => _editProfile(context)),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('${user?['name'] ?? 'Signed in'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 1),
+                          Text('${user?['email'] ?? ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall),
+                          if (user?['role'] != null) ...[
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: kBrand.withValues(alpha: 0.13),
+                                borderRadius: BorderRadius.circular(999),
                               ),
-                            ],
+                              child: Text('${user!['role']}',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: kBrand)),
+                            ),
                           ],
-                        ),
+                        ],
                       ),
-                      const Icon(Icons.edit_outlined,
-                          color: Colors.white70, size: 20),
-                    ]),
-                  ),
+                    ),
+                    Icon(Icons.edit_outlined,
+                        size: 19, color: theme.colorScheme.outline),
+                  ]),
                 ),
               ),
             ),
           ),
 
-          SettingsGroup(title: 'Account', children: [
+          SettingsGroup(title: '', children: [
+            for (final g in kProfileGroups)
+              ProfileGroupRow(
+                key: Key('profile-group-${g.id}'),
+                group: g,
+                status: status(g),
+                onTap: () => _openGroup(context, g),
+              ),
+          ]),
+
+          SettingsGroup(title: '', children: [
+            SettingsRow(
+              icon: Icons.logout,
+              tint: kDanger,
+              label: 'Sign out',
+              danger: true,
+              onTap: () => session.signOut(),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  void _openGroup(BuildContext context, ProfileGroup g) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ProfileGroupPage(
+        group: g,
+        body: (ctx, refresh) => _groupBody(ctx, g.id, refresh),
+      ),
+    ));
+  }
+
+  /// The rows of one group. Built in the pushed page's own context, so the
+  /// Session it watches redraws that page and not only the list behind it.
+  List<Widget> _groupBody(BuildContext context, String id, VoidCallback refresh) {
+    final session = context.watch<Session>();
+    final appLock = context.watch<AppLock?>();
+    final theme = Theme.of(context);
+    void push(Widget page) =>
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+
+    switch (id) {
+      case 'account':
+        return [
+          SettingsGroup(title: 'Sign-in', children: [
             SettingsRow(
               icon: Icons.edit_outlined,
               tint: kBrand,
@@ -240,8 +291,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               tint: kBrand,
               label: 'Two-step sign-in',
               value: 'A code as well as your password',
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const TwoStepSettingsScreen())),
+              onTap: () => push(const TwoStepSettingsScreen()),
             ),
             // Absent only where no AppLock is provided (some widget tests).
             if (appLock != null)
@@ -250,60 +300,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 tint: kBrand,
                 label: 'App lock',
                 value: appLock.enabled ? 'On' : 'Off — recommended',
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const AppLockSettingsScreen())),
+                onTap: () => push(const AppLockSettingsScreen()),
               ),
           ]),
+          SettingsGroup(title: 'History', children: [
+            SettingsRow(
+              icon: Icons.receipt_long_outlined,
+              tint: kModuleColours['insurance']!,
+              label: 'Activity log',
+              value: 'Added, edited, deleted',
+              onTap: () => push(const ActivityScreen()),
+            ),
+          ]),
+        ];
 
-          SettingsGroup(
-            title: 'Appearance',
-            footer: 'Follow the phone and it changes with your system setting at '
-                'sunset, the same as everything else.',
-            children: [
-              for (final m in ThemeMode.values)
-                SettingsRow(
-                  icon: m == ThemeMode.light
-                      ? Icons.light_mode_outlined
-                      : m == ThemeMode.dark
-                          ? Icons.dark_mode_outlined
-                          : Icons.brightness_auto_outlined,
-                  tint: kModuleColours['reminders']!,
-                  label: m == ThemeMode.system
-                      ? 'Follow the phone'
-                      : m == ThemeMode.light
-                          ? 'Light'
-                          : 'Dark',
-                  trailing: widget.themeMode == m
-                      ? const Icon(Icons.check, size: 18, color: kBrand)
-                      : null,
-                  onTap: () => widget.onThemeChanged?.call(m),
-                ),
-            ],
+      case 'look':
+        // No theme-colour picker: since 2 Dec 2026 the phone has ONE look,
+        // Bold+, at the owner's request.
+        return [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
+            child: ThemeModePicker(
+              value: _mode,
+              onChanged: (m) {
+                setState(() => _mode = m);
+                widget.onThemeChanged?.call(m);
+                refresh();
+              },
+            ),
           ),
-
-          // No theme picker: since 2 Dec 2026 the app has ONE look, Bold+.
-          // The owner asked for the older looks (Classic, Colourful) to be
-          // removed rather than offered.
           SettingsGroup(
-            title: 'Personalise',
-            footer: 'Make the app yours. These are saved on this phone and take '
-                'effect straight away.',
+            title: 'Home and bottom bar',
+            footer: 'Saved on this phone and used straight away.',
             children: [
-              // No "colourful / plain bottom icons" choice: Bold+ has one bar.
-              // Shortcuts on Home — the same sheet a long press on the row
-              // opens, offered here for anyone who never finds the gesture.
               SettingsRow(
                 icon: Icons.apps_outlined,
                 tint: kModuleColours['documents']!,
                 label: 'Shortcuts on Home',
                 value: '${Customize.homeShortcuts.length}',
                 onTap: () async {
-                  await showHomeShortcutsSheet(context,
-                      allowed: widget.allowed);
+                  await showHomeShortcutsSheet(context, allowed: widget.allowed);
                   if (mounted) setState(() {});
+                  refresh();
                 },
               ),
-              // Rearrange the bottom bar — same sheet as a long-press on the bar.
               if (widget.onCustomiseNav != null)
                 SettingsRow(
                   icon: Icons.reorder,
@@ -313,9 +353,79 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
             ],
           ),
+        ];
 
+      case 'notify':
+        return [
+          // The daily summary is wanted on a phone most of all: it is the
+          // device the message arrives on.
+          const NotificationSettingsSection(),
+          SettingsGroup(title: 'History', children: [
+            SettingsRow(
+              icon: Icons.notifications_outlined,
+              tint: kModuleColours['reminders']!,
+              label: 'Notification history',
+              onTap: () => push(const NotificationsScreen()),
+            ),
+          ]),
+        ];
+
+      case 'photos':
+        return [
+          SettingsGroup(
+            title: 'Backup',
+            footer: 'Backing up copies everything on this phone to your own '
+                'computer. Photos already there are skipped.',
+            children: [
+              SettingsRow(
+                icon: Icons.backup_outlined,
+                tint: kModuleColours['gallery']!,
+                label: 'Back up this phone',
+                onTap: () => push(const BackupScreen()),
+              ),
+            ],
+          ),
+        ];
+
+      case 'devices':
+        return [
           SettingsGroup(
             title: 'Your computer',
+            footer: 'On the same Wi-Fi as your computer the phone can talk to '
+                'it directly — faster, and it works without the internet. It '
+                'checks the computer is really yours before connecting, and '
+                'switches back to the internet by itself when you leave.',
+            children: [
+              SettingsRow(
+                icon: Icons.dns_outlined,
+                tint: kModuleColours['insurance']!,
+                label: 'Address',
+                value: session.homeAddress ?? '—',
+                onTap: () => _changeAddress(context, session.homeAddress ?? ''),
+              ),
+              SettingsRow(
+                key: const Key('connection-status'),
+                icon: session.connectedDirectly
+                    ? Icons.wifi_rounded
+                    : Icons.public_rounded,
+                tint: session.connectedDirectly ? kOk : kBrand,
+                label: 'Connection',
+                value: connectionStatusText(session),
+              ),
+              if (session.connectInfo != null &&
+                  session.connectInfo!.lan.isNotEmpty)
+                SettingsRow(
+                  key: const Key('direct-mode'),
+                  icon: Icons.router_outlined,
+                  tint: const Color(0xFF00897B),
+                  label: 'Connect directly on home Wi-Fi',
+                  value: directModeLabel(session.directMode),
+                  onTap: () => _pickDirectMode(context),
+                ),
+            ],
+          ),
+          SettingsGroup(
+            title: 'Offline',
             footer: 'Records are kept on this phone too, so the app still works '
                 'when your computer is asleep. Anything you change is sent when '
                 'you press Sync.',
@@ -324,39 +434,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 icon: Icons.cloud_off_outlined,
                 tint: kWarn,
                 label: 'Working offline',
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const OfflineScreen())),
+                onTap: () => push(const OfflineScreen()),
               ),
               SettingsRow(
                 icon: Icons.sync,
                 tint: kOk,
                 label: 'Sync',
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const SyncScreen())),
+                onTap: () => push(const SyncScreen()),
               ),
             ],
           ),
+        ];
 
+      case 'storage':
+        return [
+          SettingsGroup(title: 'Space', children: [
+            // Reading how much space photos take configures nothing; changing
+            // the location stays on the computer.
+            SettingsRow(
+              icon: Icons.pie_chart_outline,
+              tint: kModuleColours['investments']!,
+              label: 'Storage',
+              onTap: () => push(StorageScreen(appName: widget.brand.name)),
+            ),
+          ]),
           SettingsGroup(
-            title: 'Media',
-            footer: 'Backing up copies everything on this phone to your own '
-                'computer. Photos already there are skipped.',
-            children: [
-              SettingsRow(
-                icon: Icons.backup_outlined,
-                tint: kModuleColours['gallery']!,
-                label: 'Back up this phone',
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const BackupScreen())),
-              ),
-            ],
-          ),
-
-          // The web app's "Customization" group. It has been there since the
-          // beginning and the phone had no way in at all — the lists were
-          // seeded, used by the forms, and unreachable.
-          SettingsGroup(
-            title: 'Customization',
+            title: 'Lists',
             footer: 'These are the categories and banks the forms offer you.',
             children: [
               SettingsRow(
@@ -364,58 +467,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 tint: kModuleColours['expenses']!,
                 label: 'Manage lists',
                 value: 'Categories, banks',
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const MastersScreen())),
+                onTap: () => push(const MastersScreen()),
               ),
             ],
           ),
+        ];
 
-          // The daily-summary settings the web app has had all along. Most
-          // wanted on a phone of all places — it is the device the message
-          // actually arrives on — and it was only changeable at the laptop.
-          const NotificationSettingsSection(),
-
-          SettingsGroup(title: 'My data', children: [
-            SettingsRow(
-              icon: Icons.notifications_outlined,
-              tint: kModuleColours['reminders']!,
-              label: 'Notifications',
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const NotificationsScreen())),
-            ),
-            SettingsRow(
-              icon: Icons.receipt_long_outlined,
-              tint: kModuleColours['insurance']!,
-              label: 'Activity log',
-              onTap: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const ActivityScreen())),
-            ),
-            // Reading how much space photos take, and which drive they are on,
-            // configures nothing — it is the question you ask from a phone,
-            // usually just before backing up a few hundred more. Changing the
-            // location stays on the computer.
-            SettingsRow(
-              icon: Icons.pie_chart_outline,
-              tint: kModuleColours['investments']!,
-              label: 'Storage',
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => StorageScreen(appName: widget.brand.name))),
-            ),
-          ]),
-
-          // ONLY on a licensed copy. It used to appear whenever the server
-          // answered with a state at all — and the publisher's own
-          // installation answers `{licensed: false, state: "ok"}`. So this
-          // machine showed a "Your licence" box reading "Licensed copy — ok",
-          // with no date and no number, which is not a licence and not
-          // information.
+      case 'licence':
+        return [
+          // ONLY on a licensed copy: the publisher's own installation answers
+          // {licensed: false, state: "ok"}, which is not a licence.
           if (_licence != null && _licence!['licensed'] == true)
             SettingsGroup(
               title: 'Your licence',
               // Read-only on the phone, and it says so: the key lives on the
-              // customer's computer and can only be changed there (Profile →
-              // Licence → Update licence key on the desktop). A phone that could
-              // change the licence would be a second place to get it wrong.
+              // customer's computer and can only be changed there.
               footer: 'Issued for the copy on your computer. It covers this app '
                   'too — there is no separate licence for the phone. To change '
                   'the licence key, use ${widget.brand.name} on your computer; '
@@ -439,16 +505,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   icon: Icons.event_outlined,
                   tint: theme.colorScheme.outline,
                   label: 'Valid until',
-                  // dd-mm-yyyy, not the raw ISO column this printed before.
-                  // And a perpetual licence SAYS so: the row used to be hidden
-                  // when there was no expiry date, so the customer who paid
-                  // outright was the one told nothing at all.
+                  // A perpetual licence SAYS so rather than hiding the row.
                   value: _licence!['expires_on'] == null
                       ? 'Never expires'
                       : fmtDate(parseDate('${_licence!['expires_on']}')),
                 ),
-                // Days left only makes sense for a dated licence; a perpetual one
-                // has none, and the server sends no meaningful count.
                 if (_licence!['perpetual'] != true &&
                     _licence!['days_left'] != null &&
                     (_licence!['days_left'] as num) >= 0)
@@ -467,60 +528,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
               ],
             ),
-
           SettingsGroup(
             title: 'This app',
             footer: 'Everything you see is read from ${widget.brand.name} on your '
                 'computer and saved back to it. This app keeps only your sign-in '
-                'and a list of which photos it has already sent. '
-                'On the same Wi-Fi as your computer the phone can talk to it '
-                'directly — faster, and it works without the internet. It '
-                'checks the computer is really yours before connecting, and '
-                'switches back to the internet by itself when you leave.',
+                'and a list of which photos it has already sent.',
             children: [
-              SettingsRow(
-                icon: Icons.dns_outlined,
-                tint: kModuleColours['insurance']!,
-                label: 'Address',
-                value: session.homeAddress ?? '—',
-                onTap: () =>
-                    _changeAddress(context, session.homeAddress ?? ''),
-              ),
-              SettingsRow(
-                key: const Key('connection-status'),
-                icon: session.connectedDirectly
-                    ? Icons.wifi_rounded
-                    : Icons.public_rounded,
-                tint: session.connectedDirectly ? kOk : kBrand,
-                label: 'Connection',
-                value: connectionStatusText(session),
-              ),
-              if (session.connectInfo != null &&
-                  session.connectInfo!.lan.isNotEmpty)
-                SettingsRow(
-                  key: const Key('direct-mode'),
-                  icon: Icons.router_outlined,
-                  tint: const Color(0xFF00897B),
-                  label: 'Connect directly on home Wi-Fi',
-                  value: directModeLabel(session.directMode),
-                  onTap: () => _pickDirectMode(context),
-                ),
               SettingsRow(
                 icon: Icons.info_outline,
                 tint: const Color(0xFF9A9DB5),
                 label: 'Version',
                 value: _version.isEmpty ? '…' : _version,
               ),
-              // ASKABLE, not only automatic. The check ran in exactly one
-              // place — a post-frame callback in HomeScreen.initState — so it
-              // fired once per cold start and never again. Backgrounding the
-              // app and coming back does not rebuild Home, which means a build
-              // published while the app was open could not be discovered at
-              // all without force-stopping it, and nothing on screen said so.
-              // That is how 1.88.0 sat published and uninstalled for four days.
-              //
-              // It announces its outcome here, unlike the silent automatic
-              // check: a button that might have done nothing is
+              // ASKABLE, not only automatic: the automatic check runs once per
+              // cold start, so a build published while the app was open could
+              // not be discovered without force-stopping it. It announces its
+              // outcome, because a button that might have done nothing is
               // indistinguishable from a broken one.
               if (Platform.isAndroid)
                 SettingsRow(
@@ -533,19 +556,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
             ],
           ),
-
-          SettingsGroup(title: '', children: [
-            SettingsRow(
-              icon: Icons.logout,
-              tint: kDanger,
-              label: 'Sign out',
-              danger: true,
-              onTap: () => session.signOut(),
-            ),
-          ]),
-        ],
-      ),
-    );
+        ];
+    }
+    return const [];
   }
 
   Color _licenceTint() {
