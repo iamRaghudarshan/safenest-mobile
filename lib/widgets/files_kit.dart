@@ -51,15 +51,26 @@ const kFilesChipTones = <Color>[
   Color(0xFF0D9488),
 ];
 
-/// Folder tiles cycle through these (bold.css `.folder-tile:nth-child`).
+/// Folder colours, the same as the web's FOLDER_TONES. Picked by folder id
+/// ([filesFolderTone]), so a folder keeps its colour on every device and when
+/// other folders are added.
 const kFilesFolderTones = <Color>[
   Color(0xFF2563EB),
-  Color(0xFF0284C7),
-  Color(0xFF4338CA),
-  Color(0xFFEA580C),
-  Color(0xFFDC2626),
   Color(0xFF16A34A),
+  Color(0xFFEA580C),
+  Color(0xFF7C3AED),
+  Color(0xFFDB2777),
+  Color(0xFF0D9488),
+  Color(0xFFD97706),
+  Color(0xFF4F46E5),
 ];
+
+Color filesFolderTone(Map f) {
+  final id = (f['id'] as num?)?.toInt() ?? 0;
+  return kFilesFolderTones[id.abs() % kFilesFolderTones.length];
+}
+
+bool filesFolderStarred(Map f) => f['is_favourite'] == 1 || f['is_favourite'] == true;
 
 /// The type filter, worded the way people look for a file. Keys match
 /// TYPE_GROUPS on the server; `other` is everything else.
@@ -609,51 +620,175 @@ class FilesDocTile extends StatelessWidget {
 
 /// A folder (bold.css `.folder-tile`): solid colour, white folder icon, the
 /// name and what is inside, and a ⋮.
-class FilesFolderTile extends StatelessWidget {
-  const FilesFolderTile({super.key, required this.folder, required this.colour, required this.onTap, this.onMore});
-  final Map folder;
+/// Google Drive's folder: a tab, a back and a front face in the folder's
+/// colour, with a light stripe. Drawn rather than an icon so it can be large
+/// and coloured per folder (web `FolderGlyph`).
+class FilesFolderGlyph extends StatelessWidget {
+  const FilesFolderGlyph({super.key, required this.colour, this.width = 52, this.starred = false});
   final Color colour;
+  final double width;
+  final bool starred;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = width * 52 / 64;
+    final badge = (width * 0.34).clamp(13.0, 18.0);
+    return SizedBox(
+      width: width + badge * 0.3,
+      height: h + badge * 0.2,
+      child: Stack(clipBehavior: Clip.none, children: [
+        CustomPaint(size: Size(width, h), painter: _FolderPainter(colour)),
+        if (starred)
+          Positioned(
+            left: width - badge * 0.7,
+            top: h - badge * 0.8,
+            child: Container(
+              width: badge,
+              height: badge,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                shape: BoxShape.circle,
+                border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              ),
+              child: Icon(Icons.star_rounded, size: badge * 0.68, color: const Color(0xFFF59E0B)),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class _FolderPainter extends CustomPainter {
+  _FolderPainter(this.colour);
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / 64;
+    final back = Color.lerp(colour, const Color(0xFF0B1020), 0.3)!;
+    final tab = Path()
+      ..moveTo(5 * k, 2 * k)
+      ..lineTo(23.5 * k, 2 * k)
+      ..quadraticBezierTo(25.5 * k, 2 * k, 26.5 * k, 3.4 * k)
+      ..lineTo(31 * k, 8 * k)
+      ..lineTo(59 * k, 8 * k)
+      ..quadraticBezierTo(64 * k, 8 * k, 64 * k, 13 * k)
+      ..lineTo(64 * k, 17 * k)
+      ..lineTo(0, 17 * k)
+      ..lineTo(0, 7 * k)
+      ..quadraticBezierTo(0, 2 * k, 5 * k, 2 * k)
+      ..close();
+    canvas.drawPath(tab, Paint()..color = back);
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, 12 * k, 64 * k, 40 * k), Radius.circular(6 * k)),
+        Paint()..color = colour);
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(7 * k, 19 * k, 22 * k, 3.5 * k), Radius.circular(1.75 * k)),
+        Paint()..color = Colors.white.withValues(alpha: 0.38));
+  }
+
+  @override
+  bool shouldRepaint(_FolderPainter old) => old.colour != colour;
+}
+
+/// Grid view: a big folder with the name under it (web `.fd-grid`). Tap opens,
+/// long-press or ⋮ opens the actions.
+class FilesFolderTile extends StatelessWidget {
+  const FilesFolderTile({super.key, required this.folder, required this.onTap, this.onMore});
+  final Map folder;
   final VoidCallback onTap;
   final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final colour = filesFolderTone(folder);
     return Material(
-      color: colour,
-      borderRadius: BorderRadius.circular(14),
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         onLongPress: onMore,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 0, 8),
-          child: Row(children: [
-            const Icon(Icons.folder_rounded, color: Colors.white, size: 26),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text('${folder['name'] ?? 'Folder'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
-                Text(filesFolderSub(folder),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 11.5)),
-              ]),
-            ),
-            if (onMore != null)
-              IconButton(
+        child: Stack(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 10, 6, 6),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              FilesFolderGlyph(colour: colour, width: 48, starred: filesFolderStarred(folder)),
+              const SizedBox(height: 5),
+              Text('${folder['name'] ?? 'Folder'}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.2, color: cs.onSurface)),
+              const SizedBox(height: 2),
+              Text(filesFolderSub(folder),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
+            ]),
+          ),
+          if (onMore != null)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: IconButton(
                 tooltip: 'Actions for ${folder['name'] ?? 'this folder'}',
-                icon: const Icon(Icons.more_vert_rounded, size: 20),
-                color: Colors.white.withValues(alpha: 0.9),
-                style: IconButton.styleFrom(minimumSize: const Size(40, 44)),
+                icon: const Icon(Icons.more_vert_rounded, size: 18),
+                color: cs.onSurfaceVariant,
+                visualDensity: VisualDensity.compact,
+                style: IconButton.styleFrom(minimumSize: const Size(32, 32)),
                 onPressed: onMore,
-              )
-            else
-              const SizedBox(width: 12),
-          ]),
-        ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// List view: a folder as a row above the files (web `.fd-list`).
+class FilesFolderRow extends StatelessWidget {
+  const FilesFolderRow({super.key, required this.folder, required this.onTap, this.onMore});
+  final Map folder;
+  final VoidCallback onTap;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onMore,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+        child: Row(children: [
+          SizedBox(
+            width: 38,
+            child: Center(child: FilesFolderGlyph(colour: filesFolderTone(folder), width: 32, starred: filesFolderStarred(folder))),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text('${folder['name'] ?? 'Folder'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: cs.onSurface)),
+              const SizedBox(height: 1),
+              Text('${filesShortDate(folder['updated_at'])} · ${filesFolderSub(folder)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            ]),
+          ),
+          if (onMore != null)
+            IconButton(
+              tooltip: 'Actions for ${folder['name'] ?? 'this folder'}',
+              icon: const Icon(Icons.more_vert_rounded, size: 20),
+              color: cs.onSurfaceVariant,
+              onPressed: onMore,
+            )
+          else
+            const SizedBox(width: 12),
+        ]),
       ),
     );
   }

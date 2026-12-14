@@ -715,7 +715,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         title: '${f['name']}',
         subtitle: filesFolderSub(f),
         items: [
-          SnMenuItem(label: 'Open', icon: SnActIcons.folder, onTap: () => _go(() => _folder = _idOf(f))),
+          SnMenuItem(label: 'Open', icon: SnActIcons.folder, onTap: () => _openFolder(f)),
           SnMenuItem(
             label: 'Share as zip',
             icon: Icons.folder_zip_outlined,
@@ -724,9 +724,32 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           ),
           SnMenuItem(label: 'Rename', icon: SnActIcons.rename, onTap: () => _renameFolder(f)),
           SnMenuItem(label: 'Move to…', icon: SnActIcons.move, onTap: () => _moveFolder(f)),
+          SnMenuItem(
+            label: filesFolderStarred(f) ? 'Remove from Starred' : 'Add to Starred',
+            icon: filesFolderStarred(f) ? SnActIcons.unstar : SnActIcons.star,
+            onTap: () => _toggleFolderStar(f),
+          ),
           SnMenuItem(label: 'Move to recycle bin', icon: SnActIcons.trash, danger: true, onTap: () => _trashFolder(f)),
         ],
       );
+
+  /// Opening a folder from the Starred view leaves that view, as on Drive:
+  /// inside a folder you see all of it, not only its starred files.
+  void _openFolder(Map<String, dynamic> f) => _go(() {
+        _starred = false;
+        _folder = _idOf(f);
+      });
+
+  Future<void> _toggleFolderStar(Map<String, dynamic> f) async {
+    try {
+      final r = await _api.post('/api/documents/folders/${f['id']}/favourite', const {});
+      final on = (r is Map ? (r['is_favourite'] as num?)?.toInt() : null) ?? 0;
+      _say(on == 1 ? '“${f['name']}” added to Starred' : '“${f['name']}” removed from Starred');
+      await _reload();
+    } on ApiError catch (e) {
+      _say(e.message);
+    }
+  }
 
   // ------------------------------------------------------------ new / upload
 
@@ -1350,29 +1373,48 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final out = <Widget>[];
     if (_folders.isNotEmpty) {
       out.add(const SliverToBoxAdapter(child: FilesSection('Folders')));
-      out.add(SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        sliver: SliverGrid(
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 260,
-            mainAxisExtent: 60,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 8,
+      if (_grid) {
+        // Drive's grid: big folders, name underneath, compact.
+        out.add(SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 120,
+              mainAxisExtent: 112,
+              crossAxisSpacing: 4,
+              mainAxisSpacing: 4,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (ctx, i) {
+                final f = _folders[i];
+                return FilesFolderTile(
+                  key: ValueKey('folder-${_idOf(f)}'),
+                  folder: f,
+                  onTap: () => _openFolder(f),
+                  onMore: () => _folderMenu(f),
+                );
+              },
+              childCount: _folders.length,
+            ),
           ),
-          delegate: SliverChildBuilderDelegate(
-            (ctx, i) {
-              final f = _folders[i];
-              return FilesFolderTile(
-                folder: f,
-                colour: kFilesFolderTones[i % kFilesFolderTones.length],
-                onTap: () => _go(() => _folder = _idOf(f)),
-                onMore: () => _folderMenu(f),
-              );
-            },
-            childCount: _folders.length,
-          ),
-        ),
-      ));
+        ));
+      } else {
+        // Drive's list: folders are rows, above the files.
+        final divider = Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6);
+        out.add(SliverList.separated(
+          itemCount: _folders.length,
+          separatorBuilder: (_, _) => Divider(height: 1, indent: 66, color: divider),
+          itemBuilder: (ctx, i) {
+            final f = _folders[i];
+            return FilesFolderRow(
+              key: ValueKey('folder-${_idOf(f)}'),
+              folder: f,
+              onTap: () => _openFolder(f),
+              onMore: () => _folderMenu(f),
+            );
+          },
+        ));
+      }
     }
     if (_docs.isNotEmpty) {
       out.add(SliverToBoxAdapter(
