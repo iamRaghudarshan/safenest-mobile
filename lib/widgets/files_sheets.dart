@@ -325,7 +325,7 @@ class FilesDetailsBody extends StatelessWidget {
             if (thumbUrl == null)
               preview
             else
-              Image.network(thumbUrl!, headers: headers, fit: BoxFit.cover, errorBuilder: (_, _, _) => preview),
+              Image.network(thumbUrl!, headers: headers, fit: BoxFit.cover, cacheWidth: 720, errorBuilder: (_, _, _) => preview),
             if (starred)
               const Positioned(left: 10, top: 10, child: FilesBadge('★ Starred', colour: Color(0xFFD97706), solid: true)),
           ]),
