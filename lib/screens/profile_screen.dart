@@ -1,14 +1,13 @@
 /// Profile — the settings the web app has, minus the ones that belong to a
 /// computer rather than to a person.
 ///
-/// WHAT IS HERE: since 1.98.2 the screen is a name card and a list of seven
+/// WHAT IS HERE: since 1.98.2 the screen is a name card and a list of six
 /// coloured groups (widgets/profile_groups.dart), each opening its own page —
 /// the same groups and colours as the web app's Profile, which adds an eighth,
 /// Administration, that the phone leaves out:
 ///   Account & security  edit profile, password, two-step, app lock, activity
 ///   Look & feel         light/dark/auto cards, Home shortcuts, bottom bar
 ///   Notifications       daily summary, history
-///   Photos & backup     back up this phone
 ///   Connect devices     address, connection, home Wi-Fi, offline, sync
 ///   Storage & data      storage, Manage lists
 ///   Licence & updates   read-only licence, version, check for updates
@@ -60,7 +59,6 @@ import '../widgets/avatar.dart';
 import '../widgets/edit_profile_sheet.dart';
 import 'activity_screen.dart';
 import 'storage_screen.dart';
-import 'backup_screen.dart';
 import 'offline_screen.dart';
 import 'sync_screen.dart';
 import 'notifications_screen.dart';
@@ -108,6 +106,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       // while only one of them has the fix, and the build is what identifies
       // which one somebody is actually running.
       setState(() => _version = '${info.version} (${info.buildNumber})');
+      _changed.value++;
     }
   }
 
@@ -116,6 +115,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final d = await context.read<Session>().api.get('/api/licence/status');
       if (d is Map && mounted) {
         setState(() => _licence = Map<String, dynamic>.from(d));
+        _changed.value++;
       }
     } catch (_) {
       // The publisher's own installation is not licensed, so this 404s there.
@@ -127,6 +127,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// rebuild when the shell hands Profile a new [ProfileScreen.themeMode], so
   /// the choice is kept locally as well and the page redraws from this.
   late ThemeMode _mode = widget.themeMode;
+
+  /// Bumped when something an open group page shows arrives late (the
+  /// licence, the version), so that page redraws instead of keeping '…'.
+  final _changed = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _changed.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(ProfileScreen old) {
@@ -255,6 +265,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ProfileGroupPage(
         group: g,
+        refreshOn: _changed,
         body: (ctx, refresh) => _groupBody(ctx, g.id, refresh),
       ),
     ));
@@ -368,23 +379,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onTap: () => push(const NotificationsScreen()),
             ),
           ]),
-        ];
-
-      case 'photos':
-        return [
-          SettingsGroup(
-            title: 'Backup',
-            footer: 'Backing up copies everything on this phone to your own '
-                'computer. Photos already there are skipped.',
-            children: [
-              SettingsRow(
-                icon: Icons.backup_outlined,
-                tint: kModuleColours['gallery']!,
-                label: 'Back up this phone',
-                onTap: () => push(const BackupScreen()),
-              ),
-            ],
-          ),
         ];
 
       case 'devices':

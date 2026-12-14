@@ -1,6 +1,7 @@
-/// Profile's eight-group layout, the same groups and colours as the web app's
-/// Profile (screens/Profile.tsx, PROFILE_GROUPS). The phone leaves out the
-/// Administration group: user management and licence issuing are done at the
+/// Profile's group layout, the same groups and colours as the web app's
+/// Profile (screens/Profile.tsx, PROFILE_GROUPS). Photos & backup is not a
+/// group: photos are uploaded and backed up from the Photos screen. The phone
+/// also leaves out the Administration group: user management and licence issuing are done at the
 /// computer.
 library;
 
@@ -24,8 +25,6 @@ const kProfileGroups = <ProfileGroup>[
       Icons.palette_outlined, Color(0xFF7C4DDB)),
   ProfileGroup('notify', 'Notifications', 'Daily summary and history',
       Icons.notifications_none_rounded, Color(0xFFE08A1E)),
-  ProfileGroup('photos', 'Photos & backup', 'Back up this phone',
-      Icons.photo_library_outlined, Color(0xFF1F9D74)),
   ProfileGroup('devices', 'Connect devices', 'Address, home Wi-Fi, offline',
       Icons.wifi_rounded, Color(0xFF1D8FC4)),
   ProfileGroup('storage', 'Storage & data', 'Space used, lists',
@@ -93,8 +92,12 @@ class ProfileGroupRow extends StatelessWidget {
 
 /// One group, opened. A pastel title card in the group's colour, then its rows.
 class ProfileGroupPage extends StatefulWidget {
-  const ProfileGroupPage({super.key, required this.group, required this.body});
+  const ProfileGroupPage(
+      {super.key, required this.group, required this.body, this.refreshOn});
   final ProfileGroup group;
+
+  /// Redraws the page when it fires — for data that arrives after it opened.
+  final Listenable? refreshOn;
   final List<Widget> Function(BuildContext context, VoidCallback refresh) body;
 
   @override
@@ -102,6 +105,22 @@ class ProfileGroupPage extends StatefulWidget {
 }
 
 class _ProfileGroupPageState extends State<ProfileGroupPage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.refreshOn?.addListener(_redraw);
+  }
+
+  @override
+  void dispose() {
+    widget.refreshOn?.removeListener(_redraw);
+    super.dispose();
+  }
+
+  void _redraw() {
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final g = widget.group;
