@@ -118,10 +118,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _changed.value++;
       }
     } catch (_) {
-      // The publisher's own installation is not licensed, so this 404s there.
-      // Absent is a perfectly good answer; the group simply does not appear.
+      // Shown as "could not read" with a retry, rather than the group simply
+      // vanishing — a Licence page with no licence on it reads as broken.
+      if (mounted) setState(() => _licenceFailed = true);
+      _changed.value++;
     }
   }
+
+  bool _licenceFailed = false;
 
   /// The theme the user last picked here. The pushed Look & feel page does not
   /// rebuild when the shell hands Profile a new [ProfileScreen.themeMode], so
@@ -469,9 +473,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       case 'licence':
         return [
-          // ONLY on a licensed copy: the publisher's own installation answers
-          // {licensed: false, state: "ok"}, which is not a licence.
-          if (_licence != null && _licence!['licensed'] == true)
+          // Every state says what it is. The publisher's own installation
+          // answers {licensed: false}: it issues licences, so needs none.
+          if (_licence == null)
+            SettingsGroup(title: 'Your licence', children: [
+              SettingsRow(
+                key: const Key('licence-state'),
+                icon: _licenceFailed ? Icons.error_outline : Icons.hourglass_empty,
+                tint: _licenceFailed ? kWarn : theme.colorScheme.outline,
+                label: _licenceFailed
+                    ? 'Could not read the licence'
+                    : 'Reading the licence…',
+                value: _licenceFailed ? 'Try again' : null,
+                onTap: _licenceFailed
+                    ? () {
+                        setState(() => _licenceFailed = false);
+                        refresh();
+                        _loadLicence();
+                      }
+                    : null,
+              ),
+            ])
+          else if (_licence!['licensed'] != true)
+            SettingsGroup(
+              title: 'Your licence',
+              footer: "This is the publisher's copy of ${widget.brand.name}: it "
+                  'issues licences to customers, so it does not need one itself '
+                  'and never expires.',
+              children: [
+                SettingsRow(
+                  key: const Key('licence-state'),
+                  icon: Icons.verified_outlined,
+                  tint: kOk,
+                  label: 'Publisher copy',
+                  value: 'No licence needed',
+                ),
+                SettingsRow(
+                  icon: Icons.event_outlined,
+                  tint: theme.colorScheme.outline,
+                  label: 'Valid until',
+                  value: 'Never expires',
+                ),
+              ],
+            )
+          else
             SettingsGroup(
               title: 'Your licence',
               // Read-only on the phone, and it says so: the key lives on the

@@ -37,12 +37,16 @@ const _moduleLabels = <String, String>{
   'gallery': 'Media',
   'documents': 'Files',
   'avatars': 'Profile pictures',
+  'partial': 'Uploads in progress',
+  'records': 'Records',
 };
 
 const _moduleIcons = <String, IconData>{
   'gallery': Icons.photo_library_outlined,
   'documents': Icons.description_outlined,
   'avatars': Icons.account_circle_outlined,
+  'partial': Icons.hourglass_bottom_outlined,
+  'records': Icons.storage_rounded,
 };
 
 class StorageScreen extends StatefulWidget {
@@ -123,20 +127,31 @@ class _StorageScreenState extends State<StorageScreen> {
     }
 
     final mine = (_storage?['mine'] as Map?)?.cast<String, dynamic>() ?? {};
-    final modules = (mine['modules'] as Map?)?.cast<String, dynamic>() ?? {};
-    final total = (mine['bytes'] ?? 0) as int;
-    final totalFiles = (mine['files'] ?? 0) as int;
+    // An administrator is answered for the whole computer (`server`), the way
+    // the web app's Storage section is. This screen used to read only `mine`,
+    // so the admin of a 17.6 GB installation was told "6.3 MB".
+    final server = (_storage?['server'] as Map?)?.cast<String, dynamic>();
+    final scope = server ?? mine;
+    final modules = (scope['modules'] as Map?)?.cast<String, dynamic>() ?? {};
+    final dbBytes = server == null ? 0 : ((_storage?['database'] ?? 0) as num).toInt();
+    final total = ((scope['bytes'] ?? 0) as num).toInt() + dbBytes;
+    final totalFiles = ((scope['files'] ?? 0) as num).toInt();
+    final mineBytes = ((mine['bytes'] ?? 0) as num).toInt();
 
     // Largest first. A list in whatever order the server happened to build it
     // buries the one thing worth acting on.
-    final entries = modules.entries.toList()
-      ..sort((a, b) => (((b.value as Map)['bytes'] ?? 0) as int)
-          .compareTo(((a.value as Map)['bytes'] ?? 0) as int));
+    final entries = modules.entries
+        .where((e) => (((e.value as Map)['bytes'] ?? 0) as num) > 0)
+        .toList()
+      ..sort((a, b) => (((b.value as Map)['bytes'] ?? 0) as num)
+          .compareTo(((a.value as Map)['bytes'] ?? 0) as num));
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 28),
       children: [
-        _totalCard(total, totalFiles),
+        _totalCard(total, totalFiles,
+            everyone: server != null, mineBytes: mineBytes, dbBytes: dbBytes),
+        _driveCard(),
         // Sits with storage rather than under settings: "is everything still
         // there?" is the same question as "what is on the disk", and it is
         // where somebody already is when a tile looks broken.
@@ -150,10 +165,11 @@ class _StorageScreenState extends State<StorageScreen> {
         else
           ...entries.map((e) {
             final m = (e.value as Map).cast<String, dynamic>();
-            final bytes = (m['bytes'] ?? 0) as int;
-            final files = (m['files'] ?? 0) as int;
+            final bytes = ((m['bytes'] ?? 0) as num).toInt();
+            final files = ((m['files'] ?? 0) as num).toInt();
             return _moduleRow(e.key, bytes, files, total);
           }),
+        if (dbBytes > 0) _moduleRow('records', dbBytes, -1, total),
         _locationSection(),
       ],
     );
@@ -168,7 +184,10 @@ class _StorageScreenState extends State<StorageScreen> {
                 ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       );
 
-  Widget _totalCard(int total, int files) {
+  Widget _totalCard(int total, int files,
+      {required bool everyone, required int mineBytes, required int dbBytes}) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
       child: Container(
@@ -176,35 +195,77 @@ class _StorageScreenState extends State<StorageScreen> {
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(kRadius),
-          gradient: const LinearGradient(
-            colors: [kBrand, kBrand2],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          color: Color.lerp(theme.colorScheme.surface, kBrand, dark ? 0.16 : 0.08),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Your records',
+          Text(everyone ? 'Stored on your computer' : 'Your records',
               style: TextStyle(
-                  color: Colors.white70,
+                  color: theme.colorScheme.onSurfaceVariant,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700)),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(formatBytes(total),
-              style: const TextStyle(
-                  color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
+              key: const Key('storage-total'),
+              style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
-          Text('$files file${files == 1 ? '' : 's'}',
-              style: const TextStyle(color: Colors.white70, fontSize: 13)),
-          // The reassuring number, when the server offers it. Percentages below
-          // are shares of THIS total, not of the drive, and without the free
-          // space somewhere on screen a "100%" invites exactly the wrong
-          // conclusion.
-          if ((((_location?['free_bytes']) ?? 0) as int) > 0) ...[
+          Text(
+              '$files file${files == 1 ? '' : 's'}'
+              '${dbBytes > 0 ? ' · plus ${formatBytes(dbBytes)} of records' : ''}'
+              '${everyone ? ' · yours ${formatBytes(mineBytes)}' : ''}',
+              style: theme.textTheme.bodySmall),
+        ]),
+      ),
+    );
+  }
+
+  /// Free space on the computer's drive. The server reports it with the storage
+  /// totals; the records-location answer this used to rely on is empty on an
+  /// installation run from its own folder, so free space was never shown.
+  Widget _driveCard() {
+    final disk = (_storage?['disk'] as Map?)?.cast<String, dynamic>();
+    final free = ((disk?['free'] ?? 0) as num).toInt();
+    final size = ((disk?['total'] ?? 0) as num).toInt();
+    if (size <= 0) return const SizedBox.shrink();
+    final used = size - free;
+    final low = free < 5e9;
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(kRadius),
+          boxShadow: softShadow(theme.brightness == Brightness.dark),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(formatBytes(free),
+                key: const Key('storage-free'),
+                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+            const Text(' free'),
+            const Spacer(),
+            Flexible(
+              child: Text('${formatBytes(used)} used of ${formatBytes(size)}',
+                  textAlign: TextAlign.right,
+                  style: theme.textTheme.bodySmall),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: (used / size).clamp(0.0, 1.0),
+              minHeight: 7,
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              valueColor: AlwaysStoppedAnimation(low ? kWarn : kBrand),
+            ),
+          ),
+          if (low) ...[
             const SizedBox(height: 8),
-            Text(
-                '${formatBytes((_location!['free_bytes']) as int)} still free '
-                'where these are kept',
-                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            Text('Less than 5 GB left. New photos and files stop saving when '
+                'the drive is full.',
+                style: theme.textTheme.bodySmall?.copyWith(color: kWarn)),
           ],
         ]),
       ),
@@ -218,18 +279,23 @@ class _StorageScreenState extends State<StorageScreen> {
   /// reads as "your disk is full" — the one meaning it does not have. It is a
   /// share of your own records, not of the drive.
   int get _kindsWithData {
-    final mods = ((_storage?['mine'] as Map?)?['modules'] as Map?) ?? {};
+    final mods = (((_storage?['server'] ?? _storage?['mine']) as Map?)?['modules']
+            as Map?) ??
+        {};
     return mods.values
-        .where((m) => (((m as Map)['bytes'] ?? 0) as int) > 0)
+        .where((m) => (((m as Map)['bytes'] ?? 0) as num) > 0)
         .length;
   }
+
+  String _pct(double share) =>
+      share > 0 && share < 0.01 ? 'under 1%' : '${(share * 100).round()}%';
 
   Widget _moduleRow(String key, int bytes, int files, int total) {
     final label = _moduleLabels[key] ??
         (key.isEmpty ? key : key[0].toUpperCase() + key.substring(1));
     final icon = _moduleIcons[key] ?? Icons.folder_outlined;
     final share = total > 0 ? (bytes / total).clamp(0.0, 1.0) : 0.0;
-    final tint = kModuleColours[key] ?? kBrand;
+    final tint = key == 'records' ? const Color(0xFF8A94A8) : (kModuleColours[key] ?? kBrand);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
@@ -272,10 +338,11 @@ class _StorageScreenState extends State<StorageScreen> {
             // the only thing stored, say so in words: "100%" of a single
             // category is arithmetic, not information, and it frightens people
             // into thinking their drive is full.
-            _kindsWithData <= 1
-                ? '$files file${files == 1 ? '' : 's'} · all of your records'
-                : '$files file${files == 1 ? '' : 's'} · '
-                    '${(share * 100).round()}% of your records',
+            files < 0
+                ? 'Expenses, reminders and the rest · ${_pct(share)}'
+                : _kindsWithData <= 1
+                    ? '$files file${files == 1 ? '' : 's'} · all of it'
+                    : '$files file${files == 1 ? '' : 's'} · ${_pct(share)}',
             style: Theme.of(context).textTheme.labelSmall),
       ]),
     );
@@ -284,7 +351,11 @@ class _StorageScreenState extends State<StorageScreen> {
   Widget _locationSection() {
     final loc = _location;
     if (loc == null || loc.isEmpty) return const SizedBox.shrink();
-    final path = '${loc['path'] ?? ''}'.trim();
+    final rawPath = '${loc['path'] ?? ''}'.trim();
+    // A database address is not something a person reads; say what it is.
+    final path = rawPath.toLowerCase().startsWith('mysql')
+        ? 'MySQL database on your computer'
+        : rawPath;
     final reason = '${loc['reason'] ?? ''}'.trim();
     final size = (loc['size_bytes'] ?? 0) as int;
     final free = (loc['free_bytes'] ?? 0) as int;
