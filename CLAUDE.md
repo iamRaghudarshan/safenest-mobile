@@ -297,7 +297,12 @@ happen by pushing a tag.
 
 ### Known release facts
 
-- **Latest: 1.94.1, Android build 218, iOS build 219** (7 December 2026). The
+- **Latest: 1.98.0, Android build 249, iOS build 248** (14 December 2026).
+  Drive-style folders (grid icons, list rows) and starred folders. APK
+  21,431,254 bytes, certificate `548e9143…984e`, published to `releases/` and
+  `mobile/` (android.json build 249). The 1.97.x tags all shipped labelled
+  1.96.1 because VERSION was not bumped. Not tested on a device.
+- **1.94.1, Android build 218, iOS build 219** (7 December 2026). The
   storage panels now lead with the space available. The APK
   (21,220,782 bytes, same signing certificate `548e9143…984e`) is published to
   `releases/SafeNest-android.apk` AND `mobile/app-release.apk` + `android.json`.
