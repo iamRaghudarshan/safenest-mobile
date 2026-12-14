@@ -620,8 +620,8 @@ class FilesDocTile extends StatelessWidget {
 
 /// A folder (bold.css `.folder-tile`): solid colour, white folder icon, the
 /// name and what is inside, and a ⋮.
-/// Google Drive's folder: a tab, a back and a front face in the folder's
-/// colour, with a light stripe. Drawn rather than an icon so it can be large
+/// Google Drive's folder in a flat, soft light colour: a pale pastel front and
+/// a slightly deeper tab, no gradient or shine (web .fd-glyph). Drawn rather than an icon so it can be large
 /// and coloured per folder (web `FolderGlyph`).
 class FilesFolderGlyph extends StatelessWidget {
   const FilesFolderGlyph({super.key, required this.colour, this.width = 52, this.starred = false});
@@ -665,7 +665,7 @@ class _FolderPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final k = size.width / 64;
-    final back = Color.lerp(colour, const Color(0xFF0B1020), 0.3)!;
+    final back = Color.lerp(colour, Colors.white, 0.5)!;
     final tab = Path()
       ..moveTo(5 * k, 2 * k)
       ..lineTo(23.5 * k, 2 * k)
@@ -680,9 +680,7 @@ class _FolderPainter extends CustomPainter {
       ..close();
     canvas.drawPath(tab, Paint()..color = back);
     canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, 12 * k, 64 * k, 40 * k), Radius.circular(6 * k)),
-        Paint()..color = colour);
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(7 * k, 19 * k, 22 * k, 3.5 * k), Radius.circular(1.75 * k)),
-        Paint()..color = Colors.white.withValues(alpha: 0.38));
+        Paint()..color = Color.lerp(colour, Colors.white, 0.7)!);
   }
 
   @override
