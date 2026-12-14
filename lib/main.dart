@@ -25,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'alarms.dart';
 import 'api.dart';
+import 'error_report.dart';
 import 'connect_route.dart';
 import 'customize.dart';
 import 'widgets/direct_connect_sheet.dart';
@@ -47,6 +48,9 @@ import 'widgets/licence_notice.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Every error nothing caught goes to the computer's errors.log, and a
+  // widget that fails to build shows a calm card instead of the grey box.
+  ErrorReport.install();
   _watchFrames(); // Profile builds only. See below.
   // Load the person's appearance choices before the first frame, so a saved
   // "plain background" shows immediately rather than flashing the nature scene.

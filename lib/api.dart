@@ -576,7 +576,11 @@ class Api {
           offline: true);
     }
     if (res.statusCode >= 500) {
-      throw ApiError(res.statusCode, 'Your SafeNest ran into a problem.');
+      // The computer now answers an unexpected failure with a sentence and a
+      // reference ("quote reference 3f9c2a1b") that finds it in errors.log;
+      // show that rather than a sentence that names nothing.
+      throw ApiError(res.statusCode,
+          _detailOf(data) ?? 'Your SafeNest ran into a problem.');
     }
     if (res.statusCode >= 400) {
       throw ApiError(res.statusCode,

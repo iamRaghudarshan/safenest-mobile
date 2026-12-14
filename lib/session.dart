@@ -12,6 +12,7 @@
 /// and this token opens somebody's financial records.
 library;
 
+import 'error_report.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -95,7 +96,10 @@ class Session extends ChangeNotifier {
         _probe = probe ?? proveLan,
         _netKind = netKind ?? currentNetKind,
         // ignore: prefer_initializing_formals
-        _wrapApi = wrapApi;
+        _wrapApi = wrapApi {
+    // Where an uncaught error is reported: the computer this phone uses now.
+    ErrorReport.baseUrl = () => _baseUrl;
+  }
 
   final FlutterSecureStorage _store;
 
