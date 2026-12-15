@@ -196,4 +196,35 @@ void main() {
       await s.close();
     });
   });
+
+  group('checking the computer still has what was sent', () {
+    test('ledgerHashes pairs each sent item with its hash, null when none', () async {
+      final s = await _store();
+      await s.markBackedUp([_a('p1'), _a('p2')]);
+      await s.rememberHashes([(id: 'p1', modified: 1000, signature: 500, hash: 'h1')]);
+      final rows = {for (final r in await s.ledgerHashes()) r.id: r.hash};
+      expect(rows, {'p1': 'h1', 'p2': null},
+          reason: 'p2 was sent before hashes were kept; the check must know '
+              'it has nothing to compare rather than skip it');
+      await s.close();
+    });
+
+    test('forgetBackedUp drops only the named items', () async {
+      final s = await _store();
+      await s.markBackedUp([_a('p1'), _a('p2'), _a('p3')]);
+      await s.forgetBackedUp(['p2']);
+      expect(await s.backedUpAmong(['p1', 'p2', 'p3', 'p4']), {'p1', 'p3'});
+      await s.close();
+    });
+
+    test('backedUpAmong handles more ids than one SQL statement takes', () async {
+      final s = await _store();
+      final many = [for (var i = 0; i < 1200; i++) 'p$i'];
+      await s.markBackedUp([for (final id in many) _a(id)]);
+      expect((await s.backedUpAmong(many)).length, 1200);
+      await s.forgetBackedUp(many);
+      expect(await s.backedUpCount(), 0);
+      await s.close();
+    });
+  });
 }

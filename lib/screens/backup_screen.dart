@@ -36,6 +36,7 @@ import '../backup.dart';
 import '../offline/store.dart';
 import '../session.dart';
 import '../theme.dart';
+import 'phone_photos_screen.dart';
 import '../widgets/backup_blocked_banner.dart';
 import '../widgets/auto_backup_card.dart';
 import '../widgets/backup_flight.dart';
@@ -883,8 +884,199 @@ class _BackupScreenState extends State<BackupScreen> {
   bool _looksLikePermission(String m) =>
       m.contains('allowed to see') || m.contains('All Photos');
 
-  /// The two figures side by side, or nothing when there is nothing to say.
+  /// The deleted-on-computer question (when there is one), then the counts:
+  /// photos and videos apart on each side, and what is not yet backed up,
+  /// by why. Falls back to the two plain totals until the full count is in.
   List<Widget> _tallyCard(ThemeData theme, bool dark, BackupProgress p) {
+    final s = _service;
+    final t = s?.tally;
+    final held = s?.heldDeleted ?? const <String>[];
+    return [
+      if (s != null && held.isNotEmpty) ...[
+        _deletedCard(theme, dark, s, held),
+        const SizedBox(height: 12),
+      ],
+      if (s != null && t != null)
+        ..._splitCard(theme, dark, s, t)
+      else
+        ..._plainTallyCard(theme, dark, p),
+    ];
+  }
+
+  Widget _deletedCard(
+      ThemeData theme, bool dark, BackupService s, List<String> held) {
+    final n = held.length;
+    final busy = s.busy;
+    return _card(
+      theme,
+      dark,
+      padding: const EdgeInsets.fromLTRB(15, 13, 15, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Icon(Icons.delete_outline, size: 18, color: kDanger),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${_n(n)} ${n == 1 ? 'item was' : 'items were'} deleted on your computer',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Text(
+            'They are still on this phone. Send them back, or keep them '
+            'deleted on the computer? Nothing on the phone is touched.',
+            style: TextStyle(
+                fontSize: 11.5,
+                height: 1.45,
+                color: theme.colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 10),
+          Row(children: [
+            for (final id in held.take(5)) ...[
+              AssetIdThumb(id, size: 42),
+              const SizedBox(width: 6),
+            ],
+            if (n > 5)
+              Text('+${_n(n - 5)}',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onSurfaceVariant)),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: busy ? null : () => s.keepDeleted(held),
+                child: const Text('Keep deleted'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton(
+                onPressed: busy ? null : () => s.sendAgain(held),
+                child: const Text('Send again'),
+              ),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _splitCard(
+      ThemeData theme, bool dark, BackupService s, BackupTally t) {
+    final soft = theme.colorScheme.onSurfaceVariant;
+    const num = TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w800,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    TableRow row(String label, int phone, int? computer) => TableRow(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(label,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          ),
+          Text(_n(phone), textAlign: TextAlign.right, style: num),
+          Text(computer == null ? '–' : _n(computer),
+              textAlign: TextAlign.right, style: num),
+        ]);
+    final head = TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: soft);
+    final waiting = t.waiting.length,
+        problem = t.problem.length,
+        deleted = t.deleted.length;
+    Widget why(IconData icon, Color c, String text) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(children: [
+            Icon(icon, size: 14, color: c),
+            const SizedBox(width: 6),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: soft))),
+          ]),
+        );
+    return [
+      _card(
+        theme,
+        dark,
+        padding: const EdgeInsets.fromLTRB(15, 12, 15, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Table(
+              columnWidths: const {
+                0: FlexColumnWidth(1.2),
+                1: FlexColumnWidth(1),
+                2: FlexColumnWidth(1),
+              },
+              children: [
+                TableRow(children: [
+                  const SizedBox(),
+                  Text('This phone', textAlign: TextAlign.right, style: head),
+                  Text('Computer', textAlign: TextAlign.right, style: head),
+                ]),
+                row('Photos', t.phonePhotos, t.computerPhotos),
+                row('Videos', t.phoneVideos, t.computerVideos),
+              ],
+            ),
+            const Divider(height: 18),
+            if (t.notBackedUp == 0)
+              Row(children: [
+                const Icon(Icons.cloud_done, size: 16, color: Color(0xFF15803D)),
+                const SizedBox(width: 6),
+                const Expanded(
+                  child: Text('Everything on this phone is backed up.',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                ),
+              ])
+            else
+              InkWell(
+                onTap: () => PhonePhotosScreen.open(context, s, notBackedUpOnly: true),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text('Not backed up yet: ${_n(t.notBackedUp)}',
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w800)),
+                      ),
+                      Icon(Icons.chevron_right, size: 18, color: soft),
+                    ]),
+                    if (problem > 0)
+                      why(Icons.error, kDanger, '${_n(problem)} could not be sent'),
+                    if (deleted > 0)
+                      why(Icons.delete_outline, kDanger,
+                          '${_n(deleted)} deleted on your computer'),
+                    if (waiting > 0)
+                      why(Icons.cloud_upload_outlined, soft,
+                          '${_n(waiting)} waiting for the next backup'),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact),
+                onPressed: () => PhonePhotosScreen.open(context, s),
+                icon: const Icon(Icons.photo_library_outlined, size: 16),
+                label: const Text('See photos on this phone'),
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+    ];
+  }
+
+  /// The two figures side by side, or nothing when there is nothing to say.
+  List<Widget> _plainTallyCard(ThemeData theme, bool dark, BackupProgress p) {
     final note = tallyNote(p.libraryCount, p.serverCount, failed: p.failed);
     if (note == null) return const <Widget>[];
     return [

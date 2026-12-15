@@ -40,6 +40,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:crypto/crypto.dart';
@@ -218,6 +219,59 @@ class BackupProgress {
       total == 0 ? 0 : (handled / total).clamp(0.0, 1.0).toDouble();
 }
 
+/// Where one item on the phone stands, as the phone-photos grid marks it.
+enum AssetBackupState {
+  /// On the computer.
+  backedUp,
+
+  /// Not tried yet; the next backup sends it.
+  waiting,
+
+  /// Tried, and it did not go (the reason is kept).
+  problem,
+
+  /// Sent before, then deleted on the computer; waiting on the person.
+  deletedOnComputer,
+
+  /// The person chose to stop backing it up.
+  skipped,
+}
+
+/// Both libraries counted, photos and videos apart, and what is not yet safe.
+@immutable
+class BackupTally {
+  const BackupTally({
+    required this.phonePhotos,
+    required this.phoneVideos,
+    this.computerPhotos,
+    this.computerVideos,
+    this.waiting = const [],
+    this.problem = const [],
+    this.deleted = const [],
+    this.skipped = const [],
+  });
+
+  final int phonePhotos;
+  final int phoneVideos;
+
+  /// Null when the computer could not be asked.
+  final int? computerPhotos;
+  final int? computerVideos;
+
+  /// Asset ids in each not-backed-up state, newest first.
+  final List<String> waiting;
+  final List<String> problem;
+  final List<String> deleted;
+  final List<String> skipped;
+
+  /// Everything still only on this phone that the backup means to protect.
+  /// Skipped items are left out: the person chose that.
+  int get notBackedUp => waiting.length + problem.length + deleted.length;
+
+  /// Every id not backed up, in one list, newest first within each kind.
+  List<String> get notBackedUpIds => [...problem, ...deleted, ...waiting];
+}
+
 class BackupService extends ChangeNotifier {
   // The lint wants `this._ledger`. Dart forbids a named parameter starting
   // with an underscore, so its suggestion does not compile.
@@ -305,6 +359,20 @@ class BackupService extends ChangeNotifier {
   Set<String> _sent = {};
   bool _stop = false;
 
+  /// Sent once, and now in the computer's Bin or gone from it. NOT sent again
+  /// until the person answers: an upload of a binned photo takes it back out
+  /// of the Bin, so re-sending quietly would undo a deletion made on purpose.
+  static const _heldKey = 'backup.deleted.held';
+  Set<String> _held = {};
+
+  /// Why each stuck item did not go, kept across launches so the screen can
+  /// show the list without running a backup first. Cleared as each one goes.
+  static const _failKey = 'backup.fail.reasons';
+  Map<String, String> _savedFail = {};
+
+  /// The reason a "keep deleted" item is filed under in the skipped list.
+  static const deletedOnComputerReason = 'Deleted on your computer';
+
   /// A run is in progress. Guards against a second loop starting over the same
   /// _sent/_failed state — the backup path's version of the gallery's "a reset
   /// is never dropped" rule. Set synchronously before the first await, because
@@ -321,6 +389,15 @@ class BackupService extends ChangeNotifier {
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _sent = (prefs.getStringList(_sentKey) ?? const <String>[]).toSet();
+    _held = (prefs.getStringList(_heldKey) ?? const <String>[]).toSet();
+    try {
+      final raw = prefs.getString(_failKey);
+      _savedFail = raw == null
+          ? {}
+          : Map<String, String>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      _savedFail = {};
+    }
 
     // Carry an older installation's list into the ledger once, then stop
     // reading it. Those ids know nothing about modified time or size, so they
@@ -354,6 +431,8 @@ class BackupService extends ChangeNotifier {
   /// Remember an asset with enough about it to know it has not changed.
   void _rememberAsset(AssetEntity a) {
     _sent.add(a.id);
+    _savedFail.remove(a.id);
+    _held.remove(a.id);
     _ledgerBatch.add((
       id: a.id,
       modified: a.modifiedDateTime.millisecondsSinceEpoch,
@@ -364,6 +443,13 @@ class BackupService extends ChangeNotifier {
   Future<void> _flush() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_sentKey, _sent.toList());
+    await prefs.setStringList(_heldKey, _held.toList());
+    // Capped: a reason per stuck item, and a library that cannot reach the
+    // computer at all would otherwise write one for every photo it has.
+    if (_savedFail.length > 3000) {
+      _savedFail = Map.fromEntries(_savedFail.entries.take(3000));
+    }
+    await prefs.setString(_failKey, jsonEncode(_savedFail));
     final led = _ledger;
     if (led != null && _ledgerBatch.isNotEmpty) {
       try {
@@ -501,6 +587,12 @@ class BackupService extends ChangeNotifier {
       final r = await _net.post('/api/gallery/have',
           {'hashes': byHash.keys.toList()});
       final have = (r is Map ? r['have'] as List? : null) ?? const [];
+      // In the computer's Bin: held for the person to decide, not uploaded.
+      final binned = (r is Map ? r['binned'] as List? : null) ?? const [];
+      for (final h in binned) {
+        final id = byHash['$h'];
+        if (id != null) _held.add(id);
+      }
       return {
         for (final h in have)
           if (byHash.containsKey('$h')) byHash['$h']!
@@ -783,14 +875,17 @@ class BackupService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final serverCount = await _serverItemCount();
     final lastCount = prefs.getInt(_lastCountKey);
+    // A drop is now CHECKED, not answered by forgetting everything: what was
+    // sent and is no longer on the computer is held for the person to decide
+    // on (see _checkComputerStillHas). If the check cannot finish, the count
+    // is not moved on, so the next run sees the same drop and tries again.
+    var countSettled = true;
     if (shouldReoffer(serverCount, lastCount)) {
-      _sent.clear();
-      await prefs.remove(_sentKey);
-      try {
-        await _ledger?.clearBackedUp();
-      } catch (_) {/* the list above is cleared either way */}
+      countSettled = await _checkComputerStillHas();
     }
-    if (serverCount != null) await prefs.setInt(_lastCountKey, serverCount);
+    if (serverCount != null && countSettled) {
+      await prefs.setInt(_lastCountKey, serverCount);
+    }
     _serverCount = serverCount;
 
     // Photos AND videos. This said `RequestType.image` with the note "videos
@@ -873,7 +968,9 @@ class BackupService extends ChangeNotifier {
       if (_stop) break;
       final batch = await all.getAssetListRange(start: offset, end: offset + page);
       var todo = batch
-          .where((a) => !_sent.contains(a.id) && !_ignored.contains(a.id))
+          .where((a) => !_sent.contains(a.id) &&
+              !_ignored.contains(a.id) &&
+              !_held.contains(a.id))
           .toList();
       // THE CHEAP SKIP, AND THE WHOLE REASON A REPEAT BACKUP IS NOW FAST.
       //
@@ -934,6 +1031,12 @@ class BackupService extends ChangeNotifier {
           todo = todo.where((a) => !known.contains(a.id)).toList();
           handledSkip += before - todo.length;
         }
+        // Found in the computer's Bin by that same check: waiting on the
+        // person's answer, so not uploaded (counted with the skipped for the
+        // bar; the Backup screen lists them on their own card).
+        final beforeHeld = todo.length;
+        todo = todo.where((a) => !_held.contains(a.id)).toList();
+        handledSkip += beforeHeld - todo.length;
       }
 
       // THE PROGRESS BAR FREEZING WAS THIS.
@@ -989,6 +1092,38 @@ class BackupService extends ChangeNotifier {
       report();
     }
 
+    // ONE MORE TRY FOR WHAT IS STUCK IN iCLOUD, ON WI-FI. A large original
+    // often fails to come down once and arrives on the second ask; on mobile
+    // data it is not worth the cost, and the next run tries again anyway.
+    if (!_stop) {
+      final fromCloud = _failedAssets
+          .where((a) => (_failReason[a.id] ?? '').contains('iCloud'))
+          .toList();
+      if (fromCloud.isNotEmpty && await _onWifi()) {
+        for (final a in fromCloud) {
+          if (_stop) break;
+          final why = _failReason[a.id];
+          if (why != null && (_problems[why] ?? 0) > 0) {
+            _problems[why] = _problems[why]! - 1;
+            if (_problems[why] == 0) _problems.remove(why);
+          }
+          final r = await _send(a);
+          if (r != _Sent.failed) {
+            _failedAssets.removeWhere((f) => f.id == a.id);
+            _failReason.remove(a.id);
+            handledFail--;
+            if (r == _Sent.stored) {
+              handledDone++;
+            } else {
+              handledSkip++;
+            }
+          }
+          report();
+        }
+      }
+    }
+
+    _noteFailures();
     await _flush();
     await _reportFailures();
     // The count is re-read AFTER this run's own uploads. The one stored at
@@ -997,7 +1132,7 @@ class BackupService extends ChangeNotifier {
     // binned on 14 Dec, and the next run saw the start count unchanged, kept
     // trusting "already sent" and never offered them again.
     final after = await _serverItemCount();
-    if (after != null) await prefs.setInt(_lastCountKey, after);
+    if (after != null && countSettled) await prefs.setInt(_lastCountKey, after);
     try {
       final p = await SharedPreferences.getInstance();
       await p.setInt(_lastRunKey, DateTime.now().millisecondsSinceEpoch);
@@ -1042,6 +1177,7 @@ class BackupService extends ChangeNotifier {
                       '$handledFail could not be sent.'
                   : 'Backed up. $handledDone new, $handledSkip already there.',
     ));
+    unawaited(refreshTally());
   }
 
   /// Try only the photos that did not go.
@@ -1108,6 +1244,7 @@ class BackupService extends ChangeNotifier {
       }
       report();
     }
+    _noteFailures();
     await _flush();
 
     _emit(BackupProgress(
@@ -1129,6 +1266,7 @@ class BackupService extends ChangeNotifier {
               ? 'All $ok went through this time.'
               : '$ok went through, $bad still could not be sent.',
     ));
+    unawaited(refreshTally());
   }
 
   /// Why failures failed, in the server's own terms, counted per cause.
@@ -1170,6 +1308,7 @@ class BackupService extends ChangeNotifier {
       libraryCount: _libraryCount,
       serverCount: _serverCount,
     ));
+    unawaited(refreshTally());
   }
 
   /// What the person has told this backup to stop trying.
@@ -1232,6 +1371,262 @@ class BackupService extends ChangeNotifier {
   /// The skipped list, with what each one was stuck on.
   Future<List<({String id, String reason})>> ignoredItems() async =>
       await _ledger?.ignoredWithReasons() ?? const [];
+
+  // ------------------------------------------- deleted on the computer
+
+  /// Sent once and since deleted on the computer, awaiting an answer.
+  List<String> get heldDeleted => List.unmodifiable(_held);
+
+  /// Check that what this phone sent is still on the computer, by the hash it
+  /// was sent with. Run when the computer's count has DROPPED.
+  ///
+  /// This used to forget the whole "already sent" list and let the next run
+  /// re-send whatever was missing. An upload of a binned photo takes it back
+  /// out of the Bin, so that quietly undid deletions made on purpose. Now
+  /// whatever is missing is HELD, and the Backup screen asks.
+  ///
+  /// Items sent before hashes were remembered have nothing to compare, so
+  /// they are offered again as before; the run hashes each one and still
+  /// holds any the computer has in its Bin. Returns false if the computer
+  /// could not be asked, so the caller keeps the drop for the next run.
+  Future<bool> _checkComputerStillHas() async {
+    final led = _ledger;
+    if (led == null) {
+      _sent.clear();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_sentKey);
+      return true;
+    }
+    final List<({String id, String? hash})> rows;
+    try {
+      rows = await led.ledgerHashes();
+    } catch (_) {
+      return false;
+    }
+    final byHash = <String, List<String>>{};
+    final unhashed = <String>[];
+    for (final r in rows) {
+      if (_held.contains(r.id)) continue;
+      final h = r.hash;
+      if (h == null || h.isEmpty) {
+        unhashed.add(r.id);
+      } else {
+        (byHash[h] ??= []).add(r.id);
+      }
+    }
+    final hashes = byHash.keys.toList();
+    final missing = <String>[];
+    for (var i = 0; i < hashes.length; i += 1000) {
+      final part = hashes.sublist(i, i + 1000 > hashes.length ? hashes.length : i + 1000);
+      try {
+        final r = await _net.post('/api/gallery/have', {'hashes': part});
+        final have = {
+          for (final h in ((r is Map ? r['have'] as List? : null) ?? const []))
+            '$h'
+        };
+        for (final h in part) {
+          if (!have.contains(h)) missing.addAll(byHash[h]!);
+        }
+      } catch (_) {
+        return false;
+      }
+    }
+    if (unhashed.isNotEmpty) {
+      try {
+        await led.forgetBackedUp(unhashed);
+      } catch (_) {
+        return false;
+      }
+      _sent.removeAll(unhashed);
+    }
+    _held.addAll(missing);
+    await _flush();
+    return true;
+  }
+
+  /// "Send again": back to the computer (a binned copy comes out of its Bin).
+  Future<void> sendAgain(Iterable<String> ids) async {
+    if (_busy) return;
+    final list = ids.toList();
+    if (list.isEmpty) return;
+    try {
+      await _ledger?.forgetBackedUp(list);
+    } catch (_) {/* the upload below re-records whatever goes */}
+    _sent.removeAll(list);
+    _held.removeAll(list);
+    await _flush();
+    for (final id in list) {
+      if (_failedAssets.any((f) => f.id == id)) continue;
+      final a = await AssetEntity.fromId(id);
+      if (a != null) _failedAssets.add(a);
+    }
+    await retryFailed();
+  }
+
+  /// "Keep deleted": never offered again, filed in the skipped list (where it
+  /// can still be undone).
+  Future<void> keepDeleted(Iterable<String> ids) async {
+    final list = ids.toList();
+    if (list.isEmpty) return;
+    for (final id in list) {
+      try {
+        await _ledger?.ignoreForBackup(id, reason: deletedOnComputerReason);
+      } catch (_) {}
+    }
+    try {
+      await _ledger?.forgetBackedUp(list);
+    } catch (_) {}
+    _sent.removeAll(list);
+    _held.removeAll(list);
+    _ignored = {..._ignored, ...list};
+    await _flush();
+    _emit(progress);
+    unawaited(refreshTally());
+  }
+
+  // ---------------------------------------------- what stands where
+
+  /// Why this item last failed, if it did.
+  String problemFor(String id) => _failReason[id] ?? _savedFail[id] ?? '';
+
+  /// Where each of these items stands. For SHOWING state only: an item edited
+  /// since it was sent still reads as backed up until the next run sees it.
+  Future<Map<String, AssetBackupState>> statesFor(List<String> ids) async {
+    final led = _ledger;
+    Set<String> backed;
+    try {
+      backed = led == null
+          ? _sent.intersection(ids.toSet())
+          : await led.backedUpAmong(ids);
+    } catch (_) {
+      backed = const {};
+    }
+    return {
+      for (final id in ids)
+        id: _held.contains(id)
+            ? AssetBackupState.deletedOnComputer
+            : _ignored.contains(id)
+                ? AssetBackupState.skipped
+                : (backed.contains(id) || _sent.contains(id))
+                    ? AssetBackupState.backedUp
+                    : (_savedFail.containsKey(id) || _failReason.containsKey(id))
+                        ? AssetBackupState.problem
+                        : AssetBackupState.waiting,
+    };
+  }
+
+  BackupTally? _tally;
+
+  /// The last full count, or null before the first.
+  BackupTally? get tally => _tally;
+  bool _tallying = false;
+
+  /// Count both libraries, photos and videos apart, and sort everything not
+  /// on the computer by why. Reads the library index and the ledger only; no
+  /// file is opened, so it is quick even on a large library.
+  Future<BackupTally?> refreshTally() async {
+    if (_tallying) return _tally;
+    _tallying = true;
+    try {
+      // Not while a run owns these lists: load() re-reads them from disk.
+      if (!_busy) await load();
+      await _loadIgnored();
+      final albums = await PhotoManager.getAssetPathList(
+          onlyAll: true, type: RequestType.common);
+      var photos = 0, videos = 0;
+      final waiting = <String>[], problem = <String>[], deleted = <String>[],
+          skipped = <String>[];
+      if (albums.isNotEmpty) {
+        final all = albums.first;
+        final count = await all.assetCountAsync;
+        _libraryCount = count;
+        const page = 500;
+        for (var offset = 0; offset < count; offset += page) {
+          final batch =
+              await all.getAssetListRange(start: offset, end: offset + page);
+          if (batch.isEmpty) break;
+          for (final a in batch) {
+            if (a.type == AssetType.video) {
+              videos++;
+            } else {
+              photos++;
+            }
+          }
+          final states = await statesFor([for (final a in batch) a.id]);
+          states.forEach((id, s) {
+            switch (s) {
+              case AssetBackupState.waiting:
+                waiting.add(id);
+              case AssetBackupState.problem:
+                problem.add(id);
+              case AssetBackupState.deletedOnComputer:
+                deleted.add(id);
+              case AssetBackupState.skipped:
+                skipped.add(id);
+              case AssetBackupState.backedUp:
+                break;
+            }
+          });
+        }
+      }
+      final computer = await _computerCounts();
+      _tally = BackupTally(
+        phonePhotos: photos,
+        phoneVideos: videos,
+        computerPhotos: computer?.photos,
+        computerVideos: computer?.videos,
+        waiting: waiting,
+        problem: problem,
+        deleted: deleted,
+        skipped: skipped,
+      );
+      notifyListeners();
+      return _tally;
+    } catch (_) {
+      // A tally that cannot be made leaves the last one on screen.
+      return _tally;
+    } finally {
+      _tallying = false;
+    }
+  }
+
+  /// The computer's photos and videos, apart. Archived ones count: archiving
+  /// hides a photo, it does not un-back it up. Falls back to the gallery's own
+  /// totals on a computer too old to have the counts route.
+  Future<({int photos, int videos})?> _computerCounts() async {
+    int? n(Object? v) => v is num ? v.toInt() : int.tryParse('$v');
+    try {
+      final r = await _api.get('/api/gallery/backup/counts');
+      if (r is Map && n(r['photos']) != null && n(r['videos']) != null) {
+        return (photos: n(r['photos'])!, videos: n(r['videos'])!);
+      }
+    } catch (_) {}
+    try {
+      final p = await _api.get('/api/gallery', {'kind': 'photo', 'limit': '1'});
+      final v = await _api.get('/api/gallery', {'kind': 'video', 'limit': '1'});
+      final pt = p is Map ? n(p['total']) : null;
+      final vt = v is Map ? n(v['total']) : null;
+      if (pt != null && vt != null) return (photos: pt, videos: vt);
+    } catch (_) {}
+    return null;
+  }
+
+  /// Every reason from this run, written down so the list survives a restart.
+  void _noteFailures() {
+    for (final a in _failedAssets) {
+      _savedFail[a.id] = _failReason[a.id] ?? 'could not be sent.';
+    }
+  }
+
+  Future<bool> _onWifi() async {
+    try {
+      final c = await Connectivity().checkConnectivity();
+      return c.contains(ConnectivityResult.wifi) ||
+          c.contains(ConnectivityResult.ethernet);
+    } catch (_) {
+      return false;
+    }
+  }
 
   final List<AssetEntity> _failedAssets = [];
 

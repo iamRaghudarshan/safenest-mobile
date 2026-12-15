@@ -1389,6 +1389,51 @@ class OfflineStore {
     await db.delete('asset_hashes');
   }
 
+  /// Every backed-up asset with the hash it was sent with, where one is known.
+  /// For checking the computer still holds them without reading any file.
+  Future<List<({String id, String? hash})>> ledgerHashes() async {
+    final db = await _open;
+    final rows = await db.rawQuery(
+        'SELECT l.asset_id, h.hash FROM backup_ledger l '
+        'LEFT JOIN asset_hashes h ON h.asset_id = l.asset_id');
+    return [
+      for (final r in rows)
+        (id: '${r['asset_id']}', hash: r['hash'] as String?)
+    ];
+  }
+
+  /// Which of these ids are in the ledger, by id alone. For SHOWING state,
+  /// where an edited-since photo still reads as backed up until the next run
+  /// finds the edit.
+  Future<Set<String>> backedUpAmong(List<String> ids) async {
+    if (ids.isEmpty) return const {};
+    final db = await _open;
+    final out = <String>{};
+    for (var i = 0; i < ids.length; i += 500) {
+      final part = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
+      final marks = List.filled(part.length, '?').join(',');
+      final rows = await db.rawQuery(
+          'SELECT asset_id FROM backup_ledger WHERE asset_id IN ($marks)', part);
+      for (final r in rows) {
+        out.add('${r['asset_id']}');
+      }
+    }
+    return out;
+  }
+
+  /// Drop these from the ledger, so the next run (or a send-again) offers them.
+  Future<void> forgetBackedUp(Iterable<String> ids) async {
+    final list = ids.toList();
+    if (list.isEmpty) return;
+    final db = await _open;
+    for (var i = 0; i < list.length; i += 500) {
+      final part = list.sublist(i, i + 500 > list.length ? list.length : i + 500);
+      final marks = List.filled(part.length, '?').join(',');
+      await db.rawDelete(
+          'DELETE FROM backup_ledger WHERE asset_id IN ($marks)', part);
+    }
+  }
+
   /// Carry an older installation's list of ids across.
   ///
   /// Those came from SharedPreferences and know only the id — no modified time,

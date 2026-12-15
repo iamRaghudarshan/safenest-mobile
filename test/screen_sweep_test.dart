@@ -119,6 +119,7 @@ const _accountedFor = {
   'doc_recent.dart', 'doc_trash.dart',
   'gallery_screen.dart', 'masters_screen.dart', 'module_list_screen.dart',
   'notifications_screen.dart', 'offline_screen.dart', 'person_faces.dart',
+  'phone_photos_screen.dart', // needs the phone's photo library
   'photos_home.dart', 'scan_screen.dart', 'storage_screen.dart',
   'sync_screen.dart', 'trash_screen.dart', 'two_factor_screen.dart',
   'two_step_settings_screen.dart', // covered by two_step_test.dart
