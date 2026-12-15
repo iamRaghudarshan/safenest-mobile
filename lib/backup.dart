@@ -991,6 +991,13 @@ class BackupService extends ChangeNotifier {
 
     await _flush();
     await _reportFailures();
+    // The count is re-read AFTER this run's own uploads. The one stored at
+    // the start leaves them out, so binning on the computer no more photos
+    // than this run sent never showed as a drop: 3 sent on 13 Dec, the same 3
+    // binned on 14 Dec, and the next run saw the start count unchanged, kept
+    // trusting "already sent" and never offered them again.
+    final after = await _serverItemCount();
+    if (after != null) await prefs.setInt(_lastCountKey, after);
     try {
       final p = await SharedPreferences.getInstance();
       await p.setInt(_lastRunKey, DateTime.now().millisecondsSinceEpoch);
