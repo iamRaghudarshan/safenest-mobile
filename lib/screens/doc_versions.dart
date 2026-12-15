@@ -83,20 +83,20 @@ class _DocVersionsScreenState extends State<DocVersionsScreen> {
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final bytes = await widget.api.download(
-          '/api/documents/${widget.id}/versions/${v['version']}/file');
       final dir = await privateTempDir('open');
       final name = ('${v['orig_name'] ?? '${widget.title} (v${v['version']})'
           '.${v['ext'] ?? 'bin'}'}')
           .replaceAll(RegExp(r'[\\/:*?"<>|\r\n]'), '_');
       final f = File('${dir.path}/$name');
-      await f.writeAsBytes(bytes);
+      // Streamed to the file through a signed link; never held in memory.
+      await widget.api.downloadDocument(widget.id, f,
+          version: (v['version'] as num).toInt());
       await OpenFilex.open(f.path);
     } on ApiError catch (e) {
-      // 410 is its own answer: the row is there and the file is not, which is
-      // what retention looks like from the outside.
+      // 410 (or the signed link's 404) is its own answer: the row is there
+      // and the file is not, which is what retention looks like from outside.
       messenger.showSnackBar(SnackBar(
-        content: Text(e.status == 410
+        content: Text(e.status == 410 || e.status == 404
             ? 'That version is no longer on the disk.'
             : e.message),
       ));

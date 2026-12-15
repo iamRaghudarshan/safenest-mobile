@@ -31,6 +31,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
+import '../doc_upload.dart';
 import '../modules.dart';
 import '../session.dart';
 import '../sharing.dart';
@@ -302,15 +303,53 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     ));
   }
 
-  /// Downloaded first, then handed to whatever the phone opens that type with.
-  Future<void> _open(Map<String, dynamic> d) async {
-    _say('Opening…');
+  /// One snackbar that counts up while a file comes down, instead of a word
+  /// that sits there with no end in sight on a big file. Updated in place
+  /// through a notifier, so it does not flicker the way a fresh snackbar per
+  /// tick would.
+  Future<void> _fetching(String label,
+      Future<void> Function(void Function(int got, int? total) tick) run,
+      {VoidCallback? onCancel, ValueNotifier<String?>? note}) async {
+    final text = ValueNotifier<String>('$label…');
+    final bar = ScaffoldMessenger.of(context);
+    bar
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(hours: 1),
+        content: ValueListenableBuilder<String>(
+            valueListenable: text, builder: (_, v, _) => Text(v)),
+        action: onCancel == null ? null : SnackBarAction(label: 'Cancel', onPressed: onCancel),
+      ));
+    var shown = -1;
+    var last = '$label…';
+    // A wait in progress ("trying again in 8 s") replaces the percentage
+    // until bytes move again, so a stalled bar says why it is stalled.
+    void onNote() => text.value = note?.value ?? last;
+    note?.addListener(onNote);
     try {
-      final bytes = await _api.download('${d['file_url']}');
+      await run((got, total) {
+        final pct = total != null && total > 0 ? got * 100 ~/ total : -1;
+        if (pct >= 0 && pct == shown) return;
+        shown = pct;
+        last = pct >= 0
+            ? '$label… $pct% of ${filesSize(total)}'
+            : '$label… ${filesSize(got)}';
+        if (note?.value == null) text.value = last;
+      });
+    } finally {
+      note?.removeListener(onNote);
+      bar.hideCurrentSnackBar();
+    }
+  }
+
+  /// Downloaded first, then handed to whatever the phone opens that type with.
+  /// Streamed to the file, so a large document never sits in memory.
+  Future<void> _open(Map<String, dynamic> d) async {
+    try {
       final dir = await privateTempDir('open');
       final name = '${d['title'] ?? 'document'}.${d['ext'] ?? 'bin'}'.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
       final f = File('${dir.path}/$name');
-      await f.writeAsBytes(bytes);
+      await _fetching('Opening', (tick) => _api.downloadDocument(_idOf(d), f, onProgress: tick));
       await OpenFilex.open(f.path);
     } on ApiError catch (e) {
       _say(e.message);
@@ -337,16 +376,16 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 
   /// Several files, or a whole folder, as ONE zip built by the server.
   Future<void> _shareZip({List<int>? ids, int? folderId, String? name}) async {
-    _say('Packing…');
     try {
-      final bytes = await _api.downloadPost('/api/documents/export', {
-        'ids': ?ids,
-        'folder_id': ?folderId,
-      });
       final out = await privateTempDir('share');
       final file ='${name ?? 'documents-${filesIsoDay(DateTime.now())}'}.zip'.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
       final f = File('${out.path}/$file');
-      await f.writeAsBytes(bytes);
+      // Streamed by the server while it zips (a folder takes its subfolders
+      // with it), and streamed to the file here: nothing is held whole.
+      await _fetching('Packing', (tick) => _api.downloadZip({
+            'ids': ?ids,
+            'folder_id': ?folderId,
+          }, f, onProgress: tick));
       if (!mounted) return;
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
@@ -464,13 +503,24 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final picked = await FilePicker.pickFiles(withData: false);
     final path = picked?.files.single.path;
     if (path == null || !mounted) return;
-    _say('Replacing…');
+    // In resumable pieces (doc_upload.dart), so a large replacement neither
+    // sits in memory nor starts again after a dropped connection.
+    var cancelled = false;
+    final note = ValueNotifier<String?>(null);
     try {
-      final bytes = await File(path).readAsBytes();
-      await _api.postMultipartJson('/api/documents/${d['id']}/replace',
-          fileField: 'file', filename: path.split(Platform.pathSeparator).last, bytes: bytes);
+      await _fetching('Replacing', (tick) => sendDocument(
+            _api, File(path), path.split(Platform.pathSeparator).last,
+            replaceId: _idOf(d),
+            onBytes: (s, t) => tick(s, t),
+            onNote: (n) => note.value = n,
+            stopped: () => cancelled,
+          ), onCancel: () => cancelled = true, note: note);
       _say('Replaced — the old file is kept as a version');
       await _reload();
+    } on DocUploadStopped {
+      _say('Not replaced');
+    } on DocUploadError catch (e) {
+      _say(e.message);
     } on ApiError catch (e) {
       _say(e.message);
     } catch (e) {

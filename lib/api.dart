@@ -207,6 +207,110 @@ class Api {
     return res.bodyBytes;
   }
 
+  /// Stream a GET into [out] without ever holding the file in memory.
+  ///
+  /// `download` above reads the whole answer into a list first, so a large
+  /// file was as much RAM as it was big, with no progress until the end,
+  /// and Android kills an app that asks for a few hundred MB at once. Here
+  /// the bytes go to `<out>.part` as they arrive and are renamed only once
+  /// complete, so a cut-off download never looks like a finished file.
+  ///
+  /// The time limit is on SILENCE (two minutes without a byte), not on the
+  /// whole transfer, which for a big file on a slow line can take an hour.
+  Future<void> downloadToFile(String path, File out,
+      {void Function(int got, int? total)? onProgress}) async {
+    final client = http.Client();
+    final tmp = File('${out.path}.part');
+    try {
+      final req = http.Request('GET', _url(path));
+      if (token != null) req.headers['Authorization'] = 'Bearer $token';
+      final res = await client.send(req).timeout(const Duration(minutes: 1));
+      _noteStatus(path, res.statusCode);
+      if (res.statusCode >= 400) {
+        var msg = res.statusCode == 404 ? 'That file is no longer there' : 'Could not fetch it';
+        // The server's own sentence where it has one, except on a 404, which
+        // a signed link answers with a bare "Not found" on purpose.
+        try {
+          final d = jsonDecode(await res.stream.bytesToString());
+          if (res.statusCode != 404 && d is Map && d['detail'] is String) msg = d['detail'] as String;
+        } catch (_) {}
+        throw ApiError(res.statusCode, msg);
+      }
+      final total = res.contentLength;
+      final sink = tmp.openWrite();
+      var got = 0;
+      try {
+        await for (final chunk in res.stream.timeout(const Duration(minutes: 2))) {
+          sink.add(chunk);
+          got += chunk.length;
+          onProgress?.call(got, total);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      if (total != null && got != total) {
+        throw ApiError(0, 'The download was cut off — try again', offline: true);
+      }
+      if (await out.exists()) await out.delete();
+      await tmp.rename(out.path);
+    } on TimeoutException {
+      throw ApiError(0, 'Your computer stopped sending — try again', offline: true);
+    } on SocketException {
+      throw ApiError(0, 'Could not reach your computer — try again', offline: true);
+    } on http.ClientException {
+      throw ApiError(0, 'The connection dropped — try again', offline: true);
+    } finally {
+      client.close();
+      if (await tmp.exists()) {
+        try { await tmp.delete(); } catch (_) {}
+      }
+    }
+  }
+
+  /// The server has no such route at all: an older SafeNest. FastAPI's own
+  /// "Not Found" (or a 405), as against this app's 404s, which always say
+  /// what was not found ("Document not found", "Nothing to export").
+  static bool _routeMissing(ApiError e) =>
+      e.status == 405 || (e.status == 404 && e.message == 'Not Found');
+
+  /// One document (or one old [version] of it) streamed into [out].
+  ///
+  /// Through the short-lived signed link from `/link`, so the file never sits
+  /// in memory. A computer still running a server from before that route
+  /// answers 404/405 there, and gets the old authenticated path instead,
+  /// which streams the same way.
+  Future<void> downloadDocument(int id, File out,
+      {int version = 0, void Function(int got, int? total)? onProgress}) async {
+    String path;
+    try {
+      final r = await post('/api/documents/$id/link${version > 0 ? '?version=$version' : ''}');
+      path = '${(r as Map)['url']}';
+    } on ApiError catch (e) {
+      if (!_routeMissing(e)) rethrow;
+      path = version > 0 ? '/api/documents/$id/versions/$version/file' : '/api/documents/$id/file';
+    }
+    await downloadToFile(path, out, onProgress: onProgress);
+  }
+
+  /// Several documents, or a whole folder with its subfolders, as one zip
+  /// the server streams while it builds it, into [out]. Falls back to the
+  /// older whole-zip POST on a server that predates `/export/link`.
+  Future<void> downloadZip(Map<String, Object?> body, File out,
+      {void Function(int got, int? total)? onProgress}) async {
+    String path;
+    try {
+      final r = await post('/api/documents/export/link', body);
+      path = '${(r as Map)['url']}';
+    } on ApiError catch (e) {
+      if (!_routeMissing(e)) rethrow;
+      final bytes = await downloadPost('/api/documents/export', body);
+      await out.writeAsBytes(bytes);
+      return;
+    }
+    await downloadToFile(path, out, onProgress: onProgress);
+  }
+
   /// One file plus form fields, framed by hand.
   ///
   /// By hand rather than with a client package because the framing has to match

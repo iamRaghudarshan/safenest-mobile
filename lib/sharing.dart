@@ -39,7 +39,6 @@ Future<String?> shareFromServer(
 
     final files = <XFile>[];
     for (var i = 0; i < items.length; i++) {
-      final bytes = await api.download(items[i].path);
       // A filename is used verbatim by the receiving app, and these come from
       // photo titles and document names that people typed.
       final safe = items[i]
@@ -47,7 +46,9 @@ Future<String?> shareFromServer(
           .replaceAll(RegExp(r'[\\/:*?"<>|\r\n]'), '_')
           .trim();
       final f = File('${out.path}/${i}_${safe.isEmpty ? "file" : safe}');
-      await f.writeAsBytes(bytes);
+      // Streamed to the file, not read into memory first: a shared video or
+      // a big PDF was otherwise its whole size in RAM.
+      await api.downloadToFile(items[i].path, f);
       files.add(XFile(f.path));
     }
 
