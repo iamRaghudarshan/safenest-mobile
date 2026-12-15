@@ -87,5 +87,21 @@ void main() {
       expect(relative(DateTime(2020, 3, 9)), '09-03-2020');
     });
   });
-}
 
+  group('nextOnDay — the card due date from a picked day', () {
+    test('later this month stays in this month', () {
+      expect(nextOnDay(20, DateTime(2026, 12, 15)), DateTime(2026, 12, 20));
+    });
+    test('today counts', () {
+      expect(nextOnDay(15, DateTime(2026, 12, 15)), DateTime(2026, 12, 15));
+    });
+    test('an earlier day rolls to next month, across the year', () {
+      expect(nextOnDay(5, DateTime(2026, 12, 15)), DateTime(2027, 1, 5));
+    });
+    test('31 in a short month is its last day', () {
+      expect(nextOnDay(31, DateTime(2027, 2, 1)), DateTime(2027, 2, 28));
+      expect(nextOnDay(31, DateTime(2028, 2, 1)), DateTime(2028, 2, 29));
+      expect(nextOnDay(31, DateTime(2026, 4, 1)), DateTime(2026, 4, 30));
+    });
+  });
+}

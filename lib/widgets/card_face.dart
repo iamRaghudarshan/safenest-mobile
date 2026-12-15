@@ -369,3 +369,52 @@ class CardFace extends StatelessWidget {
     );
   }
 }
+
+/// 1-31 in a seven-column grid: a day of the month in one tap, the same
+/// picker the web card form uses.
+class DayGrid extends StatelessWidget {
+  const DayGrid({super.key, required this.value, required this.onPick, required this.colour});
+  final int? value;
+  final ValueChanged<int> onPick;
+  final Color colour;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return GridView.count(
+      crossAxisCount: 7,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 6,
+      crossAxisSpacing: 6,
+      childAspectRatio: 1.15,
+      padding: EdgeInsets.zero,
+      children: [
+        for (var d = 1; d <= 31; d++)
+          Semantics(
+            button: true,
+            selected: value == d,
+            child: Material(
+              color: value == d ? colour : scheme.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: value == d ? colour : scheme.outlineVariant),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => onPick(d),
+                child: Center(
+                  child: Text('$d',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: value == d ? FontWeight.w800 : FontWeight.w600,
+                        color: value == d ? Colors.white : scheme.onSurface,
+                      )),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

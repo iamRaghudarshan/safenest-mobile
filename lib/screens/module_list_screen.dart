@@ -1133,6 +1133,11 @@ class _RecordSheetState extends State<_RecordSheet> {
           _values[f.key] =
               current?.toString() ??
               (f.required ? wireDate(DateTime.now()) : null);
+        case FieldKind.day:
+          // A bare day number, or the day out of a stored yyyy-MM-dd.
+          final t = '${current ?? ''}';
+          final d = f.dayAsDate ? parseDate(t)?.day : int.tryParse(t);
+          _values[f.key] = (d != null && d >= 1 && d <= 31) ? d : null;
         case FieldKind.time:
           // Never defaulted, even on a required-looking field. A time nobody
           // chose is an alarm nobody asked for, and it would go off.
@@ -1167,6 +1172,9 @@ class _RecordSheetState extends State<_RecordSheet> {
         case FieldKind.date:
         case FieldKind.master:
           if (_values[f.key] != null) body[f.key] = _values[f.key];
+        case FieldKind.day:
+          final d = _values[f.key] as int?;
+          if (d != null) body[f.key] = f.dayAsDate ? wireDate(nextOnDay(d, DateTime.now())) : d;
         case FieldKind.time:
           // Sent even when empty, unlike every other field. The server only
           // clears a time when the key is PRESENT and blank — omitting it means
@@ -1363,6 +1371,24 @@ class _RecordSheetState extends State<_RecordSheet> {
               padding: const EdgeInsets.only(top: 4, left: 2),
               child: Text(tv == null ? f.hint! : _readTime(tv), style: Theme.of(context).textTheme.bodySmall),
             ),
+        ]);
+      case FieldKind.day:
+        final d = _values[f.key] as int?;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          MoneyLabel(d == null ? f.label : '${f.label}: ${ordinal(d)} of every month'),
+          if (f.hint != null && d == null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6, left: 2),
+              child: Text(f.hint!, style: Theme.of(context).textTheme.bodySmall),
+            ),
+          DayGrid(
+            value: d,
+            colour: widget.tone,
+            onPick: (v) => setState(() {
+              _touch(f.key);
+              _values[f.key] = v;
+            }),
+          ),
         ]);
       case FieldKind.date:
         // Shown in words; STORED as yyyy-MM-dd (wireDate) — sending the

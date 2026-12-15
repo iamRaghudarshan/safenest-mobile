@@ -21,14 +21,15 @@ import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-enum FieldKind { text, number, money, date, time, note, choice, toggle, master }
+enum FieldKind { text, number, money, date, time, note, choice, toggle, master, day }
 
 class ModuleField {
   const ModuleField(this.key, this.label, this.kind,
       {this.choices = const [],
       this.required = false,
       this.hint,
-      this.masterType});
+      this.masterType,
+      this.dayAsDate = false});
   final String key;
   final String label;
   final FieldKind kind;
@@ -38,6 +39,10 @@ class ModuleField {
   /// that is what these record columns hold and what the web app writes; the
   /// list only decides what is easy to pick.
   final String? masterType;
+
+  /// For FieldKind.day: the column holds a full date (the next one falling
+  /// on the picked day), not the bare day number.
+  final bool dayAsDate;
 
   /// EVERY value here must be one the column will accept.
   ///
@@ -201,9 +206,10 @@ const kModules = <ModuleSpec>[
       ModuleField('credit_limit', 'Limit', FieldKind.money),
       // Two different days on a real card: the statement (bill) is made on
       // one and must be paid about twenty days later, on the other.
-      ModuleField('billing_day', 'Bill date (day of month)', FieldKind.number,
-          hint: 'On your statement as "Statement date", e.g. 3'),
-      ModuleField('due_date', 'Payment due date', FieldKind.date),
+      ModuleField('billing_day', 'Bill date', FieldKind.day,
+          hint: 'The statement date on your bill'),
+      ModuleField('due_date', 'Payment due date', FieldKind.day,
+          dayAsDate: true),
       ModuleField('statement_amount', "This month's bill", FieldKind.money),
     ],
   ),

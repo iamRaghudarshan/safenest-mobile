@@ -85,3 +85,19 @@ String relative(DateTime? t) {
   if (d.inDays < 7) return '${d.inDays}d ago';
   return fmtDate(t);
 }
+
+/// The next date falling on day [day] of a month, today included; clamped to
+/// the month's last day (31 in February is the 28th or 29th). Matches the
+/// web form's nextDueISO, so both apps store the same due date.
+DateTime nextOnDay(int day, DateTime today) {
+  var y = today.year, m = today.month;
+  if (day < today.day) {
+    m++;
+    if (m > 12) {
+      m = 1;
+      y++;
+    }
+  }
+  final last = DateTime(y, m + 1, 0).day;
+  return DateTime(y, m, day < last ? day : last);
+}
