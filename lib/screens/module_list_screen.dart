@@ -330,8 +330,8 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
           },
         );
       case 'cards':
-        // Design v1 (11 Dec 2026): this month, next bills, the month strip,
-        // the card to buy with today and tips, all from one server call.
+        // Design of 15 Dec 2026 (same as the web): Use today, Pay next, then
+        // the cards, each carrying its own dates and free days.
         Map<String, dynamic>? row(int id) {
           final r = _rows.where((x) => '${x['id']}' == '$id');
           return r.isEmpty ? null : r.first;
@@ -339,6 +339,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
         return CardsOverview(
           key: const ValueKey('cards-overview-host'),
           load: () => get('/api/cards/overview'),
+          rows: [for (final r in _rows) Map<String, dynamic>.from(r)],
           version: _rows,
           onPay: (id) {
             final r = row(id);

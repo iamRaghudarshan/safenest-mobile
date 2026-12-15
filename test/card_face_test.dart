@@ -1,195 +1,138 @@
-// The credit-card face, and the hash that decides its colour.
+// The credit card face (design of 15 Dec 2026), and the hash that decides its
+// colour.
 //
-// A card in this product is not a list row — the web app draws an actual card,
-// and the phone was rendering the same generic row it uses for an expense.
-//
-// THE GRADIENT IS DERIVED FROM THE BANK NAME, not stored, so the same card is
-// the same colour on the laptop and the phone for ever without a column to hold
-// it. That only holds if the two hashes agree exactly, and JavaScript's
-//
-//     h = (h * 31 + ch.charCodeAt(0)) >>> 0
-//
-// wraps at 32 bits while a Dart int is 64. Without the mask the value never
-// wraps, the modulo lands elsewhere, and every card is a different colour on the
-// two screens — a difference nobody would think to look for.
-//
-// The expected values below were computed by running the WEB app's algorithm,
-// not by running this one.
+// THE COLOUR IS DERIVED FROM THE BANK NAME, not stored, so the same card is the
+// same colour on the laptop and the phone. That only holds if the two hashes
+// agree exactly — JavaScript's `(h * 31 + c) >>> 0` wraps at 32 bits while a
+// Dart int is 64 — and the seven colours are in the web app's order
+// (SKINS in frontend/src/screens/Cards.tsx).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:safenest/theme.dart';
 import 'package:safenest/widgets/card_face.dart';
 
+/// A row as `/api/cards` returns it: Axis-like, bill 12th, due 1st, on 15 Dec.
+const _row = <String, dynamic>{
+  'id': 1, 'bank': 'Axis Ace', 'last4': '4417', 'credit_limit': 120000,
+  'bill_day': 12, 'due_day': 1, 'estimated': false,
+  'last_bill': '2026-12-12', 'pay_by': '2027-01-01', 'paid': false, 'days_left': 17,
+  'next_bill': '2027-01-12', 'next_due_date': '2027-01-01',
+  'today_bill': '2027-01-12', 'today_due': '2027-02-01',
+  'to_bill': 28, 'to_pay': 20, 'free_days': 48,
+  'paid_this_month': false, 'days_until': 17,
+};
+
+Future<void> _pump(WidgetTester tester, Widget child, {double w = 360, double scale = 1}) async {
+  tester.view.physicalSize = Size(w, 800);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(
+    theme: buildTheme(const Brand(), Brightness.light),
+    home: MediaQuery(
+      data: MediaQueryData(size: Size(w, 800), textScaler: TextScaler.linear(scale)),
+      child: Scaffold(body: Padding(padding: const EdgeInsets.all(12), child: child)),
+    ),
+  ));
+  await tester.pump();
+}
+
 void main() {
   group('gradientFor matches the web app byte for byte', () {
-    // bank -> index into the seven gradients, per the JS implementation.
+    // bank -> index into the seven, per the JS implementation.
     const expected = <String, int>{
-      'HDFC Bank': 1,
-      'ICICI Bank': 4,
-      'State Bank of India': 1,
-      'Axis Bank': 5,
-      'Kotak Mahindra': 1,
-      'Punjab National Bank': 2,
-      'Yes Bank': 0,
-      'IDFC First': 3,
-      'Other': 6,
-      'card': 5,
+      'HDFC Bank': 1, 'ICICI Bank': 4, 'State Bank of India': 1, 'Axis Bank': 5,
+      'Kotak Mahindra': 1, 'Punjab National Bank': 2, 'Yes Bank': 0,
+      'IDFC First': 3, 'Other': 6, 'card': 5,
     };
-
-    // The seven, in the web app's order — the index is what the hash picks.
+    // The web's SKINS, in order: gradient from, to.
     const gradients = <List<Color>>[
-      [Color(0xFF5B3DF5), Color(0xFF8B5CF6)],
-      [Color(0xFF0EA5E9), Color(0xFF2563EB)],
-      [Color(0xFFEC4899), Color(0xFFBE185D)],
-      [Color(0xFF10B981), Color(0xFF0F766E)],
-      [Color(0xFFF59E0B), Color(0xFFB45309)],
+      [Color(0xFF5B21B6), Color(0xFFA21CAF)],
+      [Color(0xFF1E3A8A), Color(0xFF0369A1)],
+      [Color(0xFF9F1239), Color(0xFFEA580C)],
+      [Color(0xFF115E59), Color(0xFF15803D)],
+      [Color(0xFF78350F), Color(0xFFB45309)],
       [Color(0xFF334155), Color(0xFF0F172A)],
-      [Color(0xFF7C3AED), Color(0xFF4338CA)],
+      [Color(0xFF4338CA), Color(0xFF7C3AED)],
     ];
-
     expected.forEach((bank, index) {
-      test('$bank picks gradient $index', () {
+      test('$bank picks colour $index', () {
         expect(gradientFor(bank), gradients[index],
-            reason: 'a mismatch here means this card is one colour on the '
-                'laptop and another on the phone');
+            reason: 'a mismatch means the card is one colour on the laptop and another on the phone');
       });
     });
-
-    test('an empty name falls back to "card", not to a crash', () {
+    test('an empty name falls back to "card"', () {
       expect(gradientFor(''), gradients[5]);
-    });
-
-    test('the same name always gives the same colour', () {
-      for (final b in ['HDFC Bank', 'Some Credit Union', '']) {
-        expect(gradientFor(b), gradientFor(b));
-      }
     });
   });
 
   test('ordinal reads like a date', () {
-    expect(ordinal(1), '1st');
-    expect(ordinal(2), '2nd');
-    expect(ordinal(3), '3rd');
-    expect(ordinal(4), '4th');
-    expect(ordinal(11), '11th', reason: '11th, not 11st');
-    expect(ordinal(12), '12th');
-    expect(ordinal(13), '13th');
-    expect(ordinal(21), '21st');
-    expect(ordinal(22), '22nd');
-    expect(ordinal(31), '31st');
+    for (final (n, s) in [(1, '1st'), (2, '2nd'), (3, '3rd'), (4, '4th'), (11, '11th'),
+        (12, '12th'), (13, '13th'), (21, '21st'), (22, '22nd'), (31, '31st')]) {
+      expect(ordinal(n), s);
+    }
   });
 
-  group('the card renders like a card', () {
-    testWidgets('bank, masked number, due and limit — on an iPhone SE',
-        (tester) async {
-      tester.view.physicalSize = const Size(375, 667);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+  test('dates read as calendar days, labels start with a capital', () {
+    expect(dayMonth('2027-01-12'), '12 Jan');
+    expect(dayMonth('2028-02-29'), '29 Feb');
+    expect(dayMonth(null), '—');
+    expect(inDays(5), 'In 5 days');
+    expect(inDays(1), 'Tomorrow');
+    expect(inDays(0), 'Today');
+    expect(inDays(-1), '1 day late');
+    expect(inDays(-3), '3 days late');
+  });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: buildTheme(const Brand(), Brightness.light),
-        home: Scaffold(
-          body: CardFace(
-            card: const {
-              'bank': 'HDFC Bank',
-              'last4': '4242',
-              'credit_limit': 250000,
-              'due_day': 5,
-              'next_due_fmt': '05-09-2026',
-              'days_until': 3,
-              'paid_this_month': false,
-            },
-            onPay: () {},
-          ),
-        ),
-      ));
-      await tester.pump();
-
+  group('the card carries everything on its face', () {
+    testWidgets('limit, bill and due with next dates, free-days split, status', (tester) async {
+      var paid = 0;
+      await _pump(tester, CardFace(card: _row, onPay: () => paid++));
       expect(tester.takeException(), isNull);
-      expect(find.text('HDFC Bank'), findsOneWidget);
-      // Masked, like a real card — never the full number, which the server
-      // does not store anyway.
-      expect(find.text('•••• •••• •••• 4242'), findsOneWidget);
-      expect(find.text('PAYMENT DUE'), findsOneWidget);
-      expect(find.text('LIMIT'), findsOneWidget);
-      expect(find.text('Mark paid'), findsOneWidget);
-      expect(find.text('In 3 days'), findsOneWidget);
+      expect(find.textContaining('Axis Ace'), findsOneWidget);
+      expect(find.text('₹1,20,000'), findsOneWidget);
+      expect(find.text('12th'), findsOneWidget);
+      expect(find.text('12 Jan'), findsOneWidget, reason: 'next bill');
+      expect(find.text('1st'), findsOneWidget);
+      expect(find.text('1 Jan'), findsOneWidget, reason: 'next due while unpaid');
+      expect(find.text('28'), findsOneWidget);
+      expect(find.text('20'), findsOneWidget);
+      expect(find.text('48'), findsOneWidget);
+      expect(find.text('Till bill'), findsOneWidget);
+      expect(find.text('Free days'), findsOneWidget);
+      expect(find.text('Pay by 1 Jan · In 17 days'), findsOneWidget);
+      await tester.tap(find.text('Mark paid'));
+      expect(paid, 1);
     });
 
-    testWidgets('a paid card says so and offers Undo', (tester) async {
-      tester.view.physicalSize = const Size(375, 667);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(MaterialApp(
-        theme: buildTheme(const Brand(), Brightness.light),
-        home: Scaffold(
-          body: CardFace(
-            card: const {
-              'bank': 'ICICI Bank',
-              'last4': '1111',
-              'paid_this_month': true,
-              'paid_date': '02-08-2026',
-              'due_day': 12,
-            },
-            onPay: () {},
-          ),
-        ),
-      ));
-      await tester.pump();
-
-      expect(tester.takeException(), isNull);
-      expect(find.textContaining('Paid'), findsOneWidget);
+    testWidgets('a paid card looks forward and offers Undo', (tester) async {
+      await _pump(tester, CardFace(card: {..._row, 'paid': true, 'next_due_date': '2027-02-01'}, onPay: () {}));
+      expect(find.text('✓ Paid · Next bill 12 Jan'), findsOneWidget);
       expect(find.text('Undo'), findsOneWidget);
-      // A paid card looks forward, not back.
-      expect(find.text('NEXT DUE'), findsOneWidget);
     });
 
-    testWidgets('a card with almost nothing on it still lays out',
-        (tester) async {
-      tester.view.physicalSize = const Size(375, 667);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+    testWidgets('an estimated bill date says so', (tester) async {
+      await _pump(tester, CardFace(card: {..._row, 'estimated': true}));
+      expect(find.textContaining('worked out as 20 days before due'), findsOneWidget);
+      expect(find.text('Mark paid'), findsNothing, reason: 'nothing to press without a handler');
+    });
 
-      // A card just added, before a statement or a limit is known.
-      await tester.pumpWidget(MaterialApp(
-        theme: buildTheme(const Brand(), Brightness.light),
-        home: const Scaffold(body: CardFace(card: {})),
-      ));
-      await tester.pump();
-
+    testWidgets('an older server row with no cycle still lays out', (tester) async {
+      await _pump(tester, const CardFace(card: {'bank': 'HDFC', 'due_day': 5, 'days_until': 3, 'next_due': '2026-12-18'}));
       expect(tester.takeException(), isNull);
-      expect(find.text('Card issuer'), findsOneWidget);
-      expect(find.text('•••• •••• •••• ••••'), findsOneWidget);
-      // No pay strip without a handler — a preview has nothing to press.
-      expect(find.text('Mark paid'), findsNothing);
+      expect(find.text('Free days'), findsNothing);
     });
 
-    testWidgets('a very long bank name does not overflow', (tester) async {
-      tester.view.physicalSize = const Size(375, 667);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(MaterialApp(
-        theme: buildTheme(const Brand(), Brightness.light),
-        home: Scaffold(
-          body: CardFace(
-            card: const {
-              'bank': 'Housing Development Finance Corporation Bank Limited',
-              'last4': '9999',
-              'credit_limit': 12500000,
-              'due_day': 28,
-              'paid_this_month': false,
-              'days_until': -6,
-            },
-            onPay: () {},
-          ),
-        ),
-      ));
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(find.text('6d overdue'), findsOneWidget);
-    });
+    for (final (w, s) in [(320.0, 1.3), (412.0, 1.0)]) {
+      testWidgets('a long bank name fits ${w.toInt()}dp at text x$s', (tester) async {
+        await _pump(tester, CardFace(
+          card: {..._row, 'bank': 'Housing Development Finance Corporation Bank Limited',
+            'credit_limit': 12500000, 'days_left': -6},
+          onPay: () {},
+        ), w: w, scale: s);
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('6 days late'), findsOneWidget);
+      });
+    }
   });
 }

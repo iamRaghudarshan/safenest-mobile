@@ -1,45 +1,31 @@
-// The Credit cards overview (design v1, 11 Dec 2026) fits a small phone at
-// large text, and its buttons act on the right card. The data is the shape
-// `/api/cards/overview` returns (money.card_overview on the server).
+// The top of the Credit Cards screen (design of 15 Dec 2026): Use today and
+// Pay next fit a small phone at large text, and Mark paid acts on the right
+// card. Rows are the shape `/api/cards` returns; use_today is the overview's.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:safenest/widgets/card_face.dart';
 import 'package:safenest/widgets/cards_overview.dart';
 
-const _data = <String, dynamic>{
-  'summary': {
-    'to_pay': 69950, 'to_pay_unknown': 1, 'paid': 2, 'total': 4,
-    'total_limit': 850000, 'used_pct': 8, 'month': 'Dec',
-  },
-  'next': [
-    {'id': 3, 'name': 'SBI SimplyClick Platinum ••8890', 'bank': 'SBI SimplyClick Platinum',
-     'due': '2026-12-14', 'due_fmt': 'Mon 14 Dec', 'days': 3, 'amount': 21750, 'bill_fmt': '25 Nov'},
-    {'id': 1, 'name': 'HDFC ••4242', 'bank': 'HDFC', 'due': '2026-12-23',
-     'due_fmt': 'Wed 23 Dec', 'days': 12, 'amount': 48200, 'bill_fmt': '3 Dec'},
-  ],
-  'month': {
-    'days': 31, 'today': 11, 'label': 'Dec 2026',
-    'marks': [
-      {'id': 1, 'bank': 'HDFC', 'kind': 'due', 'day': 23, 'paid': false},
-      {'id': 1, 'bank': 'HDFC', 'kind': 'bill', 'day': 3, 'paid': false},
-      {'id': 4, 'bank': 'Axis', 'kind': 'due', 'day': 1, 'paid': true},
-    ],
-  },
-  'best': [
-    {'id': 1, 'name': 'HDFC ••4242', 'bank': 'HDFC', 'days': 43, 'pay_by': '2027-01-23',
-     'pay_by_fmt': '23 Jan', 'best_day': '2027-01-04', 'best_day_fmt': '4 Jan', 'best_days': 50,
-     'estimated': false},
-    {'id': 4, 'name': 'Axis ••5521', 'bank': 'Axis', 'days': 21, 'pay_by': '2027-01-01',
-     'pay_by_fmt': '1 Jan', 'best_day': '2026-12-13', 'best_day_fmt': '13 Dec', 'best_days': 50,
-     'estimated': true},
-  ],
-  'tips': [
-    {'tone': 'bad', 'title': 'Pay SBI SimplyClick Platinum ••8890 by Sat 12 Dec',
-     'body': 'It is due Mon 14 Dec. A bank transfer can take a working day to reach the card.'},
-    {'tone': 'good', 'title': 'Pay the full ₹48,200 on HDFC',
-     'body': 'Paying only the minimum (about ₹2,410) brings interest of about 3.5% a month on the whole bill.'},
-  ],
+Map<String, dynamic> _card(int id, String bank, int bill, int due, String lastBill, String payBy, int left,
+        {bool paid = false, int toBill = 10, int toPay = 20}) =>
+    {
+      'id': id, 'bank': bank, 'last4': '00$id', 'credit_limit': 100000, 'bill_day': bill, 'due_day': due,
+      'last_bill': lastBill, 'pay_by': payBy, 'paid': paid, 'days_left': left,
+      'next_bill': '2027-01-$bill'.replaceAll(RegExp(r'-(\d)$'), '-0\$1'), 'next_due_date': payBy,
+      'today_bill': '2027-01-12', 'today_due': '2027-02-01',
+      'to_bill': toBill, 'to_pay': toPay, 'free_days': toBill + toPay,
+    };
+
+final _rows = [
+  _card(1, 'Axis Ace', 12, 1, '2026-12-12', '2027-01-01', 17, toBill: 28, toPay: 20),
+  _card(2, 'HDFC Millennia', 5, 25, '2026-12-05', '2026-12-25', 10),
+  _card(3, 'Kotak League', 28, 17, '2026-11-28', '2026-12-17', 2),
+  _card(4, 'SBI SimplyClick', 20, 9, '2026-11-20', '2026-12-09', -6, paid: true),
+];
+
+const _overview = <String, dynamic>{
+  'use_today': {'id': 1, 'free_days': 48, 'until': '2026-12-17', 'then_id': 2, 'then_days': 49},
 };
 
 void main() {
@@ -51,7 +37,7 @@ void main() {
   });
 
   for (final (w, scale) in [(320.0, 1.3), (412.0, 1.0)]) {
-    testWidgets('overview fits ${w.toInt()}dp at text x$scale', (tester) async {
+    testWidgets('Use today + Pay next fit ${w.toInt()}dp at text x$scale', (tester) async {
       tester.view.physicalSize = Size(w, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -64,16 +50,13 @@ void main() {
               padding: const EdgeInsets.all(12),
               child: Column(children: [
                 CardsOverview(
-                  load: () async => _data,
-                  debugData: _data,
+                  load: () async => _overview,
+                  debugData: _overview,
+                  rows: _rows,
                   onPay: paid.add,
                   onOpen: opened.add,
                 ),
-                const CardFace(card: {
-                  'bank': 'HDFC', 'last4': '4242', 'credit_limit': 300000,
-                  'statement_amount': 48200, 'due_day': 23, 'bill_day': 3,
-                  'next_due_fmt': '23-12-2026', 'days_until': 12,
-                }),
+                CardFace(card: _rows.first, onPay: () {}),
               ]),
             ),
           ),
@@ -81,12 +64,21 @@ void main() {
       ));
       await tester.pump();
       expect(tester.takeException(), isNull);
-      expect(find.text('₹69,950'), findsOneWidget);
-      expect(find.byKey(const ValueKey('cards-month')), findsOneWidget);
-      expect(find.byKey(const ValueKey('cards-tips')), findsOneWidget);
-      expect(find.textContaining('% of the'), findsOneWidget, reason: 'the card shows limit used');
-      await tester.tap(find.byKey(const ValueKey('cards-next-pay')));
-      expect(paid, [3], reason: 'Mark as paid acts on the bill due first');
+      expect(find.text('USE TODAY'), findsOneWidget);
+      expect(find.text('Days till bill'), findsOneWidget);
+      expect(find.text('Bill 12 Jan'), findsOneWidget);
+      expect(find.text('Due 1 Feb'), findsOneWidget);
+      expect(find.textContaining('HDFC Millennia gives more (49 days)'), findsOneWidget);
+      // Pay next: unpaid only, soonest first.
+      final order = ['Kotak League', 'HDFC Millennia', 'Axis Ace']
+          .map((b) => tester.getTopLeft(find.descendant(
+              of: find.byKey(const ValueKey('cards-pay-next')), matching: find.text(b))).dy)
+          .toList();
+      expect(order, [...order]..sort());
+      expect(find.text('In 2 days'), findsOneWidget);
+      expect(find.text('✓ 1 other card already paid'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('cards-pay-3')));
+      expect(paid, [3], reason: 'Mark paid acts on the bill due first');
     });
   }
 }

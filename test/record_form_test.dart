@@ -237,13 +237,18 @@ void main() {
           'next_due_fmt': '12-08-2026',
           'paid_this_month': false,
           'days': -6,
+          // The bill cycle /api/cards returns (money.card_cycle).
+          'bill_day': 23, 'due_day': 12, 'last_bill': '2026-07-23', 'pay_by': '2026-08-12',
+          'paid': false, 'days_left': -6, 'next_bill': '2026-08-23', 'next_due_date': '2026-08-12',
+          'today_bill': '2026-08-23', 'today_due': '2026-09-12', 'to_bill': 5, 'to_pay': 20, 'free_days': 25,
         },
       ],
     )));
     await tester.pump();
 
     expect(tester.takeException(), isNull, reason: 'a full card face overflowed');
-    expect(find.text('Not paid this month'), findsOneWidget);
+    // Unpaid and late, on the card itself (design of 15 Dec 2026).
+    expect(find.text('Pay by 12 Aug · 6 days late'), findsOneWidget);
     // The digits belong to the card, not to a label beside it.
     expect(find.textContaining('4242'), findsWidgets);
   });
