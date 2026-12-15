@@ -153,7 +153,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       expect(find.text('Files'), findsWidgets);
-      expect(find.text('2 files · encrypted'), findsOneWidget);
+      expect(find.text('2 files · on your computer'), findsOneWidget);
       expect(find.text('Starred'), findsOneWidget);
       // The chip row scrolls sideways and builds lazily; drag it to the end.
       expect(find.text('ID Cards', skipOffstage: false), findsOneWidget);
