@@ -132,6 +132,20 @@ const _accountedFor = {
   'suggestions_strip.dart', 'vivid_home.dart',
 };
 
+List<Map<String, dynamic>> _sheetRows() => [
+      for (var i = 0; i < 6; i++)
+        {
+          'id': 100 + i,
+          'title': i == 1 ? 'V2 Portfolio Tracker Nataraj Malvade copy final final' : 'Sheet $i',
+          'ext': i == 4 ? 'xls' : 'xlsx',
+          'sheet_editable': i != 4,
+          'size_bytes': 1024 * (i + 1) * 37,
+          'folder_name': i.isEven ? 'Portfolio tracker backup' : null,
+          'updated_at': DateTime(2026, 12, 15, 14, i).toIso8601String(),
+          'preview_url': null,
+        }
+    ];
+
 /// screen can lay itself out, and that does not depend on the record existing.
 final _screens = <String, Widget Function()>{
   'Documents': () => const DocumentsScreen(),
@@ -281,6 +295,10 @@ final _screens = <String, Widget Function()>{
         child: const AppLockSettingsScreen(),
       ),
   'Sheets': () => const SheetsScreen(),
+  // Six sheets: enough for the Recent strip, a long name, a folder, an .xls
+  // that cannot be edited, and no picture (the badge stands in).
+  'Sheets list': () => SheetsScreen(debugItems: _sheetRows()),
+  'Sheets grid': () => SheetsScreen(debugItems: _sheetRows(), debugGrid: true),
   // The six that need a record.
   'Doc preview': () => DocPreviewScreen(api: _api, id: 1, title: 'Rent receipt'),
   'Doc versions': () => DocVersionsScreen(api: _api, id: 1, title: 'Rent receipt'),

@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
 import '../session.dart';
@@ -50,8 +51,32 @@ String _size(num? b) {
   return '${(b / 1024 / 1024).toStringAsFixed(1)} MB';
 }
 
+/// Starter workbooks; the server builds each (backend sheetfile.TEMPLATES).
+const sheetStarters = <(String, String)>[
+  ('budget', 'Monthly budget'),
+  ('expenses', 'Expense log'),
+  ('timesheet', 'Time sheet'),
+  ('portfolio', 'Portfolio'),
+  ('todo', 'To-do list'),
+];
+
+/// The list sorted as the Sort menu asks: 'edited' (server order), 'name', 'size'.
+List<Map<String, dynamic>> sortSheets(List<Map<String, dynamic>> xs, String sort) {
+  final out = [...xs];
+  if (sort == 'name') {
+    out.sort((a, b) => '${a['title'] ?? ''}'.toLowerCase().compareTo('${b['title'] ?? ''}'.toLowerCase()));
+  } else if (sort == 'size') {
+    out.sort((a, b) => ((b['size_bytes'] as num?) ?? 0).compareTo((a['size_bytes'] as num?) ?? 0));
+  }
+  return out;
+}
+
 class SheetsScreen extends StatefulWidget {
-  const SheetsScreen({super.key});
+  const SheetsScreen({super.key, this.debugItems, this.debugGrid});
+
+  /// Tests only: draw these rows instead of asking the server, in this layout.
+  final List<Map<String, dynamic>>? debugItems;
+  final bool? debugGrid;
 
   @override
   State<SheetsScreen> createState() => _SheetsScreenState();
@@ -62,12 +87,72 @@ class _SheetsScreenState extends State<SheetsScreen> {
   bool _loading = true;
   String? _error;
   final _q = TextEditingController();
+  String _sort = 'edited';
+  bool _grid = false;
+  String _busy = '';
 
   @override
   void initState() {
     super.initState();
-    _load();
     _q.addListener(() => setState(() {}));
+    if (widget.debugItems != null) {
+      _items = widget.debugItems!;
+      _loading = false;
+      _grid = widget.debugGrid ?? false;
+      return;
+    }
+    _load();
+    SharedPreferences.getInstance().then((p) {
+      if (!mounted) return;
+      setState(() {
+        _sort = p.getString('sheets.sort') ?? 'edited';
+        _grid = p.getBool('sheets.grid') ?? false;
+      });
+    });
+  }
+
+  void _setSort(String v) {
+    setState(() => _sort = v);
+    SharedPreferences.getInstance().then((p) => p.setString('sheets.sort', v));
+  }
+
+  void _setGrid(bool v) {
+    setState(() => _grid = v);
+    SharedPreferences.getInstance().then((p) => p.setBool('sheets.grid', v));
+  }
+
+  Future<void> _fromStarter(String key) async {
+    if (_busy.isNotEmpty) return;
+    setState(() => _busy = key);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final r = await context.read<Session>().api.post('/api/sheets', {'template': key});
+      final item = Map<String, dynamic>.from((r as Map)['item'] as Map);
+      if (!mounted) return;
+      setState(() => _busy = '');
+      await _edit(item);
+      if (mounted) _load();
+    } on ApiError catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('The spreadsheet could not be created.')));
+    } finally {
+      if (mounted && _busy.isNotEmpty) setState(() => _busy = '');
+    }
+  }
+
+  void _open(Map<String, dynamic> d) {
+    if (d['sheet_editable'] == true) {
+      _edit(d);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(sheetWhyNot('${d['ext'] ?? ''}'))));
+    }
+  }
+
+  String _abs(String u) => u.startsWith('http') ? u : '${context.read<Session>().baseUrl ?? ''}$u';
+  Map<String, String>? get _headers {
+    final t = context.read<Session>().api.token;
+    return t == null ? null : {'Authorization': 'Bearer $t'};
   }
 
   @override
@@ -182,12 +267,15 @@ class _SheetsScreenState extends State<SheetsScreen> {
     final theme = Theme.of(context);
     final colour = context.skin.module('sheets');
     final q = _q.text.trim().toLowerCase();
-    final shown = q.isEmpty
-        ? _items
-        : [
-            for (final d in _items)
-              if ('${d['title'] ?? ''}'.toLowerCase().contains(q)) d
-          ];
+    final shown = sortSheets(
+        q.isEmpty
+            ? _items
+            : [
+                for (final d in _items)
+                  if ('${d['title'] ?? ''}'.toLowerCase().contains(q)) d
+              ],
+        _sort);
+    final recent = q.isEmpty && _items.length > 4 ? _items.take(4).toList() : const <Map<String, dynamic>>[];
     final n = _items.length;
 
     return Scaffold(
@@ -225,8 +313,23 @@ class _SheetsScreenState extends State<SheetsScreen> {
               searchHint: 'Search spreadsheets',
               searchController: _q,
             ),
+            if (_error == null && !_loading)
+              SizedBox(
+                height: 44,
+                child: ListView(
+                  key: const ValueKey('sheet-starters'),
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                  children: [
+                    _chip(theme, colour, '+ Blank', _create),
+                    for (final t in sheetStarters)
+                      _chip(theme, colour, _busy == t.$1 ? 'Creating…' : t.$2, () => _fromStarter(t.$1),
+                          key: ValueKey('sheet-starter-${t.$1}')),
+                  ],
+                ),
+              ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (_loading)
               const Padding(
@@ -248,8 +351,37 @@ class _SheetsScreenState extends State<SheetsScreen> {
                         child: const Text('Open Files'),
                       ),
                     )
-            else
-              for (final d in shown) _row(d, colour, theme),
+            else ...[
+              if (recent.isNotEmpty) ...[
+                _label(theme, 'Recent'),
+                SizedBox(
+                  height: 150,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: recent.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (_, i) => SizedBox(width: 150, child: _card(recent[i], colour, theme, small: true)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+              _tools(theme, colour, q.isEmpty ? 'All spreadsheets' : '${shown.length} found'),
+              const SizedBox(height: 8),
+              if (_grid)
+                for (var i = 0; i < shown.length; i += 2)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: IntrinsicHeight(
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Expanded(child: _card(shown[i], colour, theme)),
+                        const SizedBox(width: 10),
+                        Expanded(child: i + 1 < shown.length ? _card(shown[i + 1], colour, theme) : const SizedBox()),
+                      ]),
+                    ),
+                  )
+              else
+                _listBox(shown, colour, theme),
+            ],
               ]),
             ),
           ],
@@ -259,95 +391,212 @@ class _SheetsScreenState extends State<SheetsScreen> {
     );
   }
 
+  Widget _label(ThemeData theme, String t) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(t.toUpperCase(),
+            style: theme.textTheme.labelSmall?.copyWith(
+                letterSpacing: 0.8, fontWeight: FontWeight.w800, color: theme.colorScheme.onSurfaceVariant)),
+      );
+
+  Widget _chip(ThemeData theme, Color colour, String label, VoidCallback onTap, {Key? key}) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ActionChip(
+          key: key,
+          label: Text(label),
+          onPressed: _busy.isEmpty ? onTap : null,
+          labelStyle: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+          shape: StadiumBorder(side: BorderSide(color: theme.colorScheme.outlineVariant)),
+          backgroundColor: theme.colorScheme.surfaceContainerLow,
+          visualDensity: VisualDensity.compact,
+        ),
+      );
+
+  Widget _tools(ThemeData theme, Color colour, String label) {
+    const sorts = {'edited': 'Last edited', 'name': 'Name', 'size': 'Size'};
+    return Row(children: [
+      Expanded(child: _label(theme, label)),
+      PopupMenuButton<String>(
+        key: const ValueKey('sheet-sort'),
+        tooltip: 'Sort',
+        initialValue: _sort,
+        onSelected: _setSort,
+        itemBuilder: (_) => [for (final e in sorts.entries) PopupMenuItem(value: e.key, child: Text(e.value))],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(sorts[_sort] ?? 'Last edited', style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600)),
+            const Icon(Icons.arrow_drop_down, size: 18),
+          ]),
+        ),
+      ),
+      const SizedBox(width: 8),
+      Container(
+        key: const ValueKey('sheet-layout'),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (final g in const [false, true])
+            Semantics(
+              button: true,
+              selected: _grid == g,
+              label: g ? 'Grid' : 'List',
+              child: InkWell(
+                onTap: () => _setGrid(g),
+                child: Container(
+                  width: 38,
+                  height: 32,
+                  color: _grid == g ? colour : null,
+                  alignment: Alignment.center,
+                  child: Icon(g ? Icons.grid_view_rounded : Icons.view_list_rounded,
+                      size: 18, color: _grid == g ? Colors.white : theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _badge(Map<String, dynamic> d, Color colour, ThemeData theme, {double size = 40}) {
+    final ok = d['sheet_editable'] == true;
+    final ext = '${d['ext'] ?? ''}';
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: ok ? (ext == 'csv' || ext == 'tsv' ? const Color(0xFF0EA5E9) : colour) : theme.colorScheme.outlineVariant,
+        borderRadius: BorderRadius.circular(size * 0.26),
+      ),
+      child: Text(ext.toUpperCase(),
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: size * 0.22)),
+    );
+  }
+
+  List<SnMenuItem<String>?> _menu(Map<String, dynamic> d) => [
+        d['sheet_editable'] == true ? SnMenuItem(label: 'Open', icon: SnActIcons.edit, onTap: () => _edit(d)) : null,
+        SnMenuItem(label: 'Show in Files', icon: SnActIcons.folder, onTap: _openFiles),
+        SnMenuItem(label: 'Move to recycle bin', icon: SnActIcons.trash, danger: true, onTap: () => _trash(d)),
+      ];
+
+  /// A card with a picture of the sheet's first rows (drawn by the server).
+  Widget _card(Map<String, dynamic> d, Color colour, ThemeData theme, {bool small = false}) {
+    final pv = d['preview_url'];
+    final ok = d['sheet_editable'] == true;
+    final size = _size(d['size_bytes'] as num?);
+    final sub = [
+      ok ? sheetAgo('${d['updated_at'] ?? d['created_at'] ?? ''}') : sheetWhyNot('${d['ext'] ?? ''}'),
+      if (!small && size.isNotEmpty) size,
+    ].join(' · ');
+    final fallback = Container(color: theme.colorScheme.surfaceContainerHighest, alignment: Alignment.center,
+        child: _badge(d, colour, theme, size: 34));
+    return Material(
+      key: ValueKey('sheet-card-${d['id']}'),
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _open(d),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AspectRatio(
+            aspectRatio: small ? 440 / 230 : 440 / 260,
+            child: pv == null
+                ? fallback
+                : Image.network(_abs('$pv'),
+                    headers: _headers,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topLeft,
+                    errorBuilder: (_, _, _) => fallback),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 7, 0, 6),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${d['title'] ?? 'Spreadsheet'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                ]),
+              ),
+              SnMoreButton<String>(
+                tooltip: 'Actions for ${d['title'] ?? 'spreadsheet'}',
+                icon: Icons.more_vert_rounded,
+                title: '${d['title'] ?? 'Spreadsheet'}',
+                items: _menu(d),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  /// Every sheet as one compact list: name, then folder · size · when.
+  Widget _listBox(List<Map<String, dynamic>> shown, Color colour, ThemeData theme) {
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: [
+        for (var i = 0; i < shown.length; i++) ...[
+          if (i > 0) Divider(height: 1, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
+          _row(shown[i], colour, theme),
+        ],
+      ]),
+    );
+  }
+
   Widget _row(Map<String, dynamic> d, Color colour, ThemeData theme) {
     final ok = d['sheet_editable'] == true;
     final ext = '${d['ext'] ?? ''}'.toLowerCase();
-    final valuesOnly = ext == 'csv' || ext == 'tsv';
     final size = _size(d['size_bytes'] as num?);
+    final folder = '${d['folder_name'] ?? ''}'.trim();
     final sub = [
-      ok
-          ? 'Edited ${sheetAgo('${d['updated_at'] ?? d['created_at'] ?? ''}')}'
-          : sheetWhyNot(ext),
+      folder.isEmpty ? 'My files' : folder,
       if (size.isNotEmpty) size,
-      if (valuesOnly) 'values only',
+      ok ? sheetAgo('${d['updated_at'] ?? d['created_at'] ?? ''}') : sheetWhyNot(ext),
     ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          key: ValueKey('sheet-row-${d['id']}'),
-          borderRadius: BorderRadius.circular(16),
-          onTap: ok
-              ? () => _edit(d)
-              : () => ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(sheetWhyNot(ext)))),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: ok
-                        ? colour
-                        : theme.colorScheme.outlineVariant,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    ext.toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 11.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${d['title'] ?? 'Spreadsheet'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        sub,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                SnMoreButton<String>(
-                  tooltip: 'Actions for ${d['title'] ?? 'spreadsheet'}',
-                  icon: Icons.more_vert_rounded,
-                  title: '${d['title'] ?? 'Spreadsheet'}',
-                  items: [
-                    ok ? SnMenuItem(label: 'Open', icon: SnActIcons.edit, onTap: () => _edit(d)) : null,
-                    SnMenuItem(label: 'Show in Files', icon: SnActIcons.folder, onTap: _openFiles),
-                    SnMenuItem(
-                      label: 'Move to recycle bin',
-                      icon: SnActIcons.trash,
-                      danger: true,
-                      onTap: () => _trash(d),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+    return InkWell(
+      key: ValueKey('sheet-row-${d['id']}'),
+      onTap: () => _open(d),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 9, 0, 9),
+        child: Row(children: [
+          _badge(d, colour, theme, size: 36),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${d['title'] ?? 'Spreadsheet'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700, color: ok ? null : theme.colorScheme.onSurfaceVariant)),
+              const SizedBox(height: 1),
+              Text(sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            ]),
           ),
-        ),
+          SnMoreButton<String>(
+            tooltip: 'Actions for ${d['title'] ?? 'spreadsheet'}',
+            icon: Icons.more_vert_rounded,
+            title: '${d['title'] ?? 'Spreadsheet'}',
+            items: _menu(d),
+          ),
+        ]),
       ),
     );
   }
