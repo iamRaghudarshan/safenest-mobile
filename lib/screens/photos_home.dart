@@ -15,8 +15,15 @@
 /// halves did not look like one product.
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../api.dart';
+import '../temp_files.dart';
+import '../widgets/disk_paths.dart';
 
 import '../backup.dart';
 import '../offline/store.dart';
@@ -142,6 +149,61 @@ class _PhotosHomeState extends State<PhotosHome> {
     if (!mounted) return;
     setState(() {});
     _options.reload?.call();
+  }
+
+  /// Every photo and video as one zip, streamed by the computer into a file
+  /// here (never held in memory), then the share sheet so it can be saved to
+  /// Files / Downloads or sent on. One progress line that counts up; Cancel
+  /// stops it and deletes the partial file.
+  Future<void> _downloadAll() async {
+    final api = context.read<Session>().api;
+    final bar = ScaffoldMessenger.of(context);
+    final text = ValueNotifier<String>('Packing your photos…');
+    var cancelled = false;
+    File? out;
+    bar
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(hours: 6),
+        content: ValueListenableBuilder<String>(valueListenable: text, builder: (_, v, _) => Text(v)),
+        action: SnackBarAction(label: 'Cancel', onPressed: () => cancelled = true),
+      ));
+    try {
+      final dir = await privateTempDir('share');
+      final now = DateTime.now();
+      final day = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      out = File('${dir.path}/All photos $day.zip');
+      var shown = -1;
+      await api.downloadPhotosZip(const {}, out, onProgress: (got, total) {
+        if (cancelled) throw const _Stop();
+        final mb = got ~/ (1024 * 1024);
+        if (mb == shown) return;
+        shown = mb;
+        text.value = 'Downloading your photos… $mb MB';
+      });
+      bar.hideCurrentSnackBar();
+      if (!mounted) return;
+      await SharePlus.instance.share(ShareParams(files: [XFile(out.path)]));
+    } on _Stop {
+      bar
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Download stopped')));
+    } on ApiError catch (e) {
+      bar
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      bar
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('The photos could not be downloaded ($e)')));
+    } finally {
+      // A stopped or failed download leaves nothing behind on the phone.
+      if (cancelled || !(out?.existsSync() ?? false)) {
+        try {
+          File('${out?.path}.part').deleteSync();
+        } catch (_) {}
+      }
+    }
   }
 
   /// The Gallery's usual bar, shown whenever nothing is selected.
@@ -310,6 +372,14 @@ class _PhotosHomeState extends State<PhotosHome> {
                       showLabel: false,
                       onTap: () => setState(() => _searching = true),
                     ),
+                  SnBannerButton(
+                    key: const ValueKey('media-download-all'),
+                    label: 'Download all',
+                    icon: Icons.download_rounded,
+                    showLabel: false,
+                    onTap: () => showDiskPaths(context, context.read<Session>().api,
+                        what: 'photo and video', onDownloadAll: _downloadAll),
+                  ),
                   SnBannerButton(
                     key: const ValueKey('media-bin'),
                     label: 'Bin',
@@ -604,4 +674,9 @@ class _Badged extends StatelessWidget {
       ),
     ]);
   }
+}
+
+/// Thrown from the progress callback when Cancel is pressed.
+class _Stop implements Exception {
+  const _Stop();
 }

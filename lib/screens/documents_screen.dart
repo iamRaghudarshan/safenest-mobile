@@ -37,6 +37,7 @@ import '../modules.dart';
 import '../session.dart';
 import '../sharing.dart';
 import '../temp_files.dart';
+import '../widgets/disk_paths.dart';
 import '../widgets/files_kit.dart';
 import '../widgets/files_sheets.dart';
 import '../widgets/skeleton.dart';
@@ -657,6 +658,12 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           onTap: () => _toggleStar(d),
         ),
         SnMenuItem(label: 'File details', icon: SnActIcons.info, onTap: () => _details(d)),
+        SnMenuItem(
+          label: 'Copy path on computer',
+          icon: Icons.content_copy_rounded,
+          hint: 'Where this file is stored on your computer',
+          onTap: () => copyDiskPath(context, _api, '/api/documents/${_idOf(d)}/disk-path'),
+        ),
         SnMenuItem(label: 'Versions', icon: SnActIcons.history, hint: 'Earlier copies, kept when you replace it', onTap: () => _versions(d)),
         SnMenuItem(label: 'Replace file', icon: SnActIcons.upload, hint: 'The old one is kept as a version', onTap: () => _replace(d)),
         SnMenuItem(
@@ -1264,10 +1271,22 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       bleed: true,
       title: moduleName('documents'),
       icon: Icons.folder_rounded,
-      subtitle: _loading && _total == 0 ? 'Loading…' : '${filesCount(_total, 'file')} · encrypted',
+      // "encrypted" was said here and was not true of the stored files (only
+      // of the connection). Says where they are instead.
+      subtitle: _loading && _total == 0 ? 'Loading…' : '${filesCount(_total, 'file')} · on your computer',
       colours: SnBannerColours.files,
       onBack: canPop ? () => Navigator.of(context).maybePop() : null,
-      actions: [binIcon],
+      actions: [
+        SnBannerButton(
+          label: 'Download all',
+          icon: Icons.download_rounded,
+          showLabel: false,
+          onTap: () => showDiskPaths(context, _api,
+              what: 'file and folder',
+              onDownloadAll: () => _shareZip(folderId: 0, name: 'All files ${filesIsoDay(DateTime.now())}')),
+        ),
+        binIcon,
+      ],
       onNew: _newMenu,
       searchHint: 'Search files — even words inside them',
       searchController: _search,

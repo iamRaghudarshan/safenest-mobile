@@ -311,6 +311,21 @@ class Api {
     await downloadToFile(path, out, onProgress: onProgress);
   }
 
+  /// Every photo and video (or one album, or [ids]) as one zip the server
+  /// streams, originals in year folders. No older fallback: a computer
+  /// without the route says so as "update SafeNest on your computer".
+  Future<void> downloadPhotosZip(Map<String, Object?> body, File out,
+      {void Function(int got, int? total)? onProgress}) async {
+    final dynamic r;
+    try {
+      r = await post('/api/gallery/export/link', body);
+    } on ApiError catch (e) {
+      if (_routeMissing(e)) throw ApiError(404, 'Update SafeNest on your computer to download all photos');
+      rethrow;
+    }
+    await downloadToFile('${(r as Map)['url']}', out, onProgress: onProgress);
+  }
+
   /// One file plus form fields, framed by hand.
   ///
   /// By hand rather than with a client package because the framing has to match
