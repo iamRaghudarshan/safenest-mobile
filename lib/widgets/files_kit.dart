@@ -863,54 +863,228 @@ class FilesSortHeader extends StatelessWidget {
   }
 }
 
-/// The running-upload card (web `.drv-up`): "Uploading 3 of 12", a green
-/// bar, and the file's name.
+/// Where a Files upload has got to. One mutable object the screen updates
+/// and the card draws, so a piece arriving is one `setState`.
+class FilesUploadState {
+  int done = 0, total = 0;
+  String name = '';
+
+  /// Bytes of the file going up now, for a large one.
+  int sent = 0, size = 0;
+
+  /// A wait in progress ("No answer from your computer — trying again in 8 s").
+  String? note;
+  bool cancelled = false, finished = false;
+  int arrived = 0, skipped = 0, replaced = 0, bytes = 0;
+  Duration took = Duration.zero;
+  String where = '';
+  final failures = <String>[];
+}
+
+String _took(Duration d) => d.inSeconds < 60
+    ? '${d.inSeconds.clamp(1, 59)} s'
+    : d.inMinutes < 60
+        ? '${d.inMinutes} min'
+        : '${d.inHours} h ${d.inMinutes % 60} min';
+
+/// The upload card (web `.drv-up`). While running: "Uploading 3 of 12", a
+/// green bar that moves within a large file too, the file and its MB, a line
+/// saying why it is waiting when it is, and Cancel. When finished it stays
+/// until OK, with what happened: a result that vanishes after two seconds is
+/// one the owner, who looked away during a long upload, never sees.
 class FilesUploadCard extends StatelessWidget {
-  const FilesUploadCard({super.key, required this.done, required this.total, this.failed = 0, this.name = ''});
-  final int done, total, failed;
-  final String name;
+  const FilesUploadCard({super.key, required this.s, this.onCancel, this.onOk});
+  final FilesUploadState s;
+  final VoidCallback? onCancel, onOk;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final finished = done >= total;
+    final soft = theme.colorScheme.onSurfaceVariant;
+    const green = Color(0xFF16A34A), amber = Color(0xFFB45309);
+    final small = TextStyle(fontSize: 12, color: soft);
+    final children = <Widget>[];
+
+    if (!s.finished) {
+      final within = s.size > 0 ? s.sent / s.size : 0.0;
+      children.addAll([
+        Row(children: [
+          Expanded(
+            child: Text('Uploading ${(s.done + 1).clamp(1, s.total)} of ${s.total}',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          ),
+          if (onCancel != null)
+            TextButton(
+              onPressed: onCancel,
+              style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+              child: const Text('Cancel'),
+            ),
+        ]),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: s.total == 0 ? 0 : ((s.done + within) / s.total).clamp(0.0, 1.0),
+            minHeight: 6,
+            backgroundColor: const Color(0xFFE2E8F0),
+            color: green,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (s.note != null)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(color: amber.withValues(alpha: .10), borderRadius: BorderRadius.circular(8)),
+            child: Text(s.note!, style: const TextStyle(fontSize: 12, color: amber)),
+          )
+        else if (s.name.isNotEmpty)
+          Text(
+            s.size > 20 * 1024 * 1024 ? '${s.name} · ${filesSize(s.sent)} of ${filesSize(s.size)}' : s.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: small,
+          ),
+      ]);
+    } else {
+      final all = s.failures.isEmpty && !s.cancelled;
+      final title = s.cancelled
+          ? 'Upload stopped'
+          : s.arrived == 0 && s.failures.isEmpty
+              ? 'Nothing new to upload'
+              : s.arrived + s.skipped == s.total
+                  ? (s.arrived == 1 ? 'Uploaded' : 'All ${s.arrived} uploaded')
+                  : '${s.arrived} of ${s.total} uploaded';
+      children.addAll([
+        Row(children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: all ? green : amber, shape: BoxShape.circle),
+            child: Text(all ? '✓' : '!',
+                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700))),
+        ]),
+        const SizedBox(height: 6),
+        if (s.arrived > 0)
+          Text('To ${s.where} · ${filesSize(s.bytes)} · took ${_took(s.took)}',
+              style: const TextStyle(fontSize: 12.5)),
+        if (s.skipped > 0)
+          Text('${s.skipped} already there, skipped', style: small),
+        if (s.replaced > 0)
+          Text('${s.replaced} replaced (old copies kept as versions)', style: small),
+        if (s.failures.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(color: kDanger.withValues(alpha: .08), borderRadius: BorderRadius.circular(8)),
+            child: Text(
+              [
+                ...s.failures.take(3),
+                if (s.failures.length > 3) 'and ${s.failures.length - 3} more',
+              ].join('\n'),
+              style: const TextStyle(fontSize: 12, color: kDanger),
+            ),
+          ),
+        ],
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton(
+            onPressed: onOk,
+            style: FilledButton.styleFrom(
+                backgroundColor: green, visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 18)),
+            child: const Text('OK'),
+          ),
+        ),
+      ]);
+    }
+
     return Material(
       elevation: 10,
       shadowColor: Colors.black38,
       color: theme.colorScheme.surface,
       borderRadius: BorderRadius.circular(14),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Row(children: [
-            Expanded(
-              child: Text(
-                finished ? '${total - failed} uploaded' : 'Uploading ${done + 1} of $total',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-            ),
-            if (failed > 0)
-              Text('$failed failed', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kDanger)),
-          ]),
-          const SizedBox(height: 7),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: total == 0 ? 0 : done / total,
-              minHeight: 6,
-              backgroundColor: const Color(0xFFE2E8F0),
-              color: const Color(0xFF16A34A),
-            ),
-          ),
-          if (name.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
-          ],
-        ]),
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: children),
       ),
     );
   }
+}
+
+/// The one question for files already in the folder (web `.drv-up-ask`).
+/// Same-name-same-size files are always skipped and only counted here.
+/// Returns null for Cancel upload.
+Future<String?> askFilesClash(BuildContext context,
+    {required int identical, required int different, required List<String> names}) {
+  final n = identical + different;
+  String files(int k) => k == 1 ? '1 file' : '$k files';
+  return showDialog<String>(
+    context: context,
+    useRootNavigator: true,
+    builder: (ctx) {
+      final soft = Theme.of(ctx).colorScheme.onSurfaceVariant;
+      Widget choice(String value, String label, String sub, {bool primary = false}) => Padding(
+            padding: const EdgeInsets.only(top: 7),
+            child: SizedBox(
+              width: double.infinity,
+              child: (primary ? FilledButton.new : OutlinedButton.new)(
+                onPressed: () => Navigator.of(ctx).pop(value),
+                style: ButtonStyle(
+                  alignment: Alignment.centerLeft,
+                  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12, vertical: 9)),
+                  shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                  backgroundColor: primary ? const WidgetStatePropertyAll(Color(0xFF16A34A)) : null,
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text(sub, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w400)),
+                ]),
+              ),
+            ),
+          );
+      return AlertDialog(
+        title: Text('${n == 1 ? '1 file is' : '$n files are'} already there',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(
+              [
+                if (identical > 0)
+                  '${files(identical)} ${identical == 1 ? 'is' : 'are'} the same (same name and size) and ${identical == 1 ? 'is' : 'are'} always skipped.',
+                '${files(different)} ${different == 1 ? 'has' : 'have'} the same name but ${different == 1 ? 'is' : 'are'} different.',
+              ].join(' '),
+              style: TextStyle(fontSize: 13, color: soft, height: 1.4),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                  color: Theme.of(ctx).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
+              child: Text(
+                  [...names.take(3), if (names.length > 3) 'and ${names.length - 3} more'].join('\n'),
+                  style: const TextStyle(fontSize: 12.5)),
+            ),
+            choice('skip', 'Skip them', 'Upload only the new files', primary: true),
+            choice('replace', different == 1 ? 'Replace the different one' : 'Replace the $different different ones',
+                'The old copies are kept as earlier versions'),
+            choice('keep', 'Keep both', 'New ones get a name like "${_example(names)}"'),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel upload')),
+          ]),
+        ),
+      );
+    },
+  );
+}
+
+String _example(List<String> names) {
+  final n = names.isEmpty ? 'file.pdf' : names.first;
+  final dot = n.lastIndexOf('.');
+  return dot > 0 ? '${n.substring(0, dot)} (2)${n.substring(dot)}' : '$n (2)';
 }

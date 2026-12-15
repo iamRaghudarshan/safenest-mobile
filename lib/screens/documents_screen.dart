@@ -29,6 +29,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api.dart';
 import '../doc_upload.dart';
@@ -110,7 +111,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   /// Fetched on demand and dropped whenever the tree may have changed.
   List<Map<String, dynamic>>? _allFolders;
 
-  ({int done, int total, int failed, String name})? _upload;
+  FilesUploadState? _upload;
 
   /// Searching, a category, Recent or Starred: views across the whole tree,
   /// not a folder.
@@ -909,83 +910,207 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     await _runUpload(files);
   }
 
-  /// One after another (the server takes one file per request), into the
-  /// folder in view; failures are counted, not thrown, so one bad file does
-  /// not stop the other forty.
+  /// One file after another into the folder in view, each in resumable
+  /// pieces (doc_upload.dart), so size is limited only by the computer's
+  /// disk and a dropped connection carries on where it stopped. Files already
+  /// there are asked about once, up front. Failures are counted, not thrown,
+  /// so one bad file does not stop the other forty.
   Future<void> _runUpload(List<_UpFile> files) async {
-    if (files.isEmpty || _upload != null) return;
+    if (files.isEmpty || (_upload != null && !_upload!.finished)) return;
     final api = _api;
     final base = _uploadTarget;
-    final here = _hereName;
     final category = _cat;
-    final cache = <String, int>{};
-    List<Map<String, dynamic>> all = const [];
-    if (files.any((f) => f.rel.isNotEmpty)) {
-      _allFolders = null;
-      all = [...await _fetchFolders()];
+    final s = FilesUploadState()
+      ..total = files.length
+      ..where = _hereName;
+    setState(() => _upload = s);
+    final started = DateTime.now();
+    WakelockPlus.enable().catchError((_) {});
+
+    void paint() {
+      if (mounted) setState(() {});
     }
 
-    Future<int> ensure(List<String> parts) async {
-      var parent = base;
-      var key = '';
-      for (final name in parts) {
-        key += '/$name';
-        final hit = cache[key];
-        if (hit != null) {
-          parent = hit;
+    try {
+      final cache = <String, int>{};
+      var all = <Map<String, dynamic>>[];
+      if (files.any((f) => f.rel.isNotEmpty)) {
+        _allFolders = null;
+        all = [...await _fetchFolders()];
+      }
+
+      int? folderOf(int parent, String name) => (all
+              .where((f) => f['name'] == name && ((f['parent_id'] as num?)?.toInt() ?? 0) == parent)
+              .firstOrNull?['id'] as num?)
+          ?.toInt();
+
+      // The folder a relative path lands in, if it exists yet. Nothing is
+      // created here: an upload cancelled at the question leaves no folders.
+      int? find(List<String> parts) {
+        var parent = base;
+        for (final name in parts) {
+          final id = folderOf(parent, name);
+          if (id == null) return null;
+          parent = id;
+        }
+        return parent;
+      }
+
+      Future<int> ensure(List<String> parts) async {
+        var parent = base;
+        var key = '';
+        for (final name in parts) {
+          key += '/$name';
+          final hit = cache[key];
+          if (hit != null) {
+            parent = hit;
+            continue;
+          }
+          var id = folderOf(parent, name);
+          if (id == null) {
+            final r = await api.post('/api/documents/folders', {'name': name, 'parent_id': parent == 0 ? null : parent});
+            final item = Map<String, dynamic>.from((r as Map)['item'] as Map);
+            id = (item['id'] as num).toInt();
+            all.add(item);
+          }
+          cache[key] = id;
+          parent = id;
+        }
+        return parent;
+      }
+
+      // What is already in the folders these files go to (one request).
+      final targets = <int>{base};
+      for (final f in files) {
+        if (f.rel.isNotEmpty) {
+          final t = find(f.rel);
+          if (t != null) targets.add(t);
+        }
+      }
+      var existing = const <dynamic>[];
+      try {
+        final r = await api.post('/api/documents/upload/check', {'folders': targets.toList()});
+        if (r is Map && r['items'] is List) existing = r['items'] as List;
+      } on ApiError catch (_) {
+        // An older computer without the check: upload as before, no question.
+      }
+      String key(int folder, String name) => '$folder|${name.toLowerCase()}';
+      final there = <String, Map>{};
+      final taken = <int, Set<String>>{};
+      for (final e in existing) {
+        if (e is! Map) continue;
+        final folder = (e['folder_id'] as num?)?.toInt() ?? 0;
+        final name = '${e['name'] ?? ''}';
+        there[key(folder, name)] = e;
+        taken.putIfAbsent(folder, () => <String>{}).add(name.toLowerCase());
+      }
+      final identical = <int>{};
+      final different = <int, int>{}; // file index -> the existing document's id
+      for (var i = 0; i < files.length; i++) {
+        final f = files[i];
+        final t = f.rel.isEmpty ? base : find(f.rel);
+        if (t == null) continue;
+        final hit = there[key(t, f.name)];
+        if (hit == null) continue;
+        int size;
+        try {
+          size = await File(f.path).length();
+        } catch (_) {
+          continue; // unreadable: it fails below with its own message
+        }
+        if (size == ((hit['size'] as num?)?.toInt() ?? -1)) {
+          identical.add(i);
+        } else {
+          different[i] = (hit['id'] as num).toInt();
+        }
+      }
+      String choice = 'skip';
+      if (different.isNotEmpty) {
+        if (!mounted) return;
+        final picked = await askFilesClash(context,
+            identical: identical.length,
+            different: different.length,
+            names: [for (final i in {...different.keys, ...identical}) files[i].name]);
+        if (picked == null) {
+          if (mounted) setState(() => _upload = null);
+          return;
+        }
+        choice = picked;
+      }
+
+      for (var i = 0; i < files.length && !s.cancelled; i++) {
+        final f = files[i];
+        s
+          ..done = i
+          ..name = f.name
+          ..sent = 0
+          ..size = 0
+          ..note = null;
+        paint();
+        if (identical.contains(i) || (choice == 'skip' && different.containsKey(i))) {
+          s.skipped++;
           continue;
         }
-        final p = parent;
-        final existing = all.where((f) => f['name'] == name && ((f['parent_id'] as num?)?.toInt() ?? 0) == p).firstOrNull;
-        var id = (existing?['id'] as num?)?.toInt();
-        if (id == null) {
-          final r = await api.post('/api/documents/folders', {'name': name, 'parent_id': p == 0 ? null : p});
-          final item = Map<String, dynamic>.from((r as Map)['item'] as Map);
-          id = (item['id'] as num).toInt();
-          all.add(item);
+        try {
+          final target = f.rel.isEmpty ? base : await ensure(f.rel);
+          final replaceId = choice == 'replace' ? (different[i] ?? 0) : 0;
+          final asName = choice == 'keep' && different.containsKey(i)
+              ? docFreeName(f.name, taken.putIfAbsent(target, () => <String>{}))
+              : '';
+          final file = File(f.path);
+          s.size = await file.length();
+          paint();
+          final item = await sendDocument(api, file, f.name,
+              folderId: target,
+              replaceId: replaceId,
+              asName: asName,
+              onBytes: (sent, total) {
+                s
+                  ..sent = sent
+                  ..size = total;
+                paint();
+              },
+              onNote: (n) {
+                s.note = n;
+                paint();
+              },
+              stopped: () => s.cancelled);
+          s.arrived++;
+          s.bytes += s.size;
+          if (replaceId > 0) s.replaced++;
+          final id = (item['id'] as num?)?.toInt();
+          if (category.isNotEmpty && replaceId == 0 && id != null) {
+            try {
+              await api.put('/api/documents/$id', {'category': category});
+            } catch (_) {
+              // Filed, just not tagged: not worth failing the upload over.
+            }
+          }
+        } on DocUploadStopped {
+          break;
+        } on DocUploadError catch (e) {
+          s.failures.add('${f.name}: ${e.message}');
+        } on ApiError catch (e) {
+          s.failures.add('${f.name}: ${e.message}');
+        } on FileSystemException {
+          s.failures.add('${f.name}: the file could not be read on this phone');
+        } catch (e) {
+          s.failures.add('${f.name}: could not be sent ($e)');
         }
-        cache[key] = id;
-        parent = id;
       }
-      return parent;
+    } on ApiError catch (e) {
+      s.failures.add(e.message);
+    } finally {
+      WakelockPlus.disable().catchError((_) {});
+      s
+        ..done = s.total
+        ..note = null
+        ..finished = true
+        ..took = DateTime.now().difference(started);
+      paint();
+      _allFolders = null;
+      if (mounted) await _load(silent: true);
     }
-
-    var ok = 0;
-    final failed = <String>[];
-    for (var i = 0; i < files.length; i++) {
-      final f = files[i];
-      if (mounted) setState(() => _upload = (done: i, total: files.length, failed: failed.length, name: f.name));
-      try {
-        final bytes = await File(f.path).readAsBytes();
-        final r = await api.postMultipartJson('/api/documents',
-            fileField: 'file',
-            filename: f.name,
-            bytes: bytes,
-            fields: {if (category.isNotEmpty) 'category': category});
-        final id = ((r is Map ? r['item'] : null) as Map?)?['id'] as num?;
-        final target = f.rel.isEmpty ? base : await ensure(f.rel);
-        if (id != null && target != 0) {
-          await api.post('/api/documents/move', {
-            'ids': [id.toInt()],
-            'folder_id': target,
-          });
-        }
-        ok++;
-      } on ApiError catch (e) {
-        failed.add('${f.name}: ${e.message}');
-      } catch (_) {
-        failed.add('${f.name}: could not be read');
-      }
-    }
-    if (!mounted) return;
-    setState(() => _upload = (done: files.length, total: files.length, failed: failed.length, name: ''));
-    _say(failed.isEmpty
-        ? '${filesCount(ok, 'file')} uploaded to $here'
-        : '$ok uploaded · ${failed.length} could not be added (${failed.first})');
-    _allFolders = null;
-    await _load(silent: true);
-    await Future<void>.delayed(const Duration(milliseconds: 1800));
-    if (mounted) setState(() => _upload = null);
   }
 
   Future<void> _openBin() async {
@@ -1067,7 +1192,11 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                 left: 14,
                 right: 14,
                 bottom: 14 + MediaQuery.of(context).viewPadding.bottom,
-                child: FilesUploadCard(done: u.done, total: u.total, failed: u.failed, name: u.name),
+                child: FilesUploadCard(
+                  s: u,
+                  onCancel: u.cancelled ? null : () => setState(() => u.cancelled = true),
+                  onOk: () => setState(() => _upload = null),
+                ),
               ),
             Positioned(
               left: 0,
