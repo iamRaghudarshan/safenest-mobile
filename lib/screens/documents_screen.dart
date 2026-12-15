@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import '../doc_upload.dart';
 import '../modules.dart';
 import '../session.dart';
@@ -1162,9 +1163,16 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final canPop = Navigator.of(context).canPop();
     final allStarred = _selecting && _pickedDocs.every(_isStarred);
     return PopScope(
-      canPop: !_selecting,
+      // Back closes a selection first, then steps up out of a search or a
+      // folder (as the web's Back does), and only then leaves Files.
+      canPop: !_selecting && !_canGoUp,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _selecting) setState(_picked.clear);
+        if (didPop) return;
+        if (_selecting) {
+          setState(_picked.clear);
+        } else if (_canGoUp) {
+          _goUp();
+        }
       },
       child: Scaffold(
         floatingActionButton: _selecting || _upload != null
@@ -1457,52 +1465,139 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     );
   }
 
-  Widget? _crumbs() {
-    final theme = Theme.of(context);
+  /// Back to the top of Files from anywhere: no search, no filter, no folder.
+  void _goHome() => _go(() {
+        _search.clear();
+        _query = '';
+        _cat = '';
+        _recent = false;
+        _starred = false;
+        _folder = 0;
+      });
+
+  /// One step up, as the web's Back button (Documents.tsx `goBack`): out of a
+  /// search or filter first, otherwise to the parent folder.
+  void _goUp() {
     if (_viewing) {
-      final label = _query.isNotEmpty
-          ? 'Results for “$_query”'
-          : _recent
-              ? 'Recent'
-              : _starred
-                  ? 'Starred'
-                  : _catOf(_cat).label;
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
-        child: Text(label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-      );
+      _go(() {
+        _search.clear();
+        _query = '';
+        _cat = '';
+        _recent = false;
+        _starred = false;
+      });
+      return;
     }
-    if (_path.isEmpty) return null;
-    final crumbs = <Widget>[
-      TextButton(
-        style: TextButton.styleFrom(minimumSize: const Size(44, 40), padding: const EdgeInsets.symmetric(horizontal: 8)),
-        onPressed: () => _go(() => _folder = 0),
-        child: const Text('My files'),
-      ),
-      for (var i = 0; i < _path.length; i++) ...[
-        Icon(Icons.chevron_right_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),
-        TextButton(
-          style: TextButton.styleFrom(
-            minimumSize: const Size(44, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            foregroundColor: i == _path.length - 1 ? theme.colorScheme.onSurface : null,
-            textStyle: TextStyle(fontWeight: i == _path.length - 1 ? FontWeight.w800 : FontWeight.w600),
+    _go(() => _folder = _path.length > 1 ? (_path[_path.length - 2]['id'] as num).toInt() : 0);
+  }
+
+  /// Whether Back means "up a level" here rather than "leave Files".
+  bool get _canGoUp => _viewing || _path.isNotEmpty;
+
+  /// Where you are (web `.fb-nav`): a Back pill, then the path, with every
+  /// step you can tap drawn as a link and the place you are in bold.
+  Widget? _crumbs() {
+    if (!_canGoUp) return null;
+    final theme = Theme.of(context);
+    final colour = context.skin.module('documents');
+    final faint = theme.colorScheme.onSurfaceVariant;
+    final upTo = _viewing
+        ? 'all files'
+        : _path.length > 1
+            ? '${_path[_path.length - 2]['name']}'
+            : 'My files';
+    Widget sep() => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 1),
+          child: Icon(Icons.chevron_right_rounded, size: 18, color: faint),
+        );
+    Widget link(String label, VoidCallback onTap, {Key? key, bool home = false}) => InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(6),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40, maxWidth: 170),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (home) ...[Icon(Icons.home_outlined, size: 16, color: colour), const SizedBox(width: 4)],
+                Flexible(
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: colour,
+                        decoration: TextDecoration.underline,
+                        decorationColor: colour.withValues(alpha: 0.35),
+                      )),
+                ),
+              ]),
+            ),
           ),
-          onPressed: i == _path.length - 1 ? null : () => _go(() => _folder = (_path[i]['id'] as num).toInt()),
-          child: Text('${_path[i]['name']}'),
-        ),
-      ],
-    ];
+        );
+    Widget here(String label) => ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 200),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: theme.colorScheme.onSurface)),
+          ),
+        );
+    final viewLabel = _query.isNotEmpty
+        ? 'Results for “$_query”'
+        : _recent
+            ? 'Recent'
+            : _starred
+                ? 'Starred'
+                : _catOf(_cat).label;
     return SizedBox(
-      height: 44,
+      key: const ValueKey('files-crumbs'),
+      height: 48,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        reverse: false,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        children: crumbs,
+        // Deep paths start scrolled to the end, so the folder you are in shows.
+        reverse: true,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Semantics(
+              button: true,
+              label: 'Back to $upTo',
+              excludeSemantics: true,
+              child: OutlinedButton.icon(
+                key: const ValueKey('files-up'),
+                onPressed: _goUp,
+                icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                label: const Text('Back'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: theme.colorScheme.onSurface,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.fromLTRB(8, 0, 14, 0),
+                  minimumSize: const Size(0, 36),
+                  shape: const StadiumBorder(),
+                  side: BorderSide(color: theme.colorScheme.outlineVariant),
+                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            link('My files', _goHome, key: const ValueKey('files-crumb-home'), home: true),
+            if (_viewing) ...[
+              sep(),
+              here(viewLabel),
+            ] else
+              for (var i = 0; i < _path.length; i++) ...[
+                sep(),
+                if (i == _path.length - 1)
+                  here('${_path[i]['name']}')
+                else
+                  link('${_path[i]['name']}', () => _go(() => _folder = (_path[i]['id'] as num).toInt())),
+              ],
+          ]),
+        ],
       ),
     );
   }

@@ -212,6 +212,48 @@ void main() {
       expect(find.text('Move to recycle bin'), findsOneWidget);
     });
 
+    testWidgets('inside a folder: Back, a home link and the path, as on the web', (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final deep = {
+        ..._listing,
+        'path': [
+          {'id': 7, 'name': 'Tax'},
+          {'id': 9, 'name': 'Returns for the assessment year 2026-27'},
+          {'id': 11, 'name': 'Form 16'},
+        ],
+      };
+      await tester.pumpWidget(_wrap(DocumentsScreen(debugListing: deep)));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('files-crumbs')), findsOneWidget);
+      expect(find.byKey(const ValueKey('files-up')), findsOneWidget);
+      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Back to Returns for the assessment year 2026-27'),
+          findsOneWidget);
+      // The folder you are in is on screen without scrolling (the row starts at its end).
+      expect(find.text('Form 16'), findsOneWidget);
+      final here = tester.widget<Text>(find.text('Form 16'));
+      expect(here.style?.fontWeight, FontWeight.w800);
+      // The parents and My files are links.
+      expect(find.text('My files', skipOffstage: false), findsOneWidget);
+      expect(find.text('Tax', skipOffstage: false), findsWidgets);
+
+      // The system back gesture steps up rather than leaving Files.
+      final pop = tester.widget<PopScope>(find.byWidgetPredicate((w) => w is PopScope).first);
+      expect(pop.canPop, isFalse);
+    });
+
+    testWidgets('at the top of Files there is no path row and Back leaves', (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_wrap(DocumentsScreen(debugListing: _listing)));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('files-crumbs')), findsNothing);
+      expect(tester.widget<PopScope>(find.byWidgetPredicate((w) => w is PopScope).first).canPop, isTrue);
+    });
+
     testWidgets('the grid lays out at 320pt', (tester) async {
       SharedPreferences.setMockInitialValues({'documents.view.grid': true});
       tester.view.physicalSize = const Size(320, 700);
