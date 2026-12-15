@@ -57,6 +57,7 @@ import 'package:safenest/screens/places_screen.dart';
 import 'package:safenest/screens/profile_screen.dart';
 import 'package:safenest/screens/saved_search_sheet.dart';
 import 'package:safenest/screens/search_screen.dart';
+import 'package:safenest/screens/docs_screen.dart';
 import 'package:safenest/screens/sheets_screen.dart';
 import 'package:safenest/screens/sign_in_screen.dart';
 import 'package:safenest/screens/vault_screen.dart';
@@ -109,7 +110,7 @@ const _accountedFor = {
   'profile_screen.dart', 'search_screen.dart', 'sign_in_screen.dart',
   'vault_screen.dart', 'doc_preview.dart', 'doc_versions.dart',
   'photo_editor.dart', 'photo_viewer.dart', 'saved_search_sheet.dart',
-  'video_trim.dart', 'sheets_screen.dart',
+  'video_trim.dart', 'sheets_screen.dart', 'docs_screen.dart',
 
   // Needs a signed-in session and a reachable server before it will build
   // anything at all, so standing it up here draws a spinner and asserts
@@ -141,6 +142,20 @@ List<Map<String, dynamic>> _sheetRows() => [
           'sheet_editable': i != 4,
           'size_bytes': 1024 * (i + 1) * 37,
           'folder_name': i.isEven ? 'Portfolio tracker backup' : null,
+          'updated_at': DateTime(2026, 12, 15, 14, i).toIso8601String(),
+          'preview_url': null,
+        }
+    ];
+
+List<Map<String, dynamic>> _docRows() => [
+      for (var i = 0; i < 6; i++)
+        {
+          'id': 200 + i,
+          'title': i == 1 ? 'Divierti and proteam joining letter signed copy final' : 'Document $i',
+          'ext': i == 4 ? 'doc' : 'docx',
+          'doc_editable': i != 4,
+          'size_bytes': 1024 * (i + 1) * 91,
+          'folder_name': i.isEven ? 'COMPANY LETTERS' : null,
           'updated_at': DateTime(2026, 12, 15, 14, i).toIso8601String(),
           'preview_url': null,
         }
@@ -299,6 +314,8 @@ final _screens = <String, Widget Function()>{
   // that cannot be edited, and no picture (the badge stands in).
   'Sheets list': () => SheetsScreen(debugItems: _sheetRows()),
   'Sheets grid': () => SheetsScreen(debugItems: _sheetRows(), debugGrid: true),
+  'Docs list': () => DocsScreen(debugItems: _docRows()),
+  'Docs grid': () => DocsScreen(debugItems: _docRows(), debugGrid: true),
   // The six that need a record.
   'Doc preview': () => DocPreviewScreen(api: _api, id: 1, title: 'Rent receipt'),
   'Doc versions': () => DocVersionsScreen(api: _api, id: 1, title: 'Rent receipt'),

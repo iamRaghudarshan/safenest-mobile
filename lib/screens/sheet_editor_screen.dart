@@ -19,10 +19,14 @@
 /// half after the last edit. Closing a web view destroys the page outright, so
 /// back first asks the page to save now (`__sheetFlush`) and waits — briefly —
 /// for it to report 'saved' before the route pops.
+///
+/// DOCUMENTS USE THE SAME SCREEN. Docs (frontend DocEditor.tsx) is opened the
+/// same way with `kind: 'doc'`; its page answers to `__docFlush` / `__docStatus`.
 library;
 
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -33,11 +37,11 @@ import '../lan_bridge.dart';
 /// The address the web view opens: the server's own page, with a one-time
 /// code and the spreadsheet to show. Pure, so the one property that matters —
 /// nothing but the CODE ever goes in a URL — has a test.
-Uri sheetEditorUrl(String baseUrl, String code, int id) {
+Uri sheetEditorUrl(String baseUrl, String code, int id, {String kind = 'sheet'}) {
   final base = baseUrl.replaceAll(RegExp(r'/+$'), '');
   return Uri.parse('$base/').replace(queryParameters: {
     'handoff': code,
-    'open': 'sheet:$id',
+    'open': '$kind:$id',
     'embed': '1',
   });
 }
@@ -56,11 +60,15 @@ class SheetEditorScreen extends StatefulWidget {
     required this.api,
     required this.id,
     required this.title,
+    this.kind = 'sheet',
   });
 
   final Api api;
   final int id;
   final String title;
+
+  /// 'sheet' (Sheets) or 'doc' (Docs): which editor the page opens.
+  final String kind;
 
   @override
   State<SheetEditorScreen> createState() => _SheetEditorScreenState();
@@ -90,7 +98,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
       // then the server's origin as far as the page is concerned, so it is
       // the one navigation is held to.
       final url = await LanBridge.instance
-          .route(sheetEditorUrl(base, code, widget.id));
+          .route(sheetEditorUrl(base, code, widget.id, kind: widget.kind));
       final home = '${url.scheme}://${url.host}:${url.port}';
       if (!mounted) return;
       final c = WebViewController();
@@ -122,7 +130,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
       if (!mounted) return;
       setState(() => _error = e.status == 404
           ? 'Your SafeNest on the computer needs updating before '
-              'spreadsheets can be edited from the phone.'
+              '${widget.kind == 'doc' ? 'documents' : 'spreadsheets'} can be edited from the phone.'
           : e.message);
     } catch (_) {
       if (!mounted) return;
@@ -144,9 +152,16 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
       await p.setAllowContentAccess(false);
       await p.setGeolocationEnabled(false);
       await p.setMixedContentMode(MixedContentMode.neverAllow);
-      // No <input type=file> from inside the editor: it would hand the page
+      // No <input type=file> from inside a spreadsheet: it would hand the page
       // a picker onto the phone. Uploads go through the app's own Files.
-      await p.setOnShowFileSelector((_) async => <String>[]);
+      // Docs is the one exception, for Insert → Picture: the app's own image
+      // picker answers it, so the page only ever sees the one picture chosen.
+      await p.setOnShowFileSelector((params) async {
+        if (widget.kind != 'doc') return <String>[];
+        final r = await FilePicker.pickFiles(type: FileType.image, withData: false);
+        final path = r?.files.single.path;
+        return path == null ? <String>[] : <String>[Uri.file(path).toString()];
+      });
     } catch (e) {
       debugPrint('[sheet-editor] could not harden the web view: $e');
     }
@@ -158,11 +173,12 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     final c = _web;
     if (c == null) return true;
     try {
-      await c.runJavaScript('window.__sheetFlush && window.__sheetFlush()');
+      final k = widget.kind;
+      await c.runJavaScript('window.__${k}Flush && window.__${k}Flush()');
       final until = DateTime.now().add(const Duration(seconds: 6));
       while (DateTime.now().isBefore(until)) {
         final s = '${await c.runJavaScriptReturningResult(
-            "String(window.__sheetStatus || '')")}'
+            "String(window.__${k}Status || '')")}'
             .replaceAll('"', '');
         if (s == 'saved' || s == '' || s == 'loading') return true;
         if (s == 'error' || s == 'conflict' || s == 'offline') return false;

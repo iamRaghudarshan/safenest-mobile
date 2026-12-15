@@ -13,6 +13,11 @@ void main() {
           {'handoff': 'abc123', 'open': 'sheet:42', 'embed': '1'});
     });
 
+    test('a document opens the Docs editor, with the same code and embed', () {
+      final u = sheetEditorUrl('https://app.safenesthub.in', 'abc123', 7, kind: 'doc');
+      expect(u.queryParameters, {'handoff': 'abc123', 'open': 'doc:7', 'embed': '1'});
+    });
+
     test('a trailing slash on the saved address does not double up', () {
       expect(sheetEditorUrl('http://192.168.1.5:8080///', 'c', 1).toString(),
           'http://192.168.1.5:8080/?handoff=c&open=sheet%3A1&embed=1');

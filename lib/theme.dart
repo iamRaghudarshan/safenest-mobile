@@ -140,6 +140,7 @@ const kModuleColoursBold = <String, Color>{
   'gallery': Color(0xFF2563EB), // photos — blue, always
   'documents': Color(0xFF15803D), // files — green, always
   'sheets': Color(0xFF0F766E),
+  'docs': Color(0xFF1D4ED8),
   'expenses': Color(0xFFC2410C),
   'reminders': Color(0xFF6D28D9),
   'notes': Color(0xFFB45309),

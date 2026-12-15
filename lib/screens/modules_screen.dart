@@ -151,6 +151,13 @@ class _ModulesScreenState extends State<ModulesScreen> {
       blurb: 'Edit spreadsheets, saved as you type',
     ),
     (
+      key: 'docs',
+      label: 'Docs',
+      icon: Icons.description_outlined,
+      colour: kModuleColours['docs']!,
+      blurb: 'Write Word documents, saved as you type',
+    ),
+    (
       key: 'vault',
       label: 'Vault',
       icon: Icons.lock_outline,
@@ -197,11 +204,11 @@ class _ModulesScreenState extends State<ModulesScreen> {
     final ordered = Customize.apply(Customize.moduleOrder, natural);
     return [
       for (final k in ordered)
-        // Sheets are documents on the server, so whoever may see
-        // Documents may see Sheets.
+        // Sheets and Docs are documents on the server, so whoever may see
+        // Documents may see both.
         if (byKey[k] != null &&
             (allowed == null ||
-                allowed.contains(k == 'sheets' ? 'documents' : k)))
+                allowed.contains(k == 'sheets' || k == 'docs' ? 'documents' : k)))
           byKey[k]!,
     ];
   }
@@ -221,7 +228,7 @@ class _ModulesScreenState extends State<ModulesScreen> {
   /// The sections of the Bold+ Modules page, as designed. Keys not listed
   /// here (a module added later) land in "More" rather than vanishing.
   static const _sections = <(String, List<String>)>[
-    ('Your library', ['gallery', 'documents', 'sheets']),
+    ('Your library', ['gallery', 'documents', 'sheets', 'docs']),
     ('Money', ['expenses', 'cards', 'loans', 'insurance', 'investments']),
     ('Daily life', ['reminders', 'todos', 'habits', 'notes', 'memory']),
     ('Safety', ['vault', 'track']),
@@ -237,6 +244,7 @@ class _ModulesScreenState extends State<ModulesScreen> {
       'gallery' => 'photos',
       'documents' => 'files',
       'sheets' => 'sheets',
+      'docs' => 'docs',
       'notes' => 'notes',
       'reminders' => 'reminders',
       'habits' => 'habits',
