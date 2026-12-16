@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api.dart';
 import '../session.dart';
 import '../theme.dart';
+import '../widgets/file_tint.dart';
 import '../widgets/sn_banner.dart';
 import '../widgets/sn_menu.dart';
 import '../widgets/sn_name_dialog.dart';
@@ -179,7 +180,7 @@ class _DocsScreenState extends State<DocsScreen> {
   }
 
   /// `.docs-band` — blue (web --fb1/--fb2/--fb3/--fbt).
-  static const _band = SnBannerColours(Color(0xFF1D4ED8), Color(0xFF2563EB), Color(0xFF60A5FA), Color(0xFF1D4ED8));
+  static const _band = SnBannerColours(Color(0xFF1D4ED8), Color(0xFF4F46E5), Color(0xFF7C3AED), Color(0xFF4338CA));
 
   void _openFiles() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DocumentsScreen()));
 
@@ -289,17 +290,30 @@ class _DocsScreenState extends State<DocsScreen> {
               searchController: _q,
             ),
             if (_error == null && !_loading)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: _label(theme, 'Start new'),
+              ),
+            if (_error == null && !_loading)
               SizedBox(
-                height: 44,
+                height: 104,
                 child: ListView(
                   key: const ValueKey('doc-starters'),
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
                   children: [
-                    _chip(theme, colour, '+ Blank', _create),
-                    for (final t in docStarters)
-                      _chip(theme, colour, _busy == t.$1 ? 'Creating…' : t.$2, () => _fromStarter(t.$1),
-                          key: ValueKey('doc-starter-${t.$1}')),
+                    StarterTile(colour: tintAt(1), glyph: '+', label: 'Blank', onTap: _busy.isEmpty ? _create : null),
+                    for (final (i, t) in docStarters.indexed)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: StarterTile(
+                          key: ValueKey('doc-starter-${t.$1}'),
+                          colour: tintAt(i + 2),
+                          glyph: starterGlyph[t.$1] ?? '•',
+                          label: _busy == t.$1 ? 'Creating…' : t.$2,
+                          onTap: _busy.isEmpty ? () => _fromStarter(t.$1) : null,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -371,19 +385,6 @@ class _DocsScreenState extends State<DocsScreen> {
         child: Text(t.toUpperCase(),
             style: theme.textTheme.labelSmall?.copyWith(
                 letterSpacing: 0.8, fontWeight: FontWeight.w800, color: theme.colorScheme.onSurfaceVariant)),
-      );
-
-  Widget _chip(ThemeData theme, Color colour, String label, VoidCallback onTap, {Key? key}) => Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: ActionChip(
-          key: key,
-          label: Text(label),
-          onPressed: _busy.isEmpty ? onTap : null,
-          labelStyle: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
-          shape: StadiumBorder(side: BorderSide(color: theme.colorScheme.outlineVariant)),
-          backgroundColor: theme.colorScheme.surfaceContainerLow,
-          visualDensity: VisualDensity.compact,
-        ),
       );
 
   Widget _tools(ThemeData theme, Color colour, String label) {
@@ -470,16 +471,21 @@ class _DocsScreenState extends State<DocsScreen> {
       ok ? sheetAgo('${d['updated_at'] ?? d['created_at'] ?? ''}') : docWhyNot('${d['ext'] ?? ''}'),
       if (!small && size.isNotEmpty) size,
     ].join(' · ');
-    final fallback = Container(color: theme.colorScheme.surfaceContainerHighest, alignment: Alignment.center,
-        child: _badge(d, colour, theme, size: 34));
+    final tc = tintFor('${d['folder_name'] ?? ''}'.trim());
+    final fallback = Container(color: tintWash(tc, theme.colorScheme.surface, 0.12), alignment: Alignment.center,
+        child: _badge(d, tc, theme, size: 34));
     return Material(
       key: ValueKey('doc-card-${d['id']}'),
-      color: theme.colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
+      color: tintWash(tc, theme.colorScheme.surface),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: tc.withValues(alpha: 0.35)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _open(d),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(height: 5, color: tc),
           AspectRatio(
             aspectRatio: small ? 376 / 200 : 376 / 240,
             child: pv == null
@@ -502,7 +508,7 @@ class _DocsScreenState extends State<DocsScreen> {
                   Text(sub,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                      style: theme.textTheme.bodySmall?.copyWith(color: tintInk(tc), fontWeight: FontWeight.w600)),
                 ]),
               ),
               SnMoreButton<String>(
@@ -519,21 +525,18 @@ class _DocsScreenState extends State<DocsScreen> {
   }
 
   /// Every document as one compact list: name, then folder · size · when.
+  /// Every file as its own row, tinted by its folder and numbered.
   Widget _listBox(List<Map<String, dynamic>> shown, Color colour, ThemeData theme) {
-    return Material(
-      color: theme.colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: Column(children: [
-        for (var i = 0; i < shown.length; i++) ...[
-          if (i > 0) Divider(height: 1, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
-          _row(shown[i], colour, theme),
-        ],
-      ]),
-    );
+    return Column(children: [
+      for (var i = 0; i < shown.length; i++)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _row(shown[i], i + 1, theme),
+        ),
+    ]);
   }
 
-  Widget _row(Map<String, dynamic> d, Color colour, ThemeData theme) {
+  Widget _row(Map<String, dynamic> d, int no, ThemeData theme) {
     final ok = d['doc_editable'] == true;
     final ext = '${d['ext'] ?? ''}'.toLowerCase();
     final size = _size(d['size_bytes'] as num?);
@@ -543,13 +546,29 @@ class _DocsScreenState extends State<DocsScreen> {
       if (size.isNotEmpty) size,
       ok ? sheetAgo('${d['updated_at'] ?? d['created_at'] ?? ''}') : docWhyNot(ext),
     ].join(' · ');
-    return InkWell(
+    final tc = tintFor(folder);
+    return Material(
+      color: tintWash(tc, theme.colorScheme.surface),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: tc.withValues(alpha: 0.28)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
       key: ValueKey('doc-row-${d['id']}'),
       onTap: () => _open(d),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 9, 0, 9),
+        padding: const EdgeInsets.fromLTRB(8, 9, 0, 9),
         child: Row(children: [
-          _badge(d, colour, theme, size: 36),
+          SizedBox(
+            width: 26,
+            child: Text('$no',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w800, color: theme.colorScheme.onSurfaceVariant)),
+          ),
+          const SizedBox(width: 6),
+          _badge(d, tc, theme, size: 38),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -562,7 +581,7 @@ class _DocsScreenState extends State<DocsScreen> {
               Text(sub,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                  style: theme.textTheme.bodySmall?.copyWith(color: tintInk(tc), fontWeight: FontWeight.w600)),
             ]),
           ),
           SnMoreButton<String>(
@@ -572,6 +591,7 @@ class _DocsScreenState extends State<DocsScreen> {
             items: _menu(d),
           ),
         ]),
+      ),
       ),
     );
   }

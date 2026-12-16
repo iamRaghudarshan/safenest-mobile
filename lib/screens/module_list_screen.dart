@@ -16,6 +16,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dart:async';
 
@@ -44,6 +45,26 @@ import '../widgets/sn_name_dialog.dart';
 import '../widgets/sn_pickers.dart';
 import '../widgets/smart_tips.dart';
 import '../widgets/cards_overview.dart';
+
+/// Credit cards in the order the tabs ask (web Cards.tsx `orderCards`).
+/// 'due': unpaid bills by days left, paid ones last. 'free': the most free
+/// days first, the card to spend on today. Ties keep the server's order.
+List<Map<String, dynamic>> orderCardRows(List<Map<String, dynamic>> rows, String order) {
+  int? n(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+  final idx = [for (var i = 0; i < rows.length; i++) i];
+  int dueKey(Map<String, dynamic> c) {
+    final paid = c['paid_this_month'] == true || c['paid'] == true;
+    return (paid ? 1000000 : 0) + (n(c['days_left'] ?? c['days_until']) ?? 0);
+  }
+  idx.sort((a, b) {
+    final ra = rows[a], rb = rows[b];
+    final c = order == 'free'
+        ? (n(rb['free_days']) ?? -1).compareTo(n(ra['free_days']) ?? -1)
+        : dueKey(ra).compareTo(dueKey(rb));
+    return c != 0 ? c : a.compareTo(b);
+  });
+  return [for (final i in idx) rows[i]];
+}
 
 class ModuleListScreen extends StatefulWidget {
   const ModuleListScreen({
@@ -111,6 +132,14 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   /// The card `/api/cards/overview` says to spend on today.
   int? _bestCardId;
 
+  /// Due soonest ('due') or Most free days ('free'); kept between visits.
+  String _cardOrder = 'due';
+
+  void _setCardOrder(String v) {
+    setState(() => _cardOrder = v);
+    SharedPreferences.getInstance().then((p) => p.setString('cards.order', v));
+  }
+
   bool get _payable => widget.spec.key == 'cards' || widget.spec.key == 'loans';
 
   /// Reminders and to-dos can be ticked off, and could not be from this app at
@@ -132,6 +161,12 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.spec.key == 'cards') {
+      SharedPreferences.getInstance().then((p) {
+        final v = p.getString('cards.order');
+        if (mounted && (v == 'due' || v == 'free')) setState(() => _cardOrder = v!);
+      });
+    }
     if (widget.initialRows != null) {
       _rows = widget.initialRows!;
       _live.value = _rows;
@@ -228,6 +263,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
         return r.values.any((v) => '$v'.toLowerCase().contains(q));
       }).toList();
     }
+    if (widget.spec.key == 'cards') return orderCardRows(out, _cardOrder);
     if (!_tickable) return out;
 
     // Pending and Completed are separate views. Only the chosen half is shown —
@@ -718,6 +754,33 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                   selected: _showCompleted,
                   onSelected: (_) => setState(() => _showCompleted = true),
                 ),
+              ],
+            ),
+          ),
+        // Credit cards: Due soonest / Most free days, as on the web.
+        if (s.key == 'cards' && _rows.length > 1 && !_loading)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final (k, label, c) in const [
+                  ('due', 'Due soonest', Color(0xFFEA580C)),
+                  ('free', 'Most free days', Color(0xFF2563EB)),
+                ])
+                  ChoiceChip(
+                    key: ValueKey('cards-order-$k'),
+                    label: Text(label),
+                    selected: _cardOrder == k,
+                    showCheckmark: false,
+                    selectedColor: c,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: _cardOrder == k ? Colors.white : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    onSelected: (_) => _setCardOrder(k),
+                  ),
               ],
             ),
           ),
