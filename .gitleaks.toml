@@ -1,0 +1,14 @@
+# gitleaks configuration: the default rules, plus the reviewed exceptions below.
+# Every exception says why it is not a leak. A REAL secret never goes here --
+# rotate it instead.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = """firebase.env holds the Firebase CLIENT API keys (AIza...). Google
+designs these to ship inside every copy of the app, where anyone can read them;
+they identify the project, they do not authorise anything by themselves. The
+protection is restricting each key to the app's package / bundle id in Google
+Cloud (security audit item S-01, owner-side)."""
+paths = ['''^firebase\.env$''']

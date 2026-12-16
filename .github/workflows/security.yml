@@ -1,0 +1,46 @@
+# Fails the build when a package has a published vulnerability or a secret
+# lands in the history. Added in the December 2026 security audit (phase 7).
+#
+# Runs on every push and pull request, and every Monday, because an advisory
+# can be published against code that has not changed. No secrets are used, and
+# it never builds or signs the app -- release.yml does that, on tags only.
+#
+#   packages - any package in pubspec.lock with an OSV advisory?
+#              (.github/scripts/osv_pub.py; sends names and versions only)
+#   secrets  - any key, token or password in ANY commit? (gitleaks, with the
+#              reviewed exceptions in .gitleaks.toml)
+
+name: security
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: OSV check of pubspec.lock
+        run: python3 .github/scripts/osv_pub.py pubspec.lock
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the whole history, not just the tip
+      - name: gitleaks
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+        run: |
+          curl -sSfL -o gl.tgz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          tar -xzf gl.tgz gitleaks
+          ./gitleaks git --config .gitleaks.toml --redact --verbose --exit-code 1 .
