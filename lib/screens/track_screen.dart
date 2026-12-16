@@ -23,6 +23,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
@@ -200,6 +201,12 @@ class _TrackScreenState extends State<TrackScreen> {
       await rec.stop();
       return;
     }
+    // Google Play's prominent-disclosure rule: before the system asks for
+    // location, the app must say in its own words what is collected, that it
+    // continues in the background, and where it goes — and the person must
+    // agree. Skipped only once "all the time" has already been granted.
+    if (!await _locationDisclosureAccepted()) return;
+    if (!mounted) return;
     final started = await rec.start();
     if (!mounted) return;
     if (!started) {
@@ -212,6 +219,40 @@ class _TrackScreenState extends State<TrackScreen> {
     // blank day until the phone next moves a hundred metres.
     await rec.markNow();
     await _load();
+  }
+
+  Future<bool> _locationDisclosureAccepted() async {
+    try {
+      if (await Geolocator.checkPermission() == LocationPermission.always) {
+        return true;
+      }
+    } catch (_) {
+      // Unknown: show the explanation rather than skip it.
+    }
+    if (!mounted) return false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Allow SafeNest to use your location?'),
+        content: const Text(
+          'SafeNest collects your location to build your day\'s timeline and '
+          'let your family see where you are, even when the app is closed or '
+          'not in use.\n\n'
+          'Your location is sent only to your own SafeNest computer. It is not '
+          'shared with us or anyone else. You can turn this off at any time '
+          'here, and delete the history.',
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('No thanks')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Continue')),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   String _why(NoLocation? p) => switch (p) {

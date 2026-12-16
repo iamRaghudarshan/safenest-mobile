@@ -23,8 +23,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
-    <!-- Notably NOT requested: WRITE_EXTERNAL_STORAGE, location, contacts or
-         anything else. The app reads photos and sends them to one address. -->
+    <!-- Notably NOT requested: WRITE_EXTERNAL_STORAGE, contacts or call logs.
+         Location IS requested, for Track only — see below. -->
 
     <!-- Backing up without the app open (see lib/background.dart).
 
