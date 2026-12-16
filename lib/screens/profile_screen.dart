@@ -327,6 +327,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onTap: () => push(const ActivityScreen()),
             ),
           ]),
+          SettingsGroup(title: 'Account', children: [
+            SettingsRow(
+              icon: Icons.delete_forever_outlined,
+              tint: const Color(0xFFDC2626),
+              label: 'Delete account',
+              value: 'Your sign-in and everything you stored',
+              onTap: () => _deleteAccount(context),
+            ),
+          ]),
         ];
 
       case 'look':
@@ -793,6 +802,97 @@ class _ProfileScreenState extends State<ProfileScreen> {
       // token_version was just bumped on the server, so this session is dead.
       // Signing out here is honest; leaving it would mean every later call
       // failing with 401 and no explanation.
+      await session.signOut();
+    } on ApiError catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  /// Deleting your own account, which both app stores require. The server
+  /// says first whether this account may go — the owner of the copy and the
+  /// last administrator may not — so nobody types a password to be refused.
+  Future<void> _deleteAccount(BuildContext context) async {
+    final session = context.read<Session>();
+    final messenger = ScaffoldMessenger.of(context);
+    Map info;
+    try {
+      info = (await session.api.get('/api/auth/delete-account')) as Map;
+    } on ApiError catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!context.mounted) return;
+    if (info['allowed'] != true) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('This account cannot be deleted'),
+          content: Text('${info['reason'] ?? ''} To remove everything, '
+              'uninstall the app from the computer it runs on, or contact support.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ],
+        ),
+      );
+      return;
+    }
+    final summary = (info['summary'] as Map?) ?? const {};
+    final rows = summary['totalRows'] ?? 0;
+    final files = summary['files'] ?? 0;
+
+    final typed = await showModalBottomSheet<({String pw, String word})>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => OwnedControllers(
+        initial: const ['', ''],
+        builder: (ctx, c) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              22, 0, 22, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('Delete account', style: Theme.of(ctx).textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              'This permanently deletes your sign-in and everything you stored'
+              '${rows != 0 || files != 0 ? ' — $rows records and $files files' : ''}. '
+              'It cannot be undone.',
+              textAlign: TextAlign.center,
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: c[0],
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Your password'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: c[1],
+              textCapitalization: TextCapitalization.characters,
+              decoration:
+                  const InputDecoration(labelText: 'Type DELETE to confirm'),
+            ),
+            const SizedBox(height: 18),
+            BrandButton(
+                label: 'Delete my account',
+                onPressed: () =>
+                    Navigator.pop(ctx, (pw: c[0].text, word: c[1].text))),
+          ]),
+        ),
+      ),
+    );
+    if (typed == null) return;
+    if (typed.word.trim().toUpperCase() != 'DELETE') {
+      messenger.showSnackBar(
+          const SnackBar(content: Text('Type DELETE to confirm.')));
+      return;
+    }
+    try {
+      await session.api.post('/api/auth/delete-account',
+          {'password': typed.pw, 'confirm': typed.word});
+      messenger.showSnackBar(
+          const SnackBar(content: Text('Your account has been deleted')));
       await session.signOut();
     } on ApiError catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
