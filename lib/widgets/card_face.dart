@@ -1,49 +1,35 @@
-/// The credit card, everything about it on its face (design approved
-/// 15 Dec 2026, the same as the web app's `.cd-card`).
+/// The credit card (option A, approved 16 Dec 2026, the same as the web
+/// app's card view): a real card face in the card's colour with its serial
+/// number, bank, due-in tag, chip, last four and bill/due days; under it
+/// "till bill + to pay = free days" for a purchase today, and Pay by with
+/// Mark paid. Every number comes from the server's calendar-aware
+/// `money.card_cycle`, so the phone does no date arithmetic of its own.
 ///
-/// Four short rows: bank and last four with the limit; the bill and due days
-/// with their next real dates in white chips; "till bill + to pay = free days"
-/// for a purchase today; and the pay-by status with Mark paid. Every number
-/// comes from the server's calendar-aware `money.card_cycle`, so the phone
-/// never does date arithmetic of its own and cannot disagree with the web.
-///
-/// THE COLOUR IS DERIVED, NOT STORED. `gradientFor()` hashes the bank name
-/// into one of seven, so HDFC is the same colour on the laptop and on the phone
-/// for ever without a column to hold it. The hash has to match the web app's
-/// exactly — same multiplier, same unsigned 32-bit wrap — and so does the
-/// order of the seven (web `SKINS` in screens/Cards.tsx).
+/// THE COLOUR COMES FROM THE CARD'S POSITION in the list, as on the web
+/// (`SKINS` in frontend/src/screens/Cards.tsx, same order), so two cards
+/// never share a colour while there are six or fewer.
 library;
 
 import 'package:flutter/material.dart';
 
-/// The seven, in the web app's order: [from, to, ink]. Ink is the deep colour
-/// used for text on the white chips. All deep enough for white text.
+/// The six, in the web app's order: [from, to, ink]. All deep enough for
+/// white text.
 const _skins = <List<Color>>[
-  [Color(0xFF5B21B6), Color(0xFFA21CAF), Color(0xFF6D28D9)],
-  [Color(0xFF1E3A8A), Color(0xFF0369A1), Color(0xFF1E40AF)],
-  [Color(0xFF9F1239), Color(0xFFEA580C), Color(0xFFBE123C)],
-  [Color(0xFF115E59), Color(0xFF15803D), Color(0xFF0F766E)],
-  [Color(0xFF78350F), Color(0xFFB45309), Color(0xFF92400E)],
-  [Color(0xFF334155), Color(0xFF0F172A), Color(0xFF334155)],
-  [Color(0xFF4338CA), Color(0xFF7C3AED), Color(0xFF4338CA)],
+  [Color(0xFF6D28D9), Color(0xFFC026D3), Color(0xFF7C3AED)],
+  [Color(0xFF1E3A8A), Color(0xFF0284C7), Color(0xFF2563EB)],
+  [Color(0xFF9F1239), Color(0xFFEA580C), Color(0xFFE11D48)],
+  [Color(0xFF115E59), Color(0xFF15803D), Color(0xFF0D9488)],
+  [Color(0xFF78350F), Color(0xFFD97706), Color(0xFFC2410C)],
+  [Color(0xFF334155), Color(0xFF0F172A), Color(0xFF475569)],
 ];
 
-int _skinIndex(String bank) {
-  final src = bank.isEmpty ? 'card' : bank;
-  var h = 0;
-  for (final unit in src.codeUnits) {
-    // `>>> 0` in the web app: an unsigned 32-bit wrap. Dart ints are 64-bit,
-    // so without the mask the modulo lands elsewhere.
-    h = (h * 31 + unit) & 0xFFFFFFFF;
-  }
-  return h % _skins.length;
-}
+List<Color> _skin(int i) => _skins[i.abs() % _skins.length];
 
-/// The card's two gradient colours.
-List<Color> gradientFor(String bank) => _skins[_skinIndex(bank)].sublist(0, 2);
+/// The gradient of the card at [index] in the list.
+List<Color> gradientAt(int index) => _skin(index).sublist(0, 2);
 
-/// The card's ink: its dates and free days are written in it on white.
-Color inkFor(String bank) => _skins[_skinIndex(bank)][2];
+/// The card's ink: its free days and Mark paid are drawn in it.
+Color inkAt(int index) => _skin(index)[2];
 
 /// 5 -> 5th, 22 -> 22nd, 11 -> 11th. The web app's `ordinal()`, with JS's
 /// sign-keeping % reproduced by `remainder()` (Dart's % would give "11st").
@@ -203,6 +189,8 @@ class CardFace extends StatelessWidget {
   const CardFace({
     super.key,
     required this.card,
+    this.index = 0,
+    this.best = false,
     this.compact = false,
     this.onTap,
     this.onPay,
@@ -210,6 +198,12 @@ class CardFace extends StatelessWidget {
 
   /// A row of `/api/cards`, cycle fields included.
   final Map<String, dynamic> card;
+
+  /// Position in the list: the serial number is index + 1, and the colour.
+  final int index;
+
+  /// The card to spend on today (`use_today` of `/api/cards/overview`).
+  final bool best;
 
   /// Kept for callers; the card is already compact.
   final bool compact;
@@ -221,9 +215,10 @@ class CardFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final bank = '${card['bank'] ?? ''}';
-    final g = gradientFor(bank);
-    final ink = inkFor(bank);
+    final g = gradientAt(index);
+    final ink = inkAt(index);
     final paid = card['paid'] == true || (card['paid'] == null && card['paid_this_month'] == true);
     final last4 = '${card['last4'] ?? ''}';
     final limit = card['credit_limit'] is num
@@ -234,136 +229,185 @@ class CardFace extends StatelessWidget {
     final left = _int(card['days_left']) ?? _int(card['days_until']) ?? 0;
     final hasCycle = card['free_days'] != null;
     const white = TextStyle(color: Colors.white);
+    final dueText = paid
+        ? '✓ Paid'
+        : left < 0
+            ? '${-left} day${left == -1 ? '' : 's'} late'
+            : left == 0
+                ? 'Due today'
+                : 'Due in $left day${left == 1 ? '' : 's'}';
 
-    Widget dayPill(String label, int? day, dynamic next) => Container(
-          padding: const EdgeInsets.fromLTRB(8, 3, 4, 3),
+    Widget pill(String t, {Color? bg, Color? fg}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(8),
+              color: bg ?? Colors.white.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(99)),
+          child: Text(t,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: fg ?? Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+        );
+
+    final face = Container(
+      height: 156,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: g),
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [BoxShadow(color: g.first.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 8))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), shape: BoxShape.circle),
+            child: Text('${index + 1}', style: white.copyWith(fontSize: 11, fontWeight: FontWeight.w800)),
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text('$label ', style: white.copyWith(fontSize: 12, fontWeight: FontWeight.w600)),
-            Text(day == null ? '—' : ordinal(day),
-                style: white.copyWith(fontSize: 12, fontWeight: FontWeight.w800)),
-            if (next != null) ...[
-              const SizedBox(width: 6),
-              DateChip(dayMonth(next), ink: ink),
-            ],
-          ]),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(bank.isEmpty ? 'Card' : bank,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: white.copyWith(fontSize: 15, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
+            child: pill(dueText, bg: Colors.white, fg: paid ? const Color(0xFF15803D) : dueColour(left)),
+          ),
+        ]),
+        const Spacer(),
+        Row(children: [
+          Container(
+            width: 34,
+            height: 24,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(5),
+              gradient: const LinearGradient(colors: [Color(0xFFFDE68A), Color(0xFFD4A017)]),
+            ),
+          ),
+          const Spacer(),
+          if (best) Flexible(child: pill('BEST TODAY')),
+        ]),
+        const Spacer(),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text('••••  ${last4.isEmpty ? '····' : last4}',
+                  style: white.copyWith(
+                      fontSize: 15, letterSpacing: 2, fontFeatures: const [FontFeature.tabularFigures()])),
+              if (limit != null && limit > 0)
+                Text('Limit ${inrFull(limit)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 11)),
+            ]),
+          ),
+          Text('Bill ${billDay == null ? '—' : ordinal(billDay)}\nDue ${dueDay == null ? '—' : ordinal(dueDay)}',
+              textAlign: TextAlign.right,
+              style: white.copyWith(fontSize: 11.5, height: 1.35, fontWeight: FontWeight.w600)),
+        ]),
+      ]),
+    );
+
+    Widget part(String n, String label, {bool sum = false}) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+            decoration: BoxDecoration(
+              color: sum ? ink : ink.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                    text: n,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                        color: sum ? Colors.white : scheme.onSurface)),
+                TextSpan(text: ' $label'),
+              ]),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: sum ? Colors.white : scheme.onSurfaceVariant),
+            ),
+          ),
+        );
+    Widget op(String t) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(t, style: TextStyle(fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant)),
         );
 
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: g),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(color: g.first.withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 8)),
-          ],
+          color: scheme.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: ink.withValues(alpha: 0.3)),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(children: [
-          Positioned(
-            top: -72,
-            right: -62,
-            child: Container(
-              width: 160,
-              height: 160,
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), shape: BoxShape.circle),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          face,
+          if (hasCycle) ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              part('${_int(card['to_bill']) ?? '—'}', 'till bill'),
+              op('+'),
+              part('${_int(card['to_pay']) ?? '—'}', 'to pay'),
+              op('='),
+              part('${_int(card['free_days']) ?? '—'}', 'free days', sum: true),
+            ]),
+          ],
+          const SizedBox(height: 10),
+          Row(children: [
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text.rich(
+                paid
+                    ? TextSpan(children: [
+                        const TextSpan(text: 'Next bill '),
+                        TextSpan(text: dayMonth(card['next_bill']), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      ])
+                    : TextSpan(children: [
+                        const TextSpan(text: 'Pay by '),
+                        TextSpan(
+                            text: dayMonth(card['pay_by'] ?? card['next_due']),
+                            style: const TextStyle(fontWeight: FontWeight.w800)),
+                        if (card['last_bill'] != null)
+                          TextSpan(
+                              text: ' · ${dayMonth(card['last_bill'])} bill',
+                              style: TextStyle(color: scheme.onSurfaceVariant)),
+                      ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5),
+              ),
             ),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              Expanded(
-                child: Text.rich(
-                  TextSpan(children: [
-                    TextSpan(text: bank.isEmpty ? 'Card' : bank),
-                    if (last4.isNotEmpty)
-                      TextSpan(
-                          text: '  •• $last4',
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 1.2,
-                              color: Colors.white.withValues(alpha: 0.8))),
-                  ]),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: white.copyWith(fontSize: 15, fontWeight: FontWeight.w800),
+            // Paid shows Undo: the phone has no payment-history sheet, so
+            // this is the only way back from a mis-tap.
+            if (onPay != null)
+              FilledButton(
+                onPressed: onPay,
+                style: FilledButton.styleFrom(
+                  backgroundColor: paid ? scheme.surfaceContainerHighest : ink,
+                  foregroundColor: paid ? scheme.onSurface : Colors.white,
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                  visualDensity: VisualDensity.compact,
                 ),
+                child: Text(paid ? 'Undo' : 'Mark paid',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
               ),
-              if (limit != null && limit > 0) ...[
-                const SizedBox(width: 8),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-                  Text('Limit',
-                      style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.8), fontSize: 10, fontWeight: FontWeight.w600)),
-                  Text(inrFull(limit),
-                      style: white.copyWith(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          height: 1.1,
-                          fontFeatures: const [FontFeature.tabularFigures()])),
-                ]),
-              ],
-            ]),
-            const SizedBox(height: 9),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              dayPill('Bill', billDay, card['next_bill']),
-              dayPill('Due', dueDay, card['next_due_date']),
-            ]),
-            if (hasCycle) ...[
-              const SizedBox(height: 9),
-              FreeDaysSplit(card: card, ink: ink),
-            ],
-            const SizedBox(height: 9),
-            Row(children: [
-              Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
-                  child: Text(
-                    paid
-                        ? '✓ Paid · Next bill ${dayMonth(card['next_bill'])}'
-                        : 'Pay by ${dayMonth(card['pay_by'] ?? card['next_due'])} · ${inDays(left)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: paid ? const Color(0xFF15803D) : dueColour(left),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ),
-              const Spacer(),
-              // Paid shows Undo: the phone has no payment-history sheet, so
-              // this is the only way back from a mis-tap.
-              if (onPay != null)
-                Material(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.5)),
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: onPay,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Text(paid ? 'Undo' : 'Mark paid',
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ),
-            ]),
-            if (card['estimated'] == true) ...[
-              const SizedBox(height: 6),
-              Text('Bill date not added, worked out as 20 days before due.',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 11)),
-            ],
           ]),
+          if (card['estimated'] == true) ...[
+            const SizedBox(height: 6),
+            Text('Bill date not added, worked out as 20 days before due.',
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11)),
+          ],
         ]),
       ),
     );

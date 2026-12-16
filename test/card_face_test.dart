@@ -1,11 +1,6 @@
-// The credit card face (design of 15 Dec 2026), and the hash that decides its
-// colour.
-//
-// THE COLOUR IS DERIVED FROM THE BANK NAME, not stored, so the same card is the
-// same colour on the laptop and the phone. That only holds if the two hashes
-// agree exactly — JavaScript's `(h * 31 + c) >>> 0` wraps at 32 bits while a
-// Dart int is 64 — and the seven colours are in the web app's order
-// (SKINS in frontend/src/screens/Cards.tsx).
+// The credit card face (option A, 16 Dec 2026) and its colours, which go by
+// the card's position in the list in the web app's order (SKINS in
+// frontend/src/screens/Cards.tsx).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,32 +33,14 @@ Future<void> _pump(WidgetTester tester, Widget child, {double w = 360, double sc
 }
 
 void main() {
-  group('gradientFor matches the web app byte for byte', () {
-    // bank -> index into the seven, per the JS implementation.
-    const expected = <String, int>{
-      'HDFC Bank': 1, 'ICICI Bank': 4, 'State Bank of India': 1, 'Axis Bank': 5,
-      'Kotak Mahindra': 1, 'Punjab National Bank': 2, 'Yes Bank': 0,
-      'IDFC First': 3, 'Other': 6, 'card': 5,
-    };
-    // The web's SKINS, in order: gradient from, to.
-    const gradients = <List<Color>>[
-      [Color(0xFF5B21B6), Color(0xFFA21CAF)],
-      [Color(0xFF1E3A8A), Color(0xFF0369A1)],
-      [Color(0xFF9F1239), Color(0xFFEA580C)],
-      [Color(0xFF115E59), Color(0xFF15803D)],
-      [Color(0xFF78350F), Color(0xFFB45309)],
-      [Color(0xFF334155), Color(0xFF0F172A)],
-      [Color(0xFF4338CA), Color(0xFF7C3AED)],
-    ];
-    expected.forEach((bank, index) {
-      test('$bank picks colour $index', () {
-        expect(gradientFor(bank), gradients[index],
-            reason: 'a mismatch means the card is one colour on the laptop and another on the phone');
-      });
-    });
-    test('an empty name falls back to "card"', () {
-      expect(gradientFor(''), gradients[5]);
-    });
+  test('colours go by position, in the web app order, and repeat after six', () {
+    expect(gradientAt(0), const [Color(0xFF6D28D9), Color(0xFFC026D3)]);
+    expect(gradientAt(1), const [Color(0xFF1E3A8A), Color(0xFF0284C7)]);
+    expect(inkAt(0), const Color(0xFF7C3AED));
+    expect(inkAt(1), const Color(0xFF2563EB));
+    expect(gradientAt(6), gradientAt(0));
+    final six = [for (var i = 0; i < 6; i++) inkAt(i)];
+    expect(six.toSet().length, 6, reason: 'two of the first six cards must never share a colour');
   });
 
   test('ordinal reads like a date', () {
@@ -85,29 +62,28 @@ void main() {
   });
 
   group('the card carries everything on its face', () {
-    testWidgets('limit, bill and due with next dates, free-days split, status', (tester) async {
+    testWidgets('serial, limit, bill and due days, free-days split, status', (tester) async {
       var paid = 0;
-      await _pump(tester, CardFace(card: _row, onPay: () => paid++));
+      await _pump(tester, CardFace(card: _row, index: 1, best: true, onPay: () => paid++));
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('Axis Ace'), findsOneWidget);
-      expect(find.text('₹1,20,000'), findsOneWidget);
-      expect(find.text('12th'), findsOneWidget);
-      expect(find.text('12 Jan'), findsOneWidget, reason: 'next bill');
-      expect(find.text('1st'), findsOneWidget);
-      expect(find.text('1 Jan'), findsOneWidget, reason: 'next due while unpaid');
-      expect(find.text('28'), findsOneWidget);
-      expect(find.text('20'), findsOneWidget);
-      expect(find.text('48'), findsOneWidget);
-      expect(find.text('Till bill'), findsOneWidget);
-      expect(find.text('Free days'), findsOneWidget);
-      expect(find.text('Pay by 1 Jan · In 17 days'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget, reason: 'serial number is index + 1');
+      expect(find.text('Axis Ace'), findsOneWidget);
+      expect(find.text('BEST TODAY'), findsOneWidget);
+      expect(find.text('Limit ₹1,20,000'), findsOneWidget);
+      expect(find.textContaining('Bill 12th'), findsOneWidget);
+      expect(find.textContaining('Due 1st'), findsOneWidget);
+      expect(find.text('Due in 17 days'), findsOneWidget);
+      expect(find.textContaining('till bill'), findsOneWidget);
+      expect(find.textContaining('free days'), findsOneWidget);
+      expect(find.textContaining('Pay by 1 Jan'), findsOneWidget);
       await tester.tap(find.text('Mark paid'));
       expect(paid, 1);
     });
 
     testWidgets('a paid card looks forward and offers Undo', (tester) async {
       await _pump(tester, CardFace(card: {..._row, 'paid': true, 'next_due_date': '2027-02-01'}, onPay: () {}));
-      expect(find.text('✓ Paid · Next bill 12 Jan'), findsOneWidget);
+      expect(find.text('✓ Paid'), findsOneWidget);
+      expect(find.textContaining('Next bill 12 Jan'), findsOneWidget);
       expect(find.text('Undo'), findsOneWidget);
     });
 
@@ -120,7 +96,7 @@ void main() {
     testWidgets('an older server row with no cycle still lays out', (tester) async {
       await _pump(tester, const CardFace(card: {'bank': 'HDFC', 'due_day': 5, 'days_until': 3, 'next_due': '2026-12-18'}));
       expect(tester.takeException(), isNull);
-      expect(find.text('Free days'), findsNothing);
+      expect(find.textContaining('free days'), findsNothing);
     });
 
     for (final (w, s) in [(320.0, 1.3), (412.0, 1.0)]) {
@@ -128,6 +104,7 @@ void main() {
         await _pump(tester, CardFace(
           card: {..._row, 'bank': 'Housing Development Finance Corporation Bank Limited',
             'credit_limit': 12500000, 'days_left': -6},
+          best: true,
           onPay: () {},
         ), w: w, scale: s);
         expect(tester.takeException(), isNull);

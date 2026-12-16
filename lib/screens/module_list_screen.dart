@@ -108,6 +108,9 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   bool get _hasCalendar => widget.spec.key == 'expenses';
 
   /// Cards and loans can be marked paid; the others have no such idea.
+  /// The card `/api/cards/overview` says to spend on today.
+  int? _bestCardId;
+
   bool get _payable => widget.spec.key == 'cards' || widget.spec.key == 'loans';
 
   /// Reminders and to-dos can be ticked off, and could not be from this app at
@@ -348,6 +351,9 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
           onOpen: (id) {
             final r = row(id);
             if (r != null) _openSheet(r);
+          },
+          onBest: (id) {
+            if (mounted && id != _bestCardId) setState(() => _bestCardId = id);
           },
         );
     }
@@ -833,6 +839,11 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                           padding: const EdgeInsets.only(bottom: 14),
                           child: CardFace(
                             card: r,
+                            // Serial number and colour by place in the
+                            // whole list, as on the web, so a search
+                            // does not renumber or recolour a card.
+                            index: _rows.indexWhere((x) => '${x['id']}' == '${r['id']}').clamp(0, 1 << 20),
+                            best: _bestCardId != null && '${r['id']}' == '$_bestCardId',
                             onTap: () => _openSheet(r),
                             onPay: () => _pay(r, paid: !paid),
                           ),

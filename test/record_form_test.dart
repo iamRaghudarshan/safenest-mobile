@@ -247,8 +247,9 @@ void main() {
     await tester.pump();
 
     expect(tester.takeException(), isNull, reason: 'a full card face overflowed');
-    // Unpaid and late, on the card itself (design of 15 Dec 2026).
-    expect(find.text('Pay by 12 Aug · 6 days late'), findsOneWidget);
+    // Unpaid and late, on the card itself (option A, 16 Dec 2026).
+    expect(find.text('6 days late'), findsOneWidget);
+    expect(find.textContaining('Pay by 12 Aug'), findsOneWidget);
     // The digits belong to the card, not to a label beside it.
     expect(find.textContaining('4242'), findsWidgets);
   });

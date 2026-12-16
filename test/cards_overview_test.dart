@@ -1,6 +1,5 @@
-// The top of the Credit Cards screen (design of 15 Dec 2026): Use today and
-// Pay next fit a small phone at large text, and Mark paid acts on the right
-// card. Rows are the shape `/api/cards` returns; use_today is the overview's.
+// The top of the Credit Cards screen (option A, 16 Dec 2026): the Use today
+// and Pay next tiles fit a small phone at large text and open the right card. Rows are the shape `/api/cards` returns; use_today is the overview's.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -65,20 +64,18 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('USE TODAY'), findsOneWidget);
-      expect(find.text('Days till bill'), findsOneWidget);
-      expect(find.text('Bill 12 Jan'), findsOneWidget);
-      expect(find.text('Due 1 Feb'), findsOneWidget);
+      expect(find.text('PAY NEXT'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('cards-use-today')), matching: find.text('48 free days')),
+          findsOneWidget);
+      // Pay next is the unpaid bill due soonest: Kotak, in 2 days.
+      expect(find.descendant(of: find.byKey(const ValueKey('cards-pay-next')), matching: find.text('Kotak League')),
+          findsOneWidget);
+      expect(find.text('17 Dec · in 2 days'), findsOneWidget);
       expect(find.textContaining('HDFC Millennia gives more (49 days)'), findsOneWidget);
-      // Pay next: unpaid only, soonest first.
-      final order = ['Kotak League', 'HDFC Millennia', 'Axis Ace']
-          .map((b) => tester.getTopLeft(find.descendant(
-              of: find.byKey(const ValueKey('cards-pay-next')), matching: find.text(b))).dy)
-          .toList();
-      expect(order, [...order]..sort());
-      expect(find.text('In 2 days'), findsOneWidget);
-      expect(find.text('✓ 1 other card already paid'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('cards-pay-3')));
-      expect(paid, [3], reason: 'Mark paid acts on the bill due first');
+      expect(find.text('YOUR CARDS'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('cards-pay-next')));
+      expect(opened, [3], reason: 'the tile opens the bill due first');
+      expect(paid, isEmpty);
     });
   }
 }
