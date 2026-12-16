@@ -54,7 +54,11 @@ import 'scan_screen.dart';
 import 'sheet_editor_screen.dart';
 
 class DocumentsScreen extends StatefulWidget {
-  const DocumentsScreen({super.key, this.debugListing});
+  const DocumentsScreen({super.key, this.debugListing, this.startWith});
+
+  /// A Home shortcut's first step, run once the screen is up: 'scan',
+  /// 'files' or 'photos' — so "Upload" opens the picker, not a list.
+  final String? startWith;
 
   /// A listing shaped like `GET /api/documents`, used instead of the network
   /// — for widget tests, which have no server.
@@ -130,6 +134,20 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       final v = p.getBool(_viewKey);
       if (v != null && mounted) setState(() => _grid = v);
     });
+    final first = widget.startWith;
+    if (first != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        switch (first) {
+          case 'scan':
+            _scan();
+          case 'files':
+            _uploadFiles();
+          case 'photos':
+            _uploadPhotos();
+        }
+      });
+    }
   }
 
   @override

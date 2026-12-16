@@ -28,6 +28,7 @@ import '../widgets/memory_hero.dart';
 import '../widgets/photo_tile.dart' show absoluteMedia;
 import '../widgets/aurora_header.dart';
 import '../widgets/widget_home.dart';
+import '../widgets/horizon_home.dart';
 import '../widgets/home_dash.dart';
 import 'backup_screen.dart';
 
@@ -209,11 +210,15 @@ String? vividWhen(DateTime? taken, DateTime now) {
 /// False: Home is the widget page (W1). True brings back Aurora Home.
 const kAuroraHome = false;
 
+/// True: Home is Horizon (16 Dec 2026). False falls back to the widget page.
+const kHorizonHome = true;
+
 class _VividHomeState extends State<VividHome> {
   VividHomeData _d = const VividHomeData();
   final _dash = GlobalKey<HomeDashState>();
   final _aurora = GlobalKey<AuroraHeaderState>();
   final _widgets = GlobalKey<WidgetHomeState>();
+  final _horizon = GlobalKey<HorizonHomeState>();
 
   @override
   void initState() {
@@ -491,6 +496,43 @@ extension on _VividHomeState {
     // iPhone-style widgets — Photos memory, Drive, licence, money, this
     // computer, storage, shortcuts. Aurora Home below stays for reference
     // behind [kAuroraHome] and is not reachable in the app.
+    // HORIZON HOME (canvas "SafeNest Home round 4", R2-2 + R3 merged,
+    // 16 Dec 2026): a time-of-day sky with the headline and search, then a
+    // light sheet of tiles, recent media, shortcuts, coming up and files.
+    if (kHorizonHome) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+        child: Scaffold(
+          backgroundColor: kHorizonPage,
+          body: RefreshIndicator(
+            onRefresh: () async {
+              await Future.wait([
+                _load(),
+                _horizon.currentState?.reload() ?? Future<void>.value(),
+              ]);
+            },
+            child: ListView(padding: EdgeInsets.zero, children: [
+              HorizonHome(
+                key: _horizon,
+                name: _d.name,
+                lastRun: _d.lastRun,
+                memoryTitle: _d.memory?.title,
+                memoryImage: _d.memory?.imageUrl,
+                photoTotal: _d.photos,
+                docTotal: _d.documents,
+                allowed: allowed,
+                onOpen: widget.onOpen,
+                onOpenPhotos: widget.onOpenPhotos,
+                onOpenFiles: widget.onOpenFiles,
+              ),
+              // Clear of the floating bar, which sits over the bottom of the page.
+              const SizedBox(height: 60),
+            ]),
+          ),
+        ),
+      );
+    }
+
     if (!kAuroraHome) {
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),

@@ -73,8 +73,13 @@ class ModuleListScreen extends StatefulWidget {
     this.embedded = false,
     this.initialRows,
     this.openId,
+    this.startNew = false,
   });
   final ModuleSpec spec;
+
+  /// Open the Add form as soon as the list has loaded — a Home shortcut such
+  /// as "Add spend" lands on the form, not on a list to find + in.
+  final bool startNew;
 
   /// A record to open as soon as the list has loaded — set when a search
   /// result is tapped, so the tap lands on the thing found and not on a list
@@ -302,6 +307,13 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
 
   /// Opens [widget.openId] once, after the first load that contains it.
   void _openTarget() {
+    if (widget.startNew && !_openedTarget && mounted) {
+      _openedTarget = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openSheet();
+      });
+      return;
+    }
     final id = widget.openId;
     if (id == null || _openedTarget || !mounted) return;
     _openedTarget = true;

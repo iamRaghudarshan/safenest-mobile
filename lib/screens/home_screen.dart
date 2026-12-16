@@ -23,6 +23,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../update.dart';
 import 'vivid_home.dart';
+import 'backup_screen.dart';
 import 'documents_screen.dart';
 import 'life_memory_screen.dart';
 import 'track_screen.dart';
@@ -340,6 +341,24 @@ class _HomeScreenState extends State<HomeScreen> {
       case 'track':
         await Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => coloured(const TrackScreen())));
+        if (mounted) setState(() => _refreshTick++);
+      // Home shortcuts that DO something rather than open a module.
+      case 'act:scan':
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => coloured(const DocumentsScreen(startWith: 'scan'))));
+        if (mounted) setState(() => _refreshTick++);
+      case 'act:upload':
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => coloured(const DocumentsScreen(startWith: 'files'))));
+        if (mounted) setState(() => _refreshTick++);
+      case 'act:backup':
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BackupScreen()));
+        if (mounted) setState(() => _refreshTick++);
+      case 'act:spend' || 'act:reminder' || 'act:todo':
+        final spec = moduleByKey(const {'act:spend': 'expenses', 'act:reminder': 'reminders', 'act:todo': 'todos'}[key]!);
+        if (spec == null) return;
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => ModuleColours(module: spec.key, child: ModuleListScreen(spec: spec, startNew: true))));
         if (mounted) setState(() => _refreshTick++);
       case 'search':
         // The Dashboard has had a search button since it was written and this

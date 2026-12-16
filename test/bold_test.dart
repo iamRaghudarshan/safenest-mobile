@@ -83,21 +83,21 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
 
-    // Widget Home (W1, 10 Dec 2026): search, Photos and Drive lead.
-    expect(find.byKey(const ValueKey('home-search')), findsOneWidget);
-    expect(find.byKey(const ValueKey('widget-photos')), findsOneWidget);
-    expect(find.byKey(const ValueKey('widget-drive')), findsOneWidget);
-    expect(find.text('12,480 photos'), findsOneWidget);
-    expect(find.text('Recent media'), findsNothing);
-    expect(find.byKey(const ValueKey('widget-money')), findsOneWidget);
-    expect(find.byKey(const ValueKey('widget-storage')), findsOneWidget);
+    // Horizon Home (16 Dec 2026): search, then Media, Files, Reminders and
+    // Due this week, then the shortcuts.
+    expect(find.byKey(const ValueKey('horizon-search')), findsOneWidget);
+    expect(find.byKey(const ValueKey('horizon-tile-media')), findsOneWidget);
+    expect(find.byKey(const ValueKey('horizon-tile-files')), findsOneWidget);
+    expect(find.byKey(const ValueKey('horizon-tile-reminders')), findsOneWidget);
+    expect(find.byKey(const ValueKey('horizon-tile-due')), findsOneWidget);
+    expect(find.textContaining('12,480 moments.'), findsOneWidget);
     Finder short(String t) => find.descendant(
-        of: find.byKey(const ValueKey('widget-shortcuts')), matching: find.text(t));
-    for (final a in ['Notes', 'Vault', 'To-dos', 'Reminders']) {
+        of: find.byKey(const ValueKey('horizon-shortcuts')), matching: find.text(t));
+    for (final a in ['Scan', 'Upload', 'Add spend', 'Notes', 'Back up', 'Cards', 'Vault']) {
       expect(short(a), findsOneWidget, reason: 'shortcut "$a"');
     }
 
-    await tester.tap(find.byKey(const ValueKey('home-search')));
+    await tester.tap(find.byKey(const ValueKey('horizon-search')));
     // The shortcuts sit below the fold.
     await tester.ensureVisible(short('Notes'));
     await tester.pump();
@@ -117,9 +117,12 @@ void main() {
     )));
     await tester.pump();
     Finder short(String t) => find.descendant(
-        of: find.byKey(const ValueKey('widget-shortcuts')), matching: find.text(t));
+        of: find.byKey(const ValueKey('horizon-shortcuts')), matching: find.text(t));
     expect(short('Notes'), findsOneWidget);
-    expect(short('To-dos'), findsNothing);
+    expect(short('Scan'), findsOneWidget);
+    expect(short('Back up'), findsOneWidget);
+    expect(short('Add spend'), findsNothing);
+    expect(short('Cards'), findsNothing);
     expect(short('Vault'), findsNothing);
   });
 
