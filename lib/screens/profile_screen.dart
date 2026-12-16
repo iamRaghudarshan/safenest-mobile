@@ -42,6 +42,7 @@ import '../customize.dart';
 import '../lock/app_lock.dart';
 import '../widgets/owned_controllers.dart';
 import 'app_lock_settings_screen.dart';
+import 'security_status_screen.dart';
 import 'two_step_settings_screen.dart';
 import '../widgets/home_shortcuts_sheet.dart';
 import '../dates.dart';
@@ -288,6 +289,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       case 'account':
         return [
           SettingsGroup(title: 'Sign-in', children: [
+            SettingsRow(
+              icon: Icons.verified_user_outlined,
+              tint: const Color(0xFF14A04A),
+              label: 'Security',
+              value: 'Your protections, and the audit',
+              onTap: () => push(const SecurityStatusScreen()),
+            ),
             SettingsRow(
               icon: Icons.edit_outlined,
               tint: kBrand,
