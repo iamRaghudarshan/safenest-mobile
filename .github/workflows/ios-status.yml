@@ -1,0 +1,28 @@
+# Ask Apple what happened to an upload: a green "UPLOAD SUCCEEDED" only means
+# the file arrived. Processing can still mark the build invalid (Apple emails
+# the reason) or leave it waiting, and from Windows there is no way to see
+# that. Run by hand with the Delivery UUID the release log prints.
+name: iOS build status
+
+on:
+  workflow_dispatch:
+    inputs:
+      delivery_id:
+        description: "Delivery UUID from the 'Send it to TestFlight' step"
+        required: true
+
+jobs:
+  status:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask App Store Connect
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          out=$(xcrun altool --build-status --delivery-id "${{ inputs.delivery_id }}" \
+            -u "$APPLE_ID" -p "$APPLE_APP_PASSWORD" --output-format json 2>&1) || true
+          echo "$out"
+          # One annotation, readable without a token.
+          echo "::notice::$(echo "$out" | tr '\n' ' ' | cut -c1-900)"
