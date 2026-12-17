@@ -61,7 +61,9 @@ const _writableFields = <String, List<String>>{
   // The last five: one bill's dates and the switch back to automatic
   // (cards.py EDIT_KEYS / cycle_auto, 17 Dec 2026).
   'cards': ['bank', 'last4', 'credit_limit', 'billing_day', 'due_date', 'statement_amount',
-    'cycle_auto', 'period_from', 'period_to', 'last_bill', 'pay_by'],
+    'cycle_auto', 'period_from', 'period_to', 'last_bill', 'pay_by',
+    // Bank, card type, valid thru (cards.py FIELDS, 17 Dec 2026).
+    'issuer_bank', 'network', 'expiry_month'],
   'loans': [
     'lender', 'loan_type', 'principal', 'interest_rate', 'emi',
     'tenure_months', 'outstanding', 'start_date', 'next_due_date', 'status',

@@ -98,6 +98,57 @@ void main() {
     expect(_note(t), contains('${q['grace_days']} days from statement to due date'));
   });
 
+  testWidgets('add: card name, bank search, card type, valid thru', (t) async {
+    await _tall(t);
+    await t.pumpWidget(_wrap(ModuleListScreen(spec: moduleByKey('cards')!, initialRows: const [])));
+    await t.pump();
+    await t.tap(find.byIcon(Icons.add));
+    await t.pumpAndSettle();
+
+    expect(find.text('Card name'), findsOneWidget);
+    expect(find.text('Bank'), findsOneWidget);
+    expect(find.text('Card type'), findsOneWidget);
+    expect(find.text('Valid thru'), findsOneWidget);
+    // No card type is chosen for you.
+    for (final n in ['RuPay', 'Visa', 'Mastercard']) {
+      expect(find.text(n), findsOneWidget);
+    }
+
+    // Bank: open, search, pick.
+    await t.tap(find.byKey(const ValueKey('search-pick')));
+    await t.pumpAndSettle();
+    expect(find.text('HDFC Bank'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('search-pick-query')), 'kot');
+    await t.pumpAndSettle();
+    expect(find.text('HDFC Bank'), findsNothing, reason: 'the list narrows as you type');
+    await t.tap(find.text('Kotak Mahindra Bank'));
+    await t.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const ValueKey('search-pick')), matching: find.text('Kotak Mahindra Bank')),
+        findsOneWidget);
+
+    // A bank not on the list can be typed.
+    await t.tap(find.byKey(const ValueKey('search-pick')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('search-pick-query')), 'OneCard');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Use "OneCard"'));
+    await t.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const ValueKey('search-pick')), matching: find.text('OneCard')),
+        findsOneWidget);
+
+    // Valid thru: a month without a year is not enough to save.
+    await t.enterText(find.widgetWithText(TextField, 'Card name'), 'Kotak League');
+    await _pickDay(t, 0, 10);
+    await _pickDay(t, 1, 30);
+    await t.tap(find.byKey(const ValueKey('expiry-month')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('08').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Add it'));
+    await t.pumpAndSettle();
+    expect(find.text('Pick both the month and the year it is valid thru'), findsOneWidget);
+  });
+
   testWidgets('edit: the saved bill dates are shown and editable', (t) async {
     await _tall(t);
     final p = cardCyclePreview(12, 1, DateTime.now());

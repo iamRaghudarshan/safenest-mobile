@@ -262,7 +262,8 @@ void main() {
     test('every card field the app offers exists on the server', () {
       const writable = ['bank', 'last4', 'credit_limit', 'billing_day', 'due_date', 'statement_amount',
         // One bill's dates (cards.py EDIT_KEYS) and the switch back to automatic.
-        'cycle_auto', 'period_from', 'period_to', 'last_bill', 'pay_by'];
+        'cycle_auto', 'period_from', 'period_to', 'last_bill', 'pay_by',
+        'issuer_bank', 'network', 'expiry_month'];
       final spec = moduleByKey('cards')!;
       for (final f in spec.fields) {
         expect(writable, contains(f.key),

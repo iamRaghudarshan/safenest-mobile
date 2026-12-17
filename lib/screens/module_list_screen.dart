@@ -42,6 +42,7 @@ import '../widgets/skeleton.dart';
 import '../widgets/sn_banner.dart';
 import '../widgets/sn_menu.dart';
 import '../widgets/sn_name_dialog.dart';
+import '../widgets/search_pick.dart';
 import '../widgets/sn_pickers.dart';
 import '../widgets/smart_tips.dart';
 import '../widgets/cards_overview.dart';
@@ -1249,9 +1250,17 @@ class _RecordSheetState extends State<_RecordSheet> {
       final current = e?[f.key];
       switch (f.kind) {
         case FieldKind.choice:
+          // A card's type is not known until picked: no default, or every
+          // card would quietly become the first type in the list.
           _values[f.key] =
               current?.toString() ??
-              (f.choices.isNotEmpty ? f.choices.first : null);
+              (f.choices.isNotEmpty && !_isCard ? f.choices.first : null);
+        case FieldKind.search:
+          _values[f.key] = (current == null || '$current'.isEmpty) ? null : '$current';
+        case FieldKind.expiry:
+          int? n(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+          _values['expiry_month'] = n(e?['expiry_month']);
+          _values['expiry_year'] = n(e?['expiry_year']);
         case FieldKind.master:
           // Never defaulted to the first item. Pre-selecting a category means
           // every expense saved without touching the field is filed under
@@ -1320,6 +1329,29 @@ class _RecordSheetState extends State<_RecordSheet> {
         continue;
       }
       switch (f.kind) {
+        case FieldKind.search:
+          // Sent empty on an edit so a removed choice is removed.
+          if (_values[f.key] != null) {
+            body[f.key] = _values[f.key];
+          } else if (_editing) {
+            body[f.key] = '';
+          }
+        case FieldKind.expiry:
+          final m = _values['expiry_month'], y = _values['expiry_year'];
+          if ((m == null) != (y == null)) {
+            setState(() => _error = 'Pick both the month and the year it is valid thru');
+            return;
+          }
+          if (m != null || _editing) {
+            body['expiry_month'] = m ?? '';
+            body['expiry_year'] = y ?? '';
+          }
+        case FieldKind.choice when _isCard:
+          if (_values[f.key] != null) {
+            body[f.key] = _values[f.key];
+          } else if (_editing) {
+            body[f.key] = '';
+          }
         case FieldKind.choice:
         case FieldKind.date:
         case FieldKind.master:
@@ -1494,7 +1526,8 @@ class _RecordSheetState extends State<_RecordSheet> {
                 label: prettyChoice(c),
                 selected: _values[f.key] == c,
                 onTap: () => setState(() {
-                  _values[f.key] = c;
+                  // A card's type can be taken off again (tap it twice).
+                  _values[f.key] = _isCard && _values[f.key] == c ? null : c;
                   _touch(f.key);
                 }),
               ),
@@ -1503,6 +1536,73 @@ class _RecordSheetState extends State<_RecordSheet> {
             Padding(
               padding: const EdgeInsets.only(top: 4, left: 2),
               child: Text(f.hint!, style: Theme.of(context).textTheme.bodySmall),
+            ),
+        ]);
+      case FieldKind.search:
+        final sv = _values[f.key] as String?;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          MoneyLabel(f.label),
+          SearchPickField(
+            value: sv,
+            options: f.choices,
+            title: 'Select ${f.label.toLowerCase()}',
+            tone: widget.tone,
+            onChanged: (v) => setState(() {
+              _values[f.key] = v;
+              _touch(f.key);
+            }),
+          ),
+        ]);
+      case FieldKind.expiry:
+        final now = DateTime.now().year;
+        final m = _values['expiry_month'] as int?, y = _values['expiry_year'] as int?;
+        final years = {?y, for (var i = 0; i <= 10; i++) now + i}.toList()..sort();
+        String? note;
+        if (m != null && y != null) {
+          final end = DateTime(y, m + 1, 0);
+          final t = DateTime.now();
+          final left = end.difference(DateTime(t.year, t.month, t.day)).inDays;
+          note = left < 0
+              ? 'This card has expired. Ask the bank for the renewed card.'
+              : left <= 60
+                  ? 'Expires in $left days. The bank usually sends a new card before then.'
+                  : null;
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          MoneyLabel(f.label),
+          Row(children: [
+            Expanded(
+              child: DropdownButtonFormField<int?>(
+                key: const ValueKey('expiry-month'),
+                initialValue: m,
+                decoration: const InputDecoration(hintText: 'MM', isDense: true),
+                items: [
+                  const DropdownMenuItem<int?>(value: null, child: Text('MM')),
+                  for (var i = 1; i <= 12; i++)
+                    DropdownMenuItem<int?>(value: i, child: Text(i.toString().padLeft(2, '0'))),
+                ],
+                onChanged: (v) => setState(() => _values['expiry_month'] = v),
+              ),
+            ),
+            const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('/')),
+            Expanded(
+              child: DropdownButtonFormField<int?>(
+                key: const ValueKey('expiry-year'),
+                initialValue: y,
+                decoration: const InputDecoration(hintText: 'YYYY', isDense: true),
+                items: [
+                  const DropdownMenuItem<int?>(value: null, child: Text('YYYY')),
+                  for (final yy in years) DropdownMenuItem<int?>(value: yy, child: Text('$yy')),
+                ],
+                onChanged: (v) => setState(() => _values['expiry_year'] = v),
+              ),
+            ),
+          ]),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 2),
+              child: Text(note,
+                  style: const TextStyle(fontSize: 12, color: Color(0xFFB45309), fontWeight: FontWeight.w600)),
             ),
         ]);
       case FieldKind.master:

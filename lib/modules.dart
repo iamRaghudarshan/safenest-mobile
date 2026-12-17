@@ -21,7 +21,24 @@ import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-enum FieldKind { text, number, money, date, time, note, choice, toggle, master, day }
+enum FieldKind { text, number, money, date, time, note, choice, toggle, master, day, search, expiry }
+
+/// Banks that issue credit cards in India, for the card's bank picker. The
+/// same list as the server's cards.ISSUERS and the web's ISSUERS; any other
+/// name can still be typed.
+const kCardIssuers = [
+  'HDFC Bank', 'ICICI Bank', 'SBI Card', 'Axis Bank', 'Kotak Mahindra Bank',
+  'American Express', 'IndusInd Bank', 'IDFC FIRST Bank', 'Yes Bank', 'RBL Bank',
+  'AU Small Finance Bank', 'Federal Bank', 'Standard Chartered', 'HSBC',
+  'Bank of Baroda (BOBCARD)', 'Punjab National Bank', 'Canara Bank',
+  'Union Bank of India', 'Bank of India', 'Indian Bank', 'Central Bank of India',
+  'IDBI Bank', 'Indian Overseas Bank', 'UCO Bank', 'Bank of Maharashtra',
+  'Punjab & Sind Bank', 'DBS Bank', 'South Indian Bank', 'Karur Vysya Bank',
+  'City Union Bank', 'Karnataka Bank', 'Tamilnad Mercantile Bank', 'Bandhan Bank',
+  'Equitas Small Finance Bank', 'Ujjivan Small Finance Bank', 'Jana Small Finance Bank',
+  'Utkarsh Small Finance Bank', 'Suryoday Small Finance Bank', 'SBM Bank India',
+  'Citibank', 'Dhanlaxmi Bank', 'J&K Bank', 'Saraswat Bank',
+];
 
 class ModuleField {
   const ModuleField(this.key, this.label, this.kind,
@@ -205,8 +222,15 @@ const kModules = <ModuleSpec>[
       // Nine banks are seeded per user, each with its brand colour. The web
       // app's card form never used them either; the list has been sitting
       // behind /api/masters unread.
-      ModuleField('bank', 'Bank', FieldKind.master,
-          required: true, masterType: 'bank'),
+      // `bank` holds the card's own NAME ("HDFC Swiggy"): every screen and
+      // alert reads it. The bank itself is issuer_bank, picked from a list.
+      ModuleField('bank', 'Card name', FieldKind.text,
+          required: true, hint: 'What you call it, e.g. HDFC Swiggy'),
+      ModuleField('issuer_bank', 'Bank', FieldKind.search, choices: kCardIssuers),
+      ModuleField('network', 'Card type', FieldKind.choice,
+          choices: ['RuPay', 'Visa', 'Mastercard', 'American Express', 'Diners Club']),
+      // Month and year together; saved as expiry_month and expiry_year.
+      ModuleField('expiry_month', 'Valid thru', FieldKind.expiry),
       ModuleField('last4', 'Last 4 digits', FieldKind.text),
       ModuleField('credit_limit', 'Limit', FieldKind.money),
       // Two different days on a real card: the statement (bill) is made on

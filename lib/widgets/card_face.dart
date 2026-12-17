@@ -366,6 +366,8 @@ class CardFace extends StatelessWidget {
         : num.tryParse('${card['credit_limit'] ?? ''}');
     final billDay = _int(card['bill_day']);
     final dueDay = _int(card['due_day']);
+    final issuer = '${card['issuer_bank'] ?? ''}';
+    final expiry = '${card['expiry'] ?? ''}';
     final left = _int(card['days_left']) ?? _int(card['days_until']) ?? 0;
     final hasCycle = card['free_days'] != null;
     const white = TextStyle(color: Colors.white);
@@ -429,6 +431,11 @@ class CardFace extends StatelessWidget {
           ),
           const Spacer(),
           if (best) Flexible(child: pill('BEST TODAY')),
+          if ('${card['network'] ?? ''}'.isNotEmpty) ...[
+            const SizedBox(width: 6),
+            Text('${card['network']}',
+                style: white.copyWith(fontSize: 12.5, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+          ],
         ]),
         const Spacer(),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -437,11 +444,20 @@ class CardFace extends StatelessWidget {
               Text('••••  ${last4.isEmpty ? '····' : last4}',
                   style: white.copyWith(
                       fontSize: 15, letterSpacing: 2, fontFeatures: const [FontFeature.tabularFigures()])),
-              if (limit != null && limit > 0)
-                Text('Limit ${inrFull(limit)}',
+              if (limit != null && limit > 0 || issuer.isNotEmpty || expiry.isNotEmpty)
+                Text(
+                    [
+                      if (issuer.isNotEmpty) issuer,
+                      if (expiry.isNotEmpty) '${card['expired'] == true ? 'Expired' : 'Thru'} $expiry',
+                      if (limit != null && limit > 0) 'Limit ${inrFull(limit)}',
+                    ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 11)),
+                    style: TextStyle(
+                        color: card['expired'] == true || card['expires_soon'] == true
+                            ? const Color(0xFFFDE68A)
+                            : Colors.white.withValues(alpha: 0.85),
+                        fontSize: 11)),
             ]),
           ),
           Text('Bill ${billDay == null ? '—' : ordinal(billDay)}\nDue ${dueDay == null ? '—' : ordinal(dueDay)}',
