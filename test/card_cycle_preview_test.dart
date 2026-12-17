@@ -34,6 +34,28 @@ void main() {
     expect(cardCyclePreview(15, 5, DateTime(2028, 2, 20))['grace_days'], 19);
   });
 
+  test('every week of 2024-2040, every statement day', () {
+    int monthLen(DateTime d) => DateTime.utc(d.year, d.month + 1, 0).day;
+    DateTime p(Object? s) => DateTime.parse('$s');
+    bool stmtOn(DateTime d, int bill) => d.day == (bill < monthLen(d) ? bill : monthLen(d));
+    for (var day = DateTime(2024, 1, 1); day.year <= 2040; day = DateTime(day.year, day.month, day.day + 7)) {
+      for (var bill = 1; bill <= 31; bill++) {
+        for (final due in const [1, 5, 18, 28, 31]) {
+          if (due == bill) continue;
+          final c = cardCyclePreview(bill, due, day);
+          final to = p(c['period_to']), from = p(c['period_from']), pay = p(c['pay_by']);
+          final today = DateTime.utc(day.year, day.month, day.day);
+          final why = '$day bill $bill due $due';
+          expect(stmtOn(to, bill) && !to.isAfter(today), isTrue, reason: why);
+          expect(stmtOn(from.subtract(const Duration(days: 1)), bill), isTrue, reason: why);
+          expect(c['cycle_days'] as int, inInclusiveRange(28, 31), reason: why);
+          expect(pay.day, due < monthLen(pay) ? due : monthLen(pay), reason: why);
+          expect(c['grace_days'] as int, inInclusiveRange(1, 31), reason: why);
+        }
+      }
+    }
+  });
+
   test('statement day itself closes the period', () {
     expect(cardCyclePreview(12, 1, DateTime(2026, 12, 12))['period_to'], '2026-12-12');
   });
