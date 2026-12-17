@@ -16,8 +16,10 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:photo_manager/photo_manager.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -37,6 +39,7 @@ import '../widgets/sn_banner.dart';
 import 'backup_screen.dart';
 import 'collections_home.dart';
 import 'gallery_screen.dart';
+import 'phone_photos_screen.dart';
 import 'library_tabs.dart';
 import 'cleanup_screen.dart';
 import 'trash_screen.dart';
@@ -77,8 +80,96 @@ class _PhotosHomeState extends State<PhotosHome> {
         context.read<Session>().api,
         ledger: context.read<OfflineStore>(),
       )..load();
+      _backup!.addListener(_afterRun);
       _loadBold();
+      _countPending();
     }
+  }
+
+  // ── Waiting to back up (17 Dec 2026: "show media files which are pending
+  // to upload as some indication in Media") ──────────────────────────────
+
+  BackupState? _lastState;
+
+  /// A run that just ended changes what is waiting: count again.
+  void _afterRun() {
+    final st = _backup?.progress.state;
+    final was = _lastState;
+    _lastState = st;
+    if ((was == BackupState.running || was == BackupState.scanning) &&
+        st != BackupState.running &&
+        st != BackupState.scanning) {
+      _countPending();
+    }
+  }
+
+  /// Counts what is only on this phone, but never asks for photo access just
+  /// to draw a strip: without it the strip simply does not show.
+  Future<void> _countPending() async {
+    final b = _backup;
+    if (b == null) return;
+    try {
+      final ps = await PhotoManager.getPermissionState(
+          requestOption: const PermissionRequestOption());
+      if (!ps.hasAccess) return;
+      await b.refreshTally();
+      if (mounted) setState(() {});
+    } catch (_) {
+      /* no strip; the Backup screen still has the full picture */
+    }
+  }
+
+  /// "12 waiting to back up", with the newest few as thumbnails, each
+  /// marked like the phone-photos grid. Tapping opens that list.
+  Widget _pendingStrip(BuildContext context, BackupTally t) {
+    final theme = Theme.of(context);
+    final n = t.notBackedUp;
+    final problems = t.problem.length + t.deleted.length;
+    final ids = t.notBackedUpIds.take(4).toList();
+    const ink = Color(0xFFC2410C);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      child: Material(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          key: const ValueKey('media-pending'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: () async {
+            await PhonePhotosScreen.open(context, _backup!, notBackedUpOnly: true);
+            _countPending();
+          },
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: ink.withValues(alpha: 0.35)),
+            ),
+            child: Row(children: [
+              const Icon(Icons.cloud_upload_outlined, color: ink),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('$n waiting to back up',
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, color: const Color(0xFF7C2D12))),
+                  Text(problems > 0 ? '$problems need a look · tap to see them' : 'Only on this phone · tap to see them',
+                      style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF9A3412))),
+                ]),
+              ),
+              for (final id in ids)
+                _PendingThumb(
+                    id: id,
+                    state: t.problem.contains(id)
+                        ? AssetBackupState.problem
+                        : t.deleted.contains(id)
+                            ? AssetBackupState.deletedOnComputer
+                            : AssetBackupState.waiting),
+              const Icon(Icons.chevron_right, color: ink),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 
   // ── Bold+ ──────────────────────────────────────────────────────────────
@@ -134,6 +225,7 @@ class _PhotosHomeState extends State<PhotosHome> {
     _selection.dispose();
     _search.dispose();
     _options.dispose();
+    _backup?.removeListener(_afterRun);
     _backup?.stop();
     _backup?.dispose();
     super.dispose();
@@ -542,7 +634,8 @@ class _PhotosHomeState extends State<PhotosHome> {
                 if (st != BackupState.running &&
                     st != BackupState.scanning &&
                     st != BackupState.failed) {
-                  return const SizedBox.shrink();
+                  final t = _backup!.tally;
+                  return t != null && t.notBackedUp > 0 ? _pendingStrip(context, t) : const SizedBox.shrink();
                 }
                 return _backupStrip(context, _backup!.progress);
               },
@@ -679,4 +772,51 @@ class _Badged extends StatelessWidget {
 /// Thrown from the progress callback when Cancel is pressed.
 class _Stop implements Exception {
   const _Stop();
+}
+
+
+/// One phone photo in the "waiting to back up" strip, with its mark in the
+/// corner as the phone-photos grid draws it.
+class _PendingThumb extends StatelessWidget {
+  const _PendingThumb({required this.id, required this.state});
+  final String id;
+  final AssetBackupState state;
+
+  // Kept, so the strip redrawing does not read the same thumbnails again.
+  static final _cache = <String, Future<Uint8List?>>{};
+  static Future<Uint8List?> _load(String id) => _cache.putIfAbsent(id, () async {
+        final a = await AssetEntity.fromId(id);
+        return a?.thumbnailDataWithSize(const ThumbnailSize.square(120));
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: SizedBox(
+        width: 34,
+        height: 34,
+        child: Stack(fit: StackFit.expand, children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(7),
+            child: FutureBuilder<Uint8List?>(
+              future: _load(id),
+              builder: (_, snap) => snap.data == null
+                  ? const ColoredBox(color: Color(0xFFFED7AA))
+                  : Image.memory(snap.data!, fit: BoxFit.cover, gaplessPlayback: true),
+            ),
+          ),
+          Positioned(
+            right: -2,
+            bottom: -2,
+            child: Container(
+              padding: const EdgeInsets.all(1.5),
+              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+              child: Icon(stateIcon(state), size: 11, color: stateColour(state)),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
 }
