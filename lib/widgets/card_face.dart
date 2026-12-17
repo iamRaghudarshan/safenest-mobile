@@ -160,6 +160,109 @@ class FreeDaysSplit extends StatelessWidget {
   }
 }
 
+/// The server's money.card_cycle, for the form's preview before saving.
+/// Dates in UTC so a day is always 24 hours. Keys match the API's.
+Map<String, dynamic> cardCyclePreview(int billDay, int dueDay, DateTime now) {
+  DateTime on(int y, int m, int d) {
+    final last = DateTime.utc(y, m + 1, 0).day;
+    return DateTime.utc(y, m, d < last ? d : last);
+  }
+
+  DateTime addM(DateTime t, int n, int d) => on(t.year, t.month + n, d);
+  int days(DateTime a, DateTime b) => b.difference(a).inDays;
+  String iso(DateTime t) => t.toIso8601String().substring(0, 10);
+  DateTime dueAfter(DateTime bill) {
+    final d = on(bill.year, bill.month, dueDay);
+    return d.isAfter(bill) ? d : addM(d, 1, dueDay);
+  }
+
+  final today = DateTime.utc(now.year, now.month, now.day);
+  var last = on(today.year, today.month, billDay);
+  if (last.isAfter(today)) last = addM(last, -1, billDay);
+  final from = addM(last, -1, billDay).add(const Duration(days: 1));
+  final due = dueAfter(last);
+  final next = addM(last, 1, billDay);
+  final nextDue = dueAfter(next);
+  return {
+    'last_bill': iso(last), 'period_from': iso(from), 'period_to': iso(last),
+    'cycle_days': days(from, last) + 1, 'pay_by': iso(due), 'grace_days': days(last, due),
+    'free_max': days(last.add(const Duration(days: 1)), nextDue), 'free_min': days(next, nextDue),
+  };
+}
+
+/// Under the card form's two days: what they mean on the calendar today.
+class CardCyclePreview extends StatelessWidget {
+  const CardCyclePreview({super.key, required this.billDay, required this.dueDay, required this.ink});
+  final int billDay;
+  final int dueDay;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) {
+    if (billDay == dueDay) {
+      return _hint(context, 'The bill date and the due date are usually about 20 days apart. Check your statement.');
+    }
+    final p = cardCyclePreview(billDay, dueDay, DateTime.now());
+    final grace = p['grace_days'] as int;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      BillPeriodStrip(card: p, ink: ink),
+      const SizedBox(height: 6),
+      Text('Interest-free: ${p['free_min']}–${p['free_max']} days, the most if you buy the day after the statement.',
+          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      if (grace < 15)
+        _hint(context, 'Only $grace days between statement and due date. Banks give at least 15 (usually 18–25). Check both dates.'),
+      if (grace > 30)
+        _hint(context, '$grace days between statement and due date is more than any bank gives. Check both dates.'),
+    ]);
+  }
+
+  Widget _hint(BuildContext context, String t) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(t, style: const TextStyle(fontSize: 12, color: Color(0xFFB45309), fontWeight: FontWeight.w600)),
+      );
+}
+
+/// The last statement as the bank prints it: statement date, the billing
+/// period it covers (day after the previous statement through the statement
+/// date, both counted) and the due date with the days between.
+class BillPeriodStrip extends StatelessWidget {
+  const BillPeriodStrip({super.key, required this.card, required this.ink});
+  final Map<String, dynamic> card;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final cycle = _int(card['cycle_days']);
+    final grace = _int(card['grace_days']);
+    Widget col(String label, String value, String? sub, {int flex = 10}) => Expanded(
+          flex: flex,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(label,
+                maxLines: 1,
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: scheme.onSurfaceVariant)),
+            Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 12.5, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
+            if (sub != null)
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant)),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(color: ink.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(9)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        col('STATEMENT', dayMonth(card['last_bill']), null, flex: 8),
+        col('BILL PERIOD', '${dayMonth(card['period_from'])} – ${dayMonth(card['period_to'])}',
+            cycle == null ? null : '$cycle days', flex: 13),
+        col('DUE', dayMonth(card['pay_by']), grace == null ? null : '$grace days after', flex: 9),
+      ]),
+    );
+  }
+}
+
 /// A highlighted date. White with the card's ink on a card; a tint of the
 /// module colour on the page.
 class DateChip extends StatelessWidget {
@@ -360,6 +463,10 @@ class CardFace extends StatelessWidget {
               op('='),
               part('${_int(card['free_days']) ?? '—'}', 'free days', sum: true),
             ]),
+          ],
+          if (card['period_from'] != null) ...[
+            const SizedBox(height: 8),
+            BillPeriodStrip(card: card, ink: ink),
           ],
           const SizedBox(height: 10),
           Row(children: [

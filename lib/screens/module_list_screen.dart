@@ -1348,6 +1348,14 @@ class _RecordSheetState extends State<_RecordSheet> {
             PlainWordChips(parsed: _parsed!, showTime: s.fields.any((x) => x.key == 'due_time')),
             const SizedBox(height: 12),
           ],
+          if (s.key == 'cards' && f.key == 'due_date' &&
+              _values['billing_day'] is int && _values['due_date'] is int) ...[
+            CardCyclePreview(
+                billDay: _values['billing_day'] as int,
+                dueDay: _values['due_date'] as int,
+                ink: widget.tone),
+            const SizedBox(height: 12),
+          ],
         ],
         if (_editing && s.key == 'loans' && '${widget.existing!['status'] ?? ''}' != 'closed') ...[
           PrepayPlanner(
