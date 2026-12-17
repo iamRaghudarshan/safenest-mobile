@@ -756,133 +756,192 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
 
   void _clearCardFilters() => setState(() => _cardFilter = CardFilter.none);
 
-  /// Bill chips with counts, then Bank / Card type / Valid thru pickers and
-  /// Group by bank, and "Showing 3 of 9" with Clear once anything is set.
+  /// A Filters button (with how many are set) that opens one sheet holding
+  /// every filter, Group by bank and Reset; what is set shows as removable
+  /// chips beside it, with Reset all. Search stays in the banner.
   Widget _cardFilterBar(ThemeData theme, int shown) {
     final f = _cardFilter;
     final cs = theme.colorScheme;
-    Widget picker(String key, String label, String value, String all, List<(String, String)> opts) {
-      final on = value.isNotEmpty;
-      return Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: InputChip(
-          key: ValueKey('cards-f-$key'),
-          label: Text(on ? opts.firstWhere((o) => o.$1 == value, orElse: () => (value, value)).$2.replaceAll(RegExp(r' \(\d+\)$'), '') : label),
-          selected: on,
-          showCheckmark: false,
-          avatar: on ? null : const Icon(Icons.arrow_drop_down, size: 18),
-          onDeleted: on
-              ? () => setState(() => _cardFilter = switch (key) {
-                    'bank' => f.copyWith(bank: ''),
-                    'network' => f.copyWith(network: ''),
-                    _ => f.copyWith(expiry: ''),
-                  })
-              : null,
-          onPressed: () async {
-            final v = await _pickOne(label, [('', all), ...opts], value);
-            if (v == null || !mounted) return;
-            setState(() => _cardFilter = switch (key) {
-                  'bank' => _cardFilter.copyWith(bank: v),
-                  'network' => _cardFilter.copyWith(network: v),
-                  _ => _cardFilter.copyWith(expiry: v),
-                });
-          },
-        ),
-      );
-    }
-
-    final banks = cardCounts(_rows, cardBank, kNoBank);
-    final nets = cardCounts(_rows, cardNetwork, kNoNetwork);
+    const pink = Color(0xFFDB2777);
+    String label(List<(String, String)> opts, String v) => opts.firstWhere((o) => o.$1 == v, orElse: () => (v, v)).$2;
+    final tags = <(String, CardFilter)>[
+      if (f.bill.isNotEmpty) (label(kBillFilters, f.bill), f.copyWith(bill: '')),
+      if (f.bank.isNotEmpty) (f.bank, f.copyWith(bank: '')),
+      if (f.network.isNotEmpty) (f.network, f.copyWith(network: '')),
+      if (f.expiry.isNotEmpty) (label(kExpiryFilters, f.expiry), f.copyWith(expiry: '')),
+    ];
+    final setCount = f.pickers;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 6, 0, 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (final (k, label) in kBillFilters)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Builder(builder: (_) {
-                    final n = k.isEmpty ? _rows.length : _rows.where((c) => cardBillIs(c, k)).length;
-                    final on = f.bill == k;
-                    final warn = k == 'overdue' && n > 0;
-                    return ChoiceChip(
-                      key: ValueKey('cards-bill-${k.isEmpty ? 'all' : k}'),
-                      label: Text('$label $n'),
-                      selected: on,
-                      showCheckmark: false,
-                      selectedColor: const Color(0xFFDB2777),
-                      labelStyle: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: on ? Colors.white : (warn ? const Color(0xFFDC2626) : cs.onSurfaceVariant),
-                      ),
-                      onSelected: (n == 0 && k.isNotEmpty && !on) ? null : (_) => setState(() => _cardFilter = f.copyWith(bill: k)),
-                    );
-                  }),
-                ),
-            ]),
-          ),
-          const SizedBox(height: 6),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              picker('bank', 'Bank', f.bank, 'All banks', [for (final (b, n) in banks) (b, '$b ($n)')]),
-              picker('network', 'Card type', f.network, 'All card types', [for (final (b, n) in nets) (b, '$b ($n)')]),
-              picker('expiry', 'Valid thru', f.expiry, 'Any validity', [
-                for (final (k, label) in kExpiryFilters.skip(1))
-                  (k, '$label (${_rows.where((c) => cardExpiryIs(c, k)).length})'),
-              ]),
-              Padding(
-                padding: const EdgeInsets.only(right: 14),
-                child: FilterChip(
-                  key: const ValueKey('cards-group'),
-                  label: const Text('Group by bank'),
-                  selected: _cardGroup,
-                  onSelected: _setCardGroup,
-                ),
-              ),
-            ]),
-          ),
-          if (_cardFiltering)
-            Padding(
-              padding: const EdgeInsets.only(top: 2, right: 14),
-              child: Row(children: [
-                Expanded(
-                  child: Text('Showing $shown of ${_rows.length} cards',
-                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                ),
-                if (_cardFilter.active)
-                  TextButton(key: const ValueKey('cards-clear'), onPressed: _clearCardFilters, child: const Text('Clear filters')),
-              ]),
+          OutlinedButton.icon(
+            key: const ValueKey('cards-filters'),
+            onPressed: _openCardFilters,
+            icon: const Icon(Icons.tune, size: 18),
+            label: Text(setCount > 0 ? 'Filters · $setCount' : 'Filters'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: setCount > 0 || _cardGroup ? pink : cs.onSurface,
+              side: BorderSide(color: setCount > 0 || _cardGroup ? pink : cs.outlineVariant),
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(fontWeight: FontWeight.w700),
             ),
+          ),
+          for (final (t, without) in tags)
+            InputChip(
+              key: ValueKey('cards-tag-$t'),
+              label: Text(t),
+              visualDensity: VisualDensity.compact,
+              onDeleted: () => setState(() => _cardFilter = without),
+              onPressed: _openCardFilters,
+            ),
+          if (_cardFiltering) ...[
+            Text('$shown of ${_rows.length}', style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            TextButton(
+              key: const ValueKey('cards-clear'),
+              onPressed: _clearCardFilters,
+              style: TextButton.styleFrom(foregroundColor: pink, visualDensity: VisualDensity.compact),
+              child: const Text('Reset all'),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  /// A short list to choose one from, ticked at the current value.
-  Future<String?> _pickOne(String title, List<(String, String)> opts, String current) => showModalBottomSheet<String>(
+  /// The Filters sheet: Bill, Bank, Card type, Valid thru as chips with
+  /// counts, Group by bank, then Reset and "Show N cards". Filters apply as
+  /// they are tapped, so the count on the button is always the truth.
+  Future<void> _openCardFilters() => showModalBottomSheet<void>(
         context: context,
+        isScrollControlled: true,
         showDragHandle: true,
-        builder: (ctx) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
+        builder: (ctx) => StatefulBuilder(builder: (ctx, redraw) {
+          final t = Theme.of(ctx);
+          final cs = t.colorScheme;
+          const pink = Color(0xFFDB2777);
+          void put(CardFilter v) {
+            setState(() => _cardFilter = v);
+            redraw(() {});
+          }
+
+          final f = _cardFilter;
+          Widget section(String title, String key, List<(String, String, int, bool)> opts, String value, CardFilter Function(String) apply) =>
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text(title, style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-              ),
-              for (final (v, label) in opts)
-                ListTile(
-                  title: Text(label),
-                  trailing: v == current ? const Icon(Icons.check) : null,
-                  onTap: () => Navigator.pop(ctx, v),
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title.toUpperCase(),
+                        style: t.textTheme.labelSmall?.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w800, color: cs.onSurfaceVariant)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (final (v, label, n, warn) in opts)
+                        ChoiceChip(
+                          key: ValueKey('cards-$key-${v.isEmpty ? 'all' : v}'),
+                          label: Text('$label  $n'),
+                          selected: value == v,
+                          showCheckmark: false,
+                          selectedColor: pink,
+                          labelStyle: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: value == v ? Colors.white : (warn && n > 0 ? const Color(0xFFDC2626) : cs.onSurface),
+                          ),
+                          onSelected: (v.isNotEmpty && n == 0 && value != v) ? null : (_) => put(apply(v)),
+                        ),
+                    ]),
+                  ],
                 ),
-            ],
-          ),
-        ),
+              );
+
+          int count(bool Function(Map<String, dynamic>) test) => _rows.where(test).length;
+          final shown = _shown.length;
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
+                    child: Row(children: [
+                      Expanded(child: Text('Filter cards', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
+                      TextButton(
+                        key: const ValueKey('cards-reset'),
+                        onPressed: f.pickers == 0 && !_cardGroup
+                            ? null
+                            : () {
+                                put(CardFilter(query: f.query));
+                                _setCardGroup(false);
+                                redraw(() {});
+                              },
+                        style: TextButton.styleFrom(foregroundColor: pink),
+                        child: const Text('Reset'),
+                      ),
+                    ]),
+                  ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                      children: [
+                        section('Bill', 'bill', [
+                          for (final (k, label) in kBillFilters)
+                            (k, label, k.isEmpty ? _rows.length : count((c) => cardBillIs(c, k)), k == 'overdue'),
+                        ], f.bill, (v) => f.copyWith(bill: v)),
+                        section('Bank', 'bank', [
+                          ('', 'All banks', _rows.length, false),
+                          for (final (b, n) in cardCounts(_rows, cardBank, kNoBank)) (b, b, n, false),
+                        ], f.bank, (v) => f.copyWith(bank: v)),
+                        section('Card type', 'network', [
+                          ('', 'All types', _rows.length, false),
+                          for (final (b, n) in cardCounts(_rows, cardNetwork, kNoNetwork)) (b, b, n, false),
+                        ], f.network, (v) => f.copyWith(network: v)),
+                        section('Valid thru', 'expiry', [
+                          ('', 'Any', _rows.length, false),
+                          for (final (k, label) in kExpiryFilters.skip(1))
+                            (k, k == 'none' ? 'Not entered' : label, count((c) => cardExpiryIs(c, k)), k == 'expired' || k == 'soon'),
+                        ], f.expiry, (v) => f.copyWith(expiry: v)),
+                        Material(
+                          color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(12),
+                          clipBehavior: Clip.antiAlias,
+                          child: SwitchListTile(
+                            key: const ValueKey('cards-group'),
+                            title: const Text('Group by bank', style: TextStyle(fontWeight: FontWeight.w700)),
+                            subtitle: const Text("Each bank's cards under its own heading"),
+                            value: _cardGroup,
+                            activeThumbColor: pink,
+                            onChanged: (v) {
+                              _setCardGroup(v);
+                              redraw(() {});
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                    child: Row(children: [
+                      Expanded(child: Text('$shown of ${_rows.length} cards', style: t.textTheme.bodySmall)),
+                      FilledButton(
+                        key: const ValueKey('cards-show'),
+                        style: FilledButton.styleFrom(backgroundColor: pink, minimumSize: const Size(0, 44)),
+                        onPressed: () => Navigator.pop(ctx),
+                        child: Text('Show $shown card${shown == 1 ? '' : 's'}'),
+                      ),
+                    ]),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
       );
 
   /// The list, its filters and its states — everything under the app bar.

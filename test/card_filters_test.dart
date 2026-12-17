@@ -67,43 +67,75 @@ void main() {
     });
   });
 
-  testWidgets('screen: bill chips, bank picker, group by bank, clear', (t) async {
-    t.view.physicalSize = const Size(480, 4000);
+  testWidgets('screen: Filters button, sheet, chips, group by bank, reset', (t) async {
+    t.view.physicalSize = const Size(480, 2000);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.reset);
     await t.pumpWidget(_wrap(ModuleListScreen(spec: moduleByKey('cards')!, initialRows: _cards)));
     await t.pumpAndSettle();
     expect(find.text('HDFC Swiggy'), findsOneWidget);
     expect(find.text('Old card'), findsOneWidget);
+    expect(find.text('Filters'), findsOneWidget);
 
+    Future<void> open() async {
+      await t.tap(find.byKey(const ValueKey('cards-filters')));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> close() async {
+      await t.tap(find.byKey(const ValueKey('cards-show')));
+      await t.pumpAndSettle();
+    }
+
+    await open();
+    expect(find.text('Filter cards'), findsOneWidget);
+    for (final h in ['BILL', 'BANK', 'CARD TYPE', 'VALID THRU']) {
+      expect(find.text(h), findsOneWidget);
+    }
     await t.tap(find.byKey(const ValueKey('cards-bill-overdue')));
     await t.pumpAndSettle();
+    expect(find.text('Show 1 card'), findsOneWidget);
+    await close();
     expect(find.text('HDFC Swiggy'), findsOneWidget);
     expect(find.text('Old card'), findsNothing);
-    expect(find.text('Showing 1 of 4 cards'), findsOneWidget);
+    expect(find.text('Filters · 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cards-tag-Overdue')), findsOneWidget);
 
-    await t.tap(find.byKey(const ValueKey('cards-clear')));
+    // The chip's × removes that one filter.
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('cards-tag-Overdue')), matching: find.byType(Icon)).last);
     await t.pumpAndSettle();
     expect(find.text('Old card'), findsOneWidget);
 
-    await t.tap(find.byKey(const ValueKey('cards-f-bank')));
+    await open();
+    await t.tap(find.byKey(const ValueKey('cards-bank-HDFC Bank')));
     await t.pumpAndSettle();
-    await t.tap(find.text('SBI Card (1)'));
+    await t.tap(find.byKey(const ValueKey('cards-network-RuPay')));
     await t.pumpAndSettle();
-    expect(find.text('SBI SimplyClick'), findsOneWidget);
+    await close();
+    expect(find.text('HDFC Tata Neu'), findsOneWidget);
     expect(find.text('HDFC Swiggy'), findsNothing);
+    expect(find.text('Filters · 2'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('cards-clear')));
     await t.pumpAndSettle();
+    expect(find.text('Old card'), findsOneWidget);
+    expect(find.text('Filters'), findsOneWidget);
 
-    await t.ensureVisible(find.byKey(const ValueKey('cards-group')));
-    await t.pumpAndSettle();
+    await open();
     await t.tap(find.byKey(const ValueKey('cards-group')));
     await t.pumpAndSettle();
+    await close();
     expect(find.byKey(const ValueKey('cards-group-HDFC Bank')), findsOneWidget);
     expect(find.byKey(const ValueKey('cards-group-$kNoBank')), findsOneWidget);
     final hdfc = t.getTopLeft(find.byKey(const ValueKey('cards-group-HDFC Bank'))).dy;
     final sbi = t.getTopLeft(find.byKey(const ValueKey('cards-group-SBI Card'))).dy;
     final tata = t.getTopLeft(find.text('HDFC Tata Neu')).dy;
     expect(hdfc < tata && tata < sbi, isTrue, reason: 'HDFC cards sit under the HDFC heading');
+
+    // Reset in the sheet clears filters and grouping.
+    await open();
+    await t.tap(find.byKey(const ValueKey('cards-reset')));
+    await t.pumpAndSettle();
+    await close();
+    expect(find.byKey(const ValueKey('cards-group-HDFC Bank')), findsNothing);
   });
 }
