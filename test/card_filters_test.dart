@@ -96,7 +96,7 @@ void main() {
 
     await open();
     expect(find.text('Filter cards'), findsOneWidget);
-    for (final h in ['BILL', 'BANK', 'CARD TYPE', 'VALID THRU']) {
+    for (final h in ['Sort by', 'Bill', 'Bank', 'Card type', 'Valid thru']) {
       expect(find.text(h), findsOneWidget);
     }
     await pick('bill', 'overdue');

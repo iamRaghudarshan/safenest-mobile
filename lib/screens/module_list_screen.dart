@@ -837,9 +837,20 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
               {required IconData icon, required Color ink, void Function(String)? pick}) {
             final on = value.isNotEmpty && key != 'order';
             final picked = opts.where((o) => o.$1 == value).firstOrNull ?? opts.first;
+            // Design "Filters button with dropdowns" (17 Dec 2026): a label
+            // with the filter's colour dot, its dropdown box under it.
             return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: PopupMenuButton<String>(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+               Padding(
+                padding: const EdgeInsets.only(left: 2, bottom: 5),
+                child: Row(children: [
+                  Container(width: 8, height: 8, decoration: BoxDecoration(color: ink, shape: BoxShape.circle)),
+                  const SizedBox(width: 7),
+                  Text(title, style: t.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+                ]),
+               ),
+               PopupMenuButton<String>(
                 key: ValueKey('cards-$key'),
                 position: PopupMenuPosition.under,
                 constraints: const BoxConstraints(minWidth: 260),
@@ -873,36 +884,27 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                 ],
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     color: on ? ink.withValues(alpha: 0.12) : cs.surfaceContainerHighest.withValues(alpha: 0.45),
                     border: Border.all(color: on ? ink : cs.outlineVariant, width: on ? 1.5 : 1),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(10)),
-                      child: Icon(icon, size: 18, color: Colors.white),
-                    ),
-                    const SizedBox(width: 12),
+                    Icon(icon, size: 18, color: on ? ink : cs.onSurfaceVariant),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(title.toUpperCase(),
-                            style: t.textTheme.labelSmall
-                                ?.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w800, color: on ? ink : cs.onSurfaceVariant)),
-                        const SizedBox(height: 2),
-                        Text(picked.$2,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
-                      ]),
+                      child: Text(picked.$2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, color: on ? ink : null)),
                     ),
                     Icon(Icons.keyboard_arrow_down_rounded, color: on ? ink : cs.onSurfaceVariant),
                   ]),
                 ),
-              ),
+               ),
+              ]),
             );
           }
 
@@ -928,7 +930,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                                 redraw(() {});
                               },
                         style: TextButton.styleFrom(foregroundColor: pink),
-                        child: const Text('Reset'),
+                        child: const Text('Reset all'),
                       ),
                     ]),
                   ),
@@ -937,7 +939,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                       shrinkWrap: true,
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                       children: [
-                        section('Sort', 'order', const [('due', 'Due soonest', -1, false), ('free', 'Most free days', -1, false)],
+                        section('Sort by', 'order', const [('due', 'Due soonest', -1, false), ('free', 'Most free days', -1, false)],
                             _cardOrder, (_) => f, icon: Icons.swap_vert_rounded, ink: const Color(0xFF2563EB), pick: (k) {
                           _setCardOrder(k);
                           redraw(() {});
