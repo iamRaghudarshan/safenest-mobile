@@ -6,6 +6,8 @@
 /// the same web view Sheets uses (SheetEditorScreen with kind 'doc').
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -62,6 +64,11 @@ class _DocsScreenState extends State<DocsScreen> {
   bool _loading = true;
   String? _error;
   final _q = TextEditingController();
+  // The server's answer for a search: it reads what is inside each file and
+  // forgives word order and typos. Until it answers, the title filter stands in.
+  List<Map<String, dynamic>>? _found;
+  String _foundFor = '';
+  Timer? _searchSoon;
   String _sort = 'edited';
   bool _grid = false;
   String _busy = '';
@@ -69,7 +76,13 @@ class _DocsScreenState extends State<DocsScreen> {
   @override
   void initState() {
     super.initState();
-    _q.addListener(() => setState(() {}));
+    _q.addListener(() {
+      setState(() {});
+      _searchSoon?.cancel();
+      if (widget.debugItems == null && _q.text.trim().isNotEmpty) {
+        _searchSoon = Timer(const Duration(milliseconds: 300), _search);
+      }
+    });
     if (widget.debugItems != null) {
       _items = widget.debugItems!;
       _loading = false;
@@ -132,8 +145,25 @@ class _DocsScreenState extends State<DocsScreen> {
 
   @override
   void dispose() {
+    _searchSoon?.cancel();
     _q.dispose();
     super.dispose();
+  }
+
+  Future<void> _search() async {
+    final needle = _q.text.trim();
+    if (needle.isEmpty) return;
+    try {
+      final d = await context.read<Session>().api.get('/api/docs', {'q': needle});
+      final list = (d is Map ? d['items'] : null) as List? ?? const [];
+      if (!mounted || _q.text.trim() != needle) return;
+      setState(() {
+        _found = [for (final x in list) Map<String, dynamic>.from(x as Map)];
+        _foundFor = needle.toLowerCase();
+      });
+    } catch (_) {
+      // An older server has no search here: the title filter still answers.
+    }
   }
 
   Future<void> _load() async {
@@ -246,7 +276,9 @@ class _DocsScreenState extends State<DocsScreen> {
     final shown = sortSheets(
         q.isEmpty
             ? _items
-            : [
+            : _found != null && _foundFor == q
+                ? _found!
+                : [
                 for (final d in _items)
                   if ('${d['title'] ?? ''}'.toLowerCase().contains(q)) d
               ],
