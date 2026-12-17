@@ -48,7 +48,8 @@ void main() {
     expect(find.byKey(const ValueKey('wallet-open-1')), findsOneWidget);
     expect(find.text('3 days late · 1 Jan'), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-strip-2')), findsOneWidget);
-    expect(find.byKey(const ValueKey('wallet-strip-1')), findsNothing, reason: 'the open card is not in the stack');
+    expect(find.byKey(const ValueKey('wallet-strip-1')), findsNothing, reason: 'the open card shows in full, not as a strip');
+    final y2 = t.getTopLeft(find.byKey(const ValueKey('wallet-strip-2'))).dy;
 
     await t.tap(find.byKey(const ValueKey('wallet-pay')));
     expect(payed?.$1['id'], 1);
@@ -58,6 +59,10 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('wallet-open-3')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-strip-1')), findsOneWidget);
+    expect(t.getTopLeft(find.byKey(const ValueKey('wallet-open-3'))).dy,
+        greaterThan(t.getTopLeft(find.byKey(const ValueKey('wallet-strip-2'))).dy),
+        reason: 'the card opens where it sits, below Beta, not at the top');
+    expect(y2, greaterThan(0));
     expect(find.text('Undo paid'), findsOneWidget, reason: 'a paid card offers Undo');
     expect(find.text('NEXT BILL'), findsOneWidget);
 
@@ -89,7 +94,8 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('Axis Bank · 1 card'), findsOneWidget, reason: 'the open Alpha is not counted in the stack');
+    expect(find.text('Axis Bank · 2 cards'), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallet-open-1')), findsOneWidget);
     expect(find.text('HDFC Bank · 1 card'), findsOneWidget);
   });
 }

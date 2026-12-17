@@ -1,9 +1,8 @@
-/// Credit cards as a wallet (design C, picked 17 Dec 2026): the OPEN card in
-/// full with its bill facts and Mark paid under it, and every other card
-/// stacked below showing only its top strip — name, card type, last four,
-/// pay-by and a status pill. Tapping a strip opens that card; tapping the
-/// open card edits it. The first card (most urgent in the chosen order) is
-/// open to begin with.
+/// Credit cards as a wallet (design C, picked 17 Dec 2026): one stack of
+/// cards, each showing its top strip — name, card type, last four and a
+/// status pill with the date. Tapping a card opens it IN PLACE, in full with
+/// its bill facts and Mark paid under it; tapping the open card edits it.
+/// The first card (most urgent in the chosen order) is open to begin with.
 library;
 
 import 'package:flutter/material.dart';
@@ -67,94 +66,109 @@ class CardWallet extends StatefulWidget {
 }
 
 class _CardWalletState extends State<CardWallet> {
+  /// The card opened by a tap. Null: the first card (most urgent) is open.
   String? _openId;
-  final _top = GlobalKey();
+  final _keys = <String, GlobalKey>{};
 
-  Map<String, dynamic> get _open {
+  GlobalKey _keyOf(String id) => _keys.putIfAbsent(id, GlobalKey.new);
+
+  String get _openNow {
     for (final r in widget.rows) {
-      if ('${r['id']}' == _openId) return r;
+      if ('${r['id']}' == _openId) return _openId!;
     }
-    return widget.rows.first;
+    return '${widget.rows.first['id']}';
   }
 
-  void _select(Map<String, dynamic> c) {
-    setState(() => _openId = '${c['id']}');
-    final ctx = _top.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
-    }
+  /// Opens a card WHERE IT IS (17 Dec 2026: "it should expand in the same
+  /// place"). The page only scrolls if the opened card would end up partly
+  /// off screen, and then only as far as needed.
+  void _open(Map<String, dynamic> c) {
+    final id = '${c['id']}';
+    setState(() => _openId = id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 240), () {
+        final ctx = _keys[id]?.currentContext;
+        if (ctx == null || !ctx.mounted) return;
+        Scrollable.ensureVisible(ctx,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      });
+    });
   }
+
+  /// One card in the stack: the open one in full with its facts; a closed
+  /// one shows its top strip and lets the next card overlap the rest of it,
+  /// unless it is the last of its stack.
+  Widget _item(Map<String, dynamic> c, {required bool last}) {
+    final id = '${c['id']}';
+    final open = id == _openNow;
+    return AnimatedSize(
+      key: _keyOf(id),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: open
+          ? Padding(
+              padding: EdgeInsets.only(top: 6, bottom: last ? 0 : 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _OpenFace(
+                    card: c,
+                    index: widget.colourIndex(c),
+                    best: widget.bestId != null && '${widget.bestId}' == id,
+                    onTap: () => widget.onEdit(c),
+                    onEdit: () => widget.onEdit(c),
+                  ),
+                  const SizedBox(height: 10),
+                  _Facts(card: c, onPay: widget.onPay),
+                ],
+              ),
+            )
+          : Align(
+              alignment: Alignment.topCenter,
+              heightFactor: last ? 1 : _peek / _strip,
+              child: SizedBox(
+                height: _strip,
+                child: _Strip(card: c, index: widget.colourIndex(c), onTap: () => _open(c)),
+              ),
+            ),
+    );
+  }
+
+  static const _peek = 62.0;
+  static const _strip = 112.0;
+
+  List<Widget> _stack(List<Map<String, dynamic>> rows) => [
+        for (var i = 0; i < rows.length; i++) _item(rows[i], last: i == rows.length - 1),
+      ];
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final open = _open;
-    final openId = '${open['id']}';
-    final label = t.textTheme.labelSmall?.copyWith(
-      fontWeight: FontWeight.w800,
-      letterSpacing: 0.8,
-      color: t.colorScheme.onSurfaceVariant,
-    );
-    final rest = widget.rows.where((r) => '${r['id']}' != openId).toList();
-    final restGroups = widget.groups
-        ?.map((g) => CardGroup(g.bank, g.rows.where((r) => '${r['id']}' != openId).toList()))
-        .where((g) => g.rows.isNotEmpty)
-        .toList();
-
     return Column(
-      key: _top,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(2, 4, 2, 8),
-          child: Row(children: [
-            Expanded(child: Text('OPEN CARD', style: label)),
-            TextButton.icon(
-              key: const ValueKey('wallet-edit'),
-              onPressed: () => widget.onEdit(open),
-              icon: const Icon(Icons.edit_outlined, size: 16),
-              label: const Text('Edit'),
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-            ),
-          ]),
+          padding: const EdgeInsets.fromLTRB(2, 4, 2, 6),
+          child: Text('Tap a card to open it · tap an open card to edit it',
+              style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
         ),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          child: KeyedSubtree(
-            key: ValueKey('open-$openId'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _OpenFace(
-                  card: open,
-                  index: widget.colourIndex(open),
-                  best: widget.bestId != null && '${widget.bestId}' == openId,
-                  onTap: () => widget.onEdit(open),
-                ),
-                const SizedBox(height: 10),
-                _Facts(card: open, onPay: widget.onPay),
-              ],
-            ),
-          ),
-        ),
-        if (rest.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          Padding(padding: const EdgeInsets.fromLTRB(2, 0, 2, 8), child: Text('TAP A CARD TO OPEN IT', style: label)),
-          if (restGroups == null)
-            _Stack(rows: rest, colourIndex: widget.colourIndex, onTap: _select)
-          else
-            for (final g in restGroups) ...[
-              Padding(
-                key: ValueKey('cards-group-${g.bank}'),
-                padding: const EdgeInsets.fromLTRB(2, 8, 2, 8),
-                child: Text(
-                  '${g.bank} · ${g.rows.length} card${g.rows.length == 1 ? '' : 's'}',
-                  style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-                ),
+        if (widget.groups == null)
+          ..._stack(widget.rows)
+        else
+          for (final g in widget.groups!) ...[
+            Padding(
+              key: ValueKey('cards-group-${g.bank}'),
+              padding: const EdgeInsets.fromLTRB(2, 12, 2, 6),
+              child: Text(
+                '${g.bank} · ${g.rows.length} card${g.rows.length == 1 ? '' : 's'}',
+                style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
               ),
-              _Stack(rows: g.rows, colourIndex: widget.colourIndex, onTap: _select),
-            ],
-        ],
+            ),
+            ..._stack(g.rows),
+          ],
       ],
     );
   }
@@ -163,11 +177,12 @@ class _CardWalletState extends State<CardWallet> {
 /// The open card: name and status, chip, masked number, bank and validity,
 /// card type. White on the card's gradient.
 class _OpenFace extends StatelessWidget {
-  const _OpenFace({required this.card, required this.index, required this.best, required this.onTap});
+  const _OpenFace({required this.card, required this.index, required this.best, required this.onTap, required this.onEdit});
   final Map<String, dynamic> card;
   final int index;
   final bool best;
   final VoidCallback onTap;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -216,6 +231,18 @@ class _OpenFace extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       _Pill(text: cardStatus(card), ink: cardStatusInk(card)),
+                      const SizedBox(width: 6),
+                      Material(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          key: const ValueKey('wallet-edit'),
+                          tooltip: 'Edit card',
+                          onPressed: onEdit,
+                          icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.white),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
                     ]),
                     if (best)
                       Padding(
@@ -345,34 +372,6 @@ class _Facts extends StatelessWidget {
                   ),
           ),
         ]),
-      ]),
-    );
-  }
-}
-
-/// The other cards, each showing its top strip; the last one shows whole.
-class _Stack extends StatelessWidget {
-  const _Stack({required this.rows, required this.colourIndex, required this.onTap});
-  final List<Map<String, dynamic>> rows;
-  final int Function(Map<String, dynamic>) colourIndex;
-  final void Function(Map<String, dynamic>) onTap;
-
-  static const _peek = 62.0;
-  static const _height = 112.0;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: _peek * (rows.length - 1) + _height,
-      child: Stack(children: [
-        for (var i = 0; i < rows.length; i++)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: _peek * i,
-            height: _height,
-            child: _Strip(card: rows[i], index: colourIndex(rows[i]), onTap: () => onTap(rows[i])),
-          ),
       ]),
     );
   }
