@@ -43,6 +43,7 @@ import '../widgets/sn_banner.dart';
 import '../widgets/sn_menu.dart';
 import '../widgets/sn_name_dialog.dart';
 import '../widgets/search_pick.dart';
+import '../card_filters.dart';
 import '../widgets/sn_pickers.dart';
 import '../widgets/smart_tips.dart';
 import '../widgets/cards_overview.dart';
@@ -146,6 +147,19 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
     SharedPreferences.getInstance().then((p) => p.setString('cards.order', v));
   }
 
+  /// Cards: bill / bank / card type / validity filters and group by bank.
+  /// The search box feeds [CardFilter.query]. Group by bank is kept between
+  /// visits; the filters are not, so a card is never hidden by last week's.
+  CardFilter _cardFilter = CardFilter.none;
+  bool _cardGroup = false;
+
+  void _setCardGroup(bool v) {
+    setState(() => _cardGroup = v);
+    SharedPreferences.getInstance().then((p) => p.setBool('cards.group', v));
+  }
+
+  bool get _cardFiltering => _filter.isNotEmpty || _cardFilter.active;
+
   bool get _payable => widget.spec.key == 'cards' || widget.spec.key == 'loans';
 
   /// Reminders and to-dos can be ticked off, and could not be from this app at
@@ -171,6 +185,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
       SharedPreferences.getInstance().then((p) {
         final v = p.getString('cards.order');
         if (mounted && (v == 'due' || v == 'free')) setState(() => _cardOrder = v!);
+        if (mounted && p.getBool('cards.group') == true) setState(() => _cardGroup = true);
       });
     }
     if (widget.initialRows != null) {
@@ -259,6 +274,9 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   }
 
   List<Map<String, dynamic>> get _shown {
+    if (widget.spec.key == 'cards') {
+      return filterCards(orderCardRows(_rows, _cardOrder), _cardFilter.copyWith(query: _filter));
+    }
     var out = _rows;
     if (_filter.isNotEmpty) {
       final q = _filter.toLowerCase();
@@ -366,7 +384,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
   /// A tip drawn from the records, above the list: which loan to pay off
   /// first, or which card to use today. Hidden while searching.
   Widget? get _tip {
-    if (_filter.isNotEmpty) return null;
+    if (_filter.isNotEmpty || _cardFilter.active) return null;
     final api = context.read<Session>().api;
     Future<Map<String, dynamic>> get(String path) async =>
         Map<String, dynamic>.from(await api.get(path) as Map);
@@ -695,8 +713,8 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
       stats: info.stats,
       // Search only once there is enough to search through; on a short list
       // the field is just height.
-      searchHint: 'Search ${s.label.toLowerCase()}',
-      onSearchChanged: _rows.length > 5 ? (v) => setState(() => _filter = v.trim()) : null,
+      searchHint: s.key == 'cards' ? 'Search name, bank or last 4 digits' : 'Search ${s.label.toLowerCase()}',
+      onSearchChanged: _rows.length > 5 || (s.key == 'cards' && _rows.length > 1) ? (v) => setState(() => _filter = v.trim()) : null,
     );
   }
 
@@ -736,11 +754,146 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
     );
   }
 
+  void _clearCardFilters() => setState(() => _cardFilter = CardFilter.none);
+
+  /// Bill chips with counts, then Bank / Card type / Valid thru pickers and
+  /// Group by bank, and "Showing 3 of 9" with Clear once anything is set.
+  Widget _cardFilterBar(ThemeData theme, int shown) {
+    final f = _cardFilter;
+    final cs = theme.colorScheme;
+    Widget picker(String key, String label, String value, String all, List<(String, String)> opts) {
+      final on = value.isNotEmpty;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: InputChip(
+          key: ValueKey('cards-f-$key'),
+          label: Text(on ? opts.firstWhere((o) => o.$1 == value, orElse: () => (value, value)).$2.replaceAll(RegExp(r' \(\d+\)$'), '') : label),
+          selected: on,
+          showCheckmark: false,
+          avatar: on ? null : const Icon(Icons.arrow_drop_down, size: 18),
+          onDeleted: on
+              ? () => setState(() => _cardFilter = switch (key) {
+                    'bank' => f.copyWith(bank: ''),
+                    'network' => f.copyWith(network: ''),
+                    _ => f.copyWith(expiry: ''),
+                  })
+              : null,
+          onPressed: () async {
+            final v = await _pickOne(label, [('', all), ...opts], value);
+            if (v == null || !mounted) return;
+            setState(() => _cardFilter = switch (key) {
+                  'bank' => _cardFilter.copyWith(bank: v),
+                  'network' => _cardFilter.copyWith(network: v),
+                  _ => _cardFilter.copyWith(expiry: v),
+                });
+          },
+        ),
+      );
+    }
+
+    final banks = cardCounts(_rows, cardBank, kNoBank);
+    final nets = cardCounts(_rows, cardNetwork, kNoNetwork);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 0, 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final (k, label) in kBillFilters)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Builder(builder: (_) {
+                    final n = k.isEmpty ? _rows.length : _rows.where((c) => cardBillIs(c, k)).length;
+                    final on = f.bill == k;
+                    final warn = k == 'overdue' && n > 0;
+                    return ChoiceChip(
+                      key: ValueKey('cards-bill-${k.isEmpty ? 'all' : k}'),
+                      label: Text('$label $n'),
+                      selected: on,
+                      showCheckmark: false,
+                      selectedColor: const Color(0xFFDB2777),
+                      labelStyle: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: on ? Colors.white : (warn ? const Color(0xFFDC2626) : cs.onSurfaceVariant),
+                      ),
+                      onSelected: (n == 0 && k.isNotEmpty && !on) ? null : (_) => setState(() => _cardFilter = f.copyWith(bill: k)),
+                    );
+                  }),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              picker('bank', 'Bank', f.bank, 'All banks', [for (final (b, n) in banks) (b, '$b ($n)')]),
+              picker('network', 'Card type', f.network, 'All card types', [for (final (b, n) in nets) (b, '$b ($n)')]),
+              picker('expiry', 'Valid thru', f.expiry, 'Any validity', [
+                for (final (k, label) in kExpiryFilters.skip(1))
+                  (k, '$label (${_rows.where((c) => cardExpiryIs(c, k)).length})'),
+              ]),
+              Padding(
+                padding: const EdgeInsets.only(right: 14),
+                child: FilterChip(
+                  key: const ValueKey('cards-group'),
+                  label: const Text('Group by bank'),
+                  selected: _cardGroup,
+                  onSelected: _setCardGroup,
+                ),
+              ),
+            ]),
+          ),
+          if (_cardFiltering)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 14),
+              child: Row(children: [
+                Expanded(
+                  child: Text('Showing $shown of ${_rows.length} cards',
+                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                ),
+                if (_cardFilter.active)
+                  TextButton(key: const ValueKey('cards-clear'), onPressed: _clearCardFilters, child: const Text('Clear filters')),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// A short list to choose one from, ticked at the current value.
+  Future<String?> _pickOne(String title, List<(String, String)> opts, String current) => showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(title, style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+              ),
+              for (final (v, label) in opts)
+                ListTile(
+                  title: Text(label),
+                  trailing: v == current ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.pop(ctx, v),
+                ),
+            ],
+          ),
+        ),
+      );
+
   /// The list, its filters and its states — everything under the app bar.
   Widget _body(BuildContext context) {
     final s = widget.spec;
     final theme = Theme.of(context);
     final rows = _shown;
+    // Cards grouped by bank: each bank's heading, then its cards.
+    final List<Object> items = s.key == 'cards' && _cardGroup
+        ? [for (final g in groupCardsByBank(rows)) ...[g, ...g.rows]]
+        : rows;
     return Column(
       children: [
         // Pending / Completed — two separate lists, defaulting to Pending. Only
@@ -797,6 +950,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
               ],
             ),
           ),
+        if (s.key == 'cards' && _rows.length > 1 && !_loading) _cardFilterBar(theme, rows.length),
         // Said out loud whenever this list did not come from the computer.
         // Silence here would present a week-old balance as today's, which is
         // worse than any error message.
@@ -831,6 +985,8 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                         : null,
                   ),
                 )
+              : rows.isEmpty && s.key == 'cards' && _cardFiltering
+              ? _NoCardsMatch(onClear: _clearCardFilters)
               : rows.isEmpty
               ? _Empty(
                   spec: s,
@@ -845,14 +1001,16 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                   // which means it needs edges.
                   child: ListView.builder(
                     padding: const EdgeInsets.fromLTRB(14, 4, 14, 96),
-                    itemCount: rows.length + (_tip == null ? 0 : 1),
+                    itemCount: items.length + (_tip == null ? 0 : 1),
                     itemBuilder: (ctx, i) {
                       final tip = _tip;
                       if (tip != null) {
                         if (i == 0) return tip;
                         i -= 1;
                       }
-                      final r = rows[i];
+                      final item = items[i];
+                      if (item is CardGroup) return _CardGroupHeader(group: item, money: _money);
+                      final r = item as Map<String, dynamic>;
                       final amount = s.amountField == null
                           ? ''
                           : _money(r[s.amountField]);
@@ -1896,4 +2054,53 @@ class _LoadError extends StatelessWidget {
       ],
     );
   }
+}
+
+
+/// A bank's heading when cards are grouped: name, cards, total limit, to pay.
+class _CardGroupHeader extends StatelessWidget {
+  const _CardGroupHeader({required this.group, required this.money});
+  final CardGroup group;
+  final String Function(dynamic) money;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final n = group.rows.length;
+    final line = [
+      '$n card${n == 1 ? '' : 's'}',
+      if (group.limit > 0) '${money(group.limit)} limit',
+      group.toPay > 0 ? '${group.toPay} to pay' : 'all paid',
+    ].join(' · ');
+    return Padding(
+      key: ValueKey('cards-group-${group.bank}'),
+      padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.end,
+        spacing: 8,
+        children: [
+          Text(group.bank, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+          Text(line, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Filters that leave no card: say so, and offer the way back.
+class _NoCardsMatch extends StatelessWidget {
+  const _NoCardsMatch({required this.onClear});
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.all(32),
+        children: [
+          const Icon(Icons.filter_alt_off_outlined, size: 40),
+          const SizedBox(height: 10),
+          const Text('No cards match these filters', textAlign: TextAlign.center),
+          const SizedBox(height: 6),
+          Center(child: TextButton(onPressed: onClear, child: const Text('Clear filters'))),
+        ],
+      );
 }
