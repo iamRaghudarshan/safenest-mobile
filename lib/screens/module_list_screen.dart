@@ -44,6 +44,7 @@ import '../widgets/sn_menu.dart';
 import '../widgets/sn_name_dialog.dart';
 import '../widgets/search_pick.dart';
 import '../card_filters.dart';
+import '../widgets/card_wallet.dart';
 import '../widgets/sn_pickers.dart';
 import '../widgets/smart_tips.dart';
 import '../widgets/cards_overview.dart';
@@ -888,6 +889,31 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                       shrinkWrap: true,
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                       children: [
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('SORT',
+                                style: t.textTheme.labelSmall
+                                    ?.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w800, color: cs.onSurfaceVariant)),
+                            const SizedBox(height: 8),
+                            Wrap(spacing: 6, children: [
+                              for (final (k, label) in const [('due', 'Due soonest'), ('free', 'Most free days')])
+                                ChoiceChip(
+                                  key: ValueKey('cards-order-$k'),
+                                  label: Text(label),
+                                  selected: _cardOrder == k,
+                                  showCheckmark: false,
+                                  selectedColor: pink,
+                                  labelStyle: TextStyle(
+                                      fontWeight: FontWeight.w600, color: _cardOrder == k ? Colors.white : cs.onSurface),
+                                  onSelected: (_) {
+                                    _setCardOrder(k);
+                                    redraw(() {});
+                                  },
+                                ),
+                            ]),
+                          ]),
+                        ),
                         section('Bill', 'bill', [
                           for (final (k, label) in kBillFilters)
                             (k, label, k.isEmpty ? _rows.length : count((c) => cardBillIs(c, k)), k == 'overdue'),
@@ -982,33 +1008,6 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
               ],
             ),
           ),
-        // Credit cards: Due soonest / Most free days, as on the web.
-        if (s.key == 'cards' && _rows.length > 1 && !_loading)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (final (k, label, c) in const [
-                  ('due', 'Due soonest', Color(0xFFEA580C)),
-                  ('free', 'Most free days', Color(0xFF2563EB)),
-                ])
-                  ChoiceChip(
-                    key: ValueKey('cards-order-$k'),
-                    label: Text(label),
-                    selected: _cardOrder == k,
-                    showCheckmark: false,
-                    selectedColor: c,
-                    labelStyle: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: _cardOrder == k ? Colors.white : theme.colorScheme.onSurfaceVariant,
-                    ),
-                    onSelected: (_) => _setCardOrder(k),
-                  ),
-              ],
-            ),
-          ),
         if (s.key == 'cards' && _rows.length > 1 && !_loading) _cardFilterBar(theme, rows.length),
         // Said out loud whenever this list did not come from the computer.
         // Silence here would present a week-old balance as today's, which is
@@ -1051,6 +1050,27 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                   spec: s,
                   filtered: _filter.isNotEmpty,
                   onAdd: () => _openSheet(),
+                )
+              : s.key == 'cards'
+              ? RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 96),
+                    children: [
+                      // Loads the best card to use today for the badge on
+                      // the open card; the wallet design shows no panel.
+                      if (_tip != null) Offstage(child: _tip),
+                      CardWallet(
+                        key: const ValueKey('card-wallet'),
+                        rows: rows,
+                        groups: _cardGroup ? groupCardsByBank(rows) : null,
+                        colourIndex: (r) => _rows.indexWhere((x) => '${x['id']}' == '${r['id']}').clamp(0, 1 << 20),
+                        bestId: _bestCardId,
+                        onEdit: (r) => _openSheet(r),
+                        onPay: (r, {required paid}) => _pay(r, paid: paid),
+                      ),
+                    ],
+                  ),
                 )
               : RefreshIndicator(
                   onRefresh: _load,

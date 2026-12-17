@@ -50,16 +50,23 @@ MoneyBannerInfo moduleBannerInfo(String moduleKey, List<Map<String, dynamic>> ro
             label: 'Unpaid', value: '$unpaid this month', tone: unpaid > 0 ? SnStatTone.warn : SnStatTone.good),
       ]);
     case 'cards':
-      bool dueSoon(Map<String, dynamic> c) {
-        if (_t(c['paid_this_month'])) return false;
-        final d = c['days_until'] ?? c['days'];
-        return d is num && d <= 7;
-      }
-      final soon = rows.where(dueSoon).length;
-      return MoneyBannerInfo(subtitle: 'Unpaid bills first', stats: [
+      // The cards endpoint sends `paid` and `days_left`. This read
+      // paid_this_month and days_until, which cards never carry, so it said
+      // "Due in 7 days 0" beside a card ten days late (fixed 17 Dec 2026).
+      bool paid(Map<String, dynamic> c) => _t(c['paid']) || (c['paid'] == null && _t(c['paid_this_month']));
+      final unpaid = rows.where((c) => !paid(c)).toList();
+      final late = unpaid.where((c) {
+        final d = c['days_left'] ?? c['days_until'];
+        return d is num && d < 0;
+      }).length;
+      return MoneyBannerInfo(subtitle: 'Most urgent first', stats: [
         SnBannerStat(label: 'Cards', value: '${rows.length}'),
         SnBannerStat(label: 'Total limit', value: moneyCompact(rows.fold<double>(0, (a, c) => a + _n(c['credit_limit'])))),
-        SnBannerStat(label: 'Due in 7 days', value: '$soon', tone: soon > 0 ? SnStatTone.warn : SnStatTone.good),
+        SnBannerStat(
+          label: 'To pay',
+          value: unpaid.isEmpty ? 'All paid' : late > 0 ? '${unpaid.length} · $late late' : '${unpaid.length}',
+          tone: unpaid.isEmpty ? SnStatTone.good : SnStatTone.warn,
+        ),
       ]);
     case 'insurance':
       final perYear = rows.fold<double>(0, (a, p) {
