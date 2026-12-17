@@ -190,6 +190,43 @@ Map<String, dynamic> cardCyclePreview(int billDay, int dueDay, DateTime now) {
   };
 }
 
+/// Under the card form's four dates: the period length, days to pay and
+/// interest-free range, and a warning when the dates look wrong.
+class CardDatesNote extends StatelessWidget {
+  const CardDatesNote({super.key, required this.from, required this.to, required this.statement,
+      required this.due, required this.billDay, required this.dueDay});
+  final String? from, to, statement, due;
+  final int billDay, dueDay;
+
+  @override
+  Widget build(BuildContext context) {
+    DateTime? p(String? s) => (s == null || s.length < 10) ? null : DateTime.tryParse(s.substring(0, 10));
+    final f = p(from), t = p(to), s = p(statement), d = p(due);
+    final soft = TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant);
+    const warn = TextStyle(fontSize: 12, color: Color(0xFFB45309), fontWeight: FontWeight.w600);
+    if (f == null || t == null || s == null || d == null) {
+      return const Text('Fill in all four dates.', style: warn);
+    }
+    if (f.isAfter(t) || t.isAfter(s) || !s.isBefore(d)) {
+      return const Text('Dates must run: period from, period to, statement date, then due date.', style: warn);
+    }
+    final period = t.difference(f).inDays + 1, grace = d.difference(s).inDays;
+    final auto = cardCyclePreview(billDay, dueDay, DateTime.now());
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text('$period days in the period · $grace days from statement to due date · '
+          'interest-free ${auto['free_min']}–${auto['free_max']} days', style: soft),
+      if (grace < 15)
+        const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text('Banks give at least 15 days to pay (usually 18–25). Check the dates.', style: warn)),
+      if (grace > 30 || period > 35 || period < 25)
+        const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text('That is unusual for one bill. Check the dates on your statement.', style: warn)),
+    ]);
+  }
+}
+
 /// Under the card form's two days: what they mean on the calendar today.
 class CardCyclePreview extends StatelessWidget {
   const CardCyclePreview({super.key, required this.billDay, required this.dueDay, required this.ink});

@@ -218,13 +218,14 @@ const kModules = <ModuleSpec>[
       // The latest bill's dates, filled in from the card (worked out from
       // the two days). Change one only when the statement shows a different
       // date; it applies to that bill alone (cards.py _apply_cycle_edit).
-      ModuleField('cycle_auto', 'Automatic bill dates', FieldKind.toggle,
-          editOnly: true,
-          hint: 'Turn on to undo dates you changed for this bill'),
-      ModuleField('period_from', 'Bill period from', FieldKind.date, editOnly: true),
-      ModuleField('period_to', 'Bill period to', FieldKind.date, editOnly: true),
-      ModuleField('last_bill', 'Statement date', FieldKind.date, editOnly: true),
-      ModuleField('pay_by', 'Payment due date (this bill)', FieldKind.date, editOnly: true),
+      // Shown on add and edit once both days are picked (module_list_screen
+      // _shown / _cardSync).
+      ModuleField('cycle_auto', 'Automatic dates', FieldKind.toggle,
+          hint: 'On: worked out from the two days. Turn on again to undo your changes.'),
+      ModuleField('period_from', 'Bill period from', FieldKind.date),
+      ModuleField('period_to', 'Bill period to', FieldKind.date),
+      ModuleField('last_bill', 'Statement date', FieldKind.date),
+      ModuleField('pay_by', 'Payment due date', FieldKind.date),
       ModuleField('statement_amount', "This month's bill", FieldKind.money),
     ],
   ),

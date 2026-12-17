@@ -1153,6 +1153,52 @@ class _RecordSheetState extends State<_RecordSheet> {
 
   void _touch(String key) => _touched.add(key);
 
+  /// A card's bill dates appear once both days are picked; anything else
+  /// marked edit-only only when editing.
+  bool _shown(ModuleField f) {
+    if (_isCard && (f.key == 'cycle_auto' || _cardDates.contains(f.key))) return _cardDaysSet;
+    return !f.editOnly || _editing;
+  }
+
+  /// A card's four bill dates, shown on add and edit alike.
+  static const _cardDates = ['period_from', 'period_to', 'last_bill', 'pay_by'];
+  bool get _isCard => widget.spec.key == 'cards';
+  bool get _cardDaysSet {
+    final b = _values['billing_day'], d = _values['due_date'];
+    return b is int && d is int && b != d;
+  }
+
+  /// Keeps a card's dates worked out from its two days until the owner
+  /// changes one of them by hand; switching Automatic back on recalculates.
+  void _cardSync(String key) {
+    if (!_isCard) return;
+    if (_cardDates.contains(key)) {
+      _values['cycle_auto'] = false;
+      return;
+    }
+    if (key == 'cycle_auto' && _values['cycle_auto'] != true) return;
+    if (key != 'cycle_auto' && _values['cycle_auto'] == false) return;
+    if (!_cardDaysSet) return;
+    final p = cardCyclePreview(_values['billing_day'] as int, _values['due_date'] as int, DateTime.now());
+    for (final k in _cardDates) {
+      _values[k] = p[k];
+    }
+    _values['cycle_auto'] = true;
+  }
+
+  /// Why these dates cannot be one bill, or null.
+  String? _cardDatesError() {
+    if (!_isCard || !_cardDaysSet) return null;
+    final d = {for (final k in _cardDates) k: parseDate('${_values[k] ?? ''}')};
+    if (d.values.any((v) => v == null)) return 'Fill in all four bill dates, or switch Automatic dates on';
+    if (!(!d['period_from']!.isAfter(d['period_to']!) &&
+        !d['period_to']!.isAfter(d['last_bill']!) &&
+        d['last_bill']!.isBefore(d['pay_by']!))) {
+      return 'Dates must run: period from, period to, statement date, then due date';
+    }
+    return null;
+  }
+
   void _titleChanged() {
     _parseT?.cancel();
     final text = _controllers['title']?.text.trim() ?? '';
@@ -1237,6 +1283,13 @@ class _RecordSheetState extends State<_RecordSheet> {
       }
       _controllers.putIfAbsent(f.key, () => TextEditingController());
     }
+    if (_isCard) {
+      // Automatic unless this bill's dates were changed on the server (older
+      // servers send no flag: automatic). A new card fills them once both
+      // days are picked.
+      _values['cycle_auto'] = e == null || e['cycle_auto'] != false;
+      if (e == null || e['period_from'] == null) _cardSync('billing_day');
+    }
     _initial.addAll(_values);
     if (_readsWords) _controllers['title']?.addListener(_titleChanged);
   }
@@ -1252,8 +1305,13 @@ class _RecordSheetState extends State<_RecordSheet> {
 
   Future<void> _save() async {
     final body = <String, dynamic>{};
+    final dateErr = _cardDatesError();
+    if (dateErr != null) {
+      setState(() => _error = dateErr);
+      return;
+    }
     for (final f in widget.spec.fields) {
-      if (f.editOnly && !_editing) continue;
+      if (!_shown(f)) continue;
       // A card's limit or bill amount emptied on an edit is sent empty, so
       // it clears; left out, the server kept the old value.
       if (_editing && widget.spec.key == 'cards' && f.kind == FieldKind.money &&
@@ -1349,23 +1407,31 @@ class _RecordSheetState extends State<_RecordSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final f in s.fields.where((f) => !f.editOnly || _editing)) ...[
+        for (final f in s.fields.where(_shown)) ...[
           if (s.key == 'cards' && f.key == 'cycle_auto') ...[
-            Text("Latest bill's dates",
+            Text(_editing ? "Latest bill's dates" : 'Bill dates',
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 2),
-            Text('Worked out from the bill day and due day. Change a date only when your statement shows a different one; it applies to this bill, and later bills stay automatic.',
+            Text('Worked out from the bill day and due day. Change any date if your statement shows a different one; it applies to this bill, and later bills stay automatic.',
                 style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
           ],
           _field(f),
+          if (s.key == 'cards' && f.key == 'pay_by') ...[
+            const SizedBox(height: 8),
+            CardDatesNote(
+              from: _values['period_from'] as String?, to: _values['period_to'] as String?,
+              statement: _values['last_bill'] as String?, due: _values['pay_by'] as String?,
+              billDay: _values['billing_day'] as int, dueDay: _values['due_date'] as int),
+          ],
           const SizedBox(height: 12),
           if (f.key == 'title' && _parsed != null) ...[
             PlainWordChips(parsed: _parsed!, showTime: s.fields.any((x) => x.key == 'due_time')),
             const SizedBox(height: 12),
           ],
-          if (s.key == 'cards' && f.key == 'due_date' && !_editing &&
-              _values['billing_day'] is int && _values['due_date'] is int) ...[
+          // Same day picked twice: say so (the dates need two different days).
+          if (s.key == 'cards' && f.key == 'due_date' &&
+              _values['billing_day'] is int && _values['billing_day'] == _values['due_date']) ...[
             CardCyclePreview(
                 billDay: _values['billing_day'] as int,
                 dueDay: _values['due_date'] as int,
@@ -1452,7 +1518,10 @@ class _RecordSheetState extends State<_RecordSheet> {
           title: Text(f.label),
           subtitle: f.hint == null ? null : Text(f.hint!),
           value: _values[f.key] == true,
-          onChanged: (v) => setState(() => _values[f.key] = v),
+          onChanged: (v) => setState(() {
+            _values[f.key] = v;
+            _cardSync(f.key);
+          }),
         );
       case FieldKind.time:
         // A set time can be taken back off (the field's ✕) — an alarm you
@@ -1497,6 +1566,7 @@ class _RecordSheetState extends State<_RecordSheet> {
             onPick: (v) => setState(() {
               _touch(f.key);
               _values[f.key] = v;
+              _cardSync(f.key);
             }),
           ),
         ]);
@@ -1515,6 +1585,7 @@ class _RecordSheetState extends State<_RecordSheet> {
           onChanged: (d) => setState(() {
             _touch(f.key);
             _values[f.key] = d == null ? null : wireDate(d);
+            _cardSync(f.key);
           }),
         );
       default:
