@@ -1253,6 +1253,14 @@ class _RecordSheetState extends State<_RecordSheet> {
   Future<void> _save() async {
     final body = <String, dynamic>{};
     for (final f in widget.spec.fields) {
+      if (f.editOnly && !_editing) continue;
+      // A card's limit or bill amount emptied on an edit is sent empty, so
+      // it clears; left out, the server kept the old value.
+      if (_editing && widget.spec.key == 'cards' && f.kind == FieldKind.money &&
+          _controllers[f.key]!.text.trim().isEmpty) {
+        body[f.key] = '';
+        continue;
+      }
       switch (f.kind) {
         case FieldKind.choice:
         case FieldKind.date:
@@ -1341,14 +1349,22 @@ class _RecordSheetState extends State<_RecordSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final f in s.fields) ...[
+        for (final f in s.fields.where((f) => !f.editOnly || _editing)) ...[
+          if (s.key == 'cards' && f.key == 'cycle_auto') ...[
+            Text("Latest bill's dates",
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text('Worked out from the bill day and due day. Change a date only when your statement shows a different one; it applies to this bill, and later bills stay automatic.',
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 8),
+          ],
           _field(f),
           const SizedBox(height: 12),
           if (f.key == 'title' && _parsed != null) ...[
             PlainWordChips(parsed: _parsed!, showTime: s.fields.any((x) => x.key == 'due_time')),
             const SizedBox(height: 12),
           ],
-          if (s.key == 'cards' && f.key == 'due_date' &&
+          if (s.key == 'cards' && f.key == 'due_date' && !_editing &&
               _values['billing_day'] is int && _values['due_date'] is int) ...[
             CardCyclePreview(
                 billDay: _values['billing_day'] as int,

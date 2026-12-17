@@ -29,8 +29,13 @@ class ModuleField {
       this.required = false,
       this.hint,
       this.masterType,
-      this.dayAsDate = false});
+      this.dayAsDate = false,
+      this.editOnly = false});
   final String key;
+
+  /// Shown only when editing a saved record (the card's bill dates exist
+  /// only once the card does).
+  final bool editOnly;
   final String label;
   final FieldKind kind;
 
@@ -210,6 +215,16 @@ const kModules = <ModuleSpec>[
           hint: 'The statement date on your bill'),
       ModuleField('due_date', 'Payment due date', FieldKind.day,
           dayAsDate: true),
+      // The latest bill's dates, filled in from the card (worked out from
+      // the two days). Change one only when the statement shows a different
+      // date; it applies to that bill alone (cards.py _apply_cycle_edit).
+      ModuleField('cycle_auto', 'Automatic bill dates', FieldKind.toggle,
+          editOnly: true,
+          hint: 'Turn on to undo dates you changed for this bill'),
+      ModuleField('period_from', 'Bill period from', FieldKind.date, editOnly: true),
+      ModuleField('period_to', 'Bill period to', FieldKind.date, editOnly: true),
+      ModuleField('last_bill', 'Statement date', FieldKind.date, editOnly: true),
+      ModuleField('pay_by', 'Payment due date (this bill)', FieldKind.date, editOnly: true),
       ModuleField('statement_amount', "This month's bill", FieldKind.money),
     ],
   ),

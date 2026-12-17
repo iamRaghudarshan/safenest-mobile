@@ -58,7 +58,10 @@ const _writableFields = <String, List<String>>{
     'notify_push', 'notify_email', 'is_done'
   ],
   'todos': ['title', 'priority', 'due_date', 'status', 'recurrence'],
-  'cards': ['bank', 'last4', 'credit_limit', 'billing_day', 'due_date', 'statement_amount'],
+  // The last five: one bill's dates and the switch back to automatic
+  // (cards.py EDIT_KEYS / cycle_auto, 17 Dec 2026).
+  'cards': ['bank', 'last4', 'credit_limit', 'billing_day', 'due_date', 'statement_amount',
+    'cycle_auto', 'period_from', 'period_to', 'last_bill', 'pay_by'],
   'loans': [
     'lender', 'loan_type', 'principal', 'interest_rate', 'emi',
     'tenure_months', 'outstanding', 'start_date', 'next_due_date', 'status',

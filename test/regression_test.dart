@@ -260,7 +260,9 @@ void main() {
     //
     // The client half worth pinning: the fields the phone offers are all real.
     test('every card field the app offers exists on the server', () {
-      const writable = ['bank', 'last4', 'credit_limit', 'billing_day', 'due_date', 'statement_amount'];
+      const writable = ['bank', 'last4', 'credit_limit', 'billing_day', 'due_date', 'statement_amount',
+        // One bill's dates (cards.py EDIT_KEYS) and the switch back to automatic.
+        'cycle_auto', 'period_from', 'period_to', 'last_bill', 'pay_by'];
       final spec = moduleByKey('cards')!;
       for (final f in spec.fields) {
         expect(writable, contains(f.key),
