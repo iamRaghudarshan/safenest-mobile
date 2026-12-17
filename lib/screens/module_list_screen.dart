@@ -834,55 +834,94 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
           // this dropdown should come"). A set dropdown fills with its colour.
           Widget section(String title, String key, List<(String, String, int, bool)> opts, String value,
               CardFilter Function(String) apply,
-              {required IconData icon, required Color ink, void Function(String)? pick}) {
+              {required IconData icon, required Color ink, void Function(String)? pick, String? search}) {
             final on = value.isNotEmpty && key != 'order';
-            final picked = opts.where((o) => o.$1 == value).firstOrNull ?? opts.first;
-            // Design "Filters button with dropdowns" (17 Dec 2026): a label
-            // with the filter's colour dot, its dropdown box under it.
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-               Padding(
-                padding: const EdgeInsets.only(left: 2, bottom: 5),
-                child: Row(children: [
-                  Container(width: 8, height: 8, decoration: BoxDecoration(color: ink, shape: BoxShape.circle)),
-                  const SizedBox(width: 7),
-                  Text(title, style: t.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
-                ]),
-               ),
-               PopupMenuButton<String>(
-                key: ValueKey('cards-$key'),
-                position: PopupMenuPosition.under,
-                constraints: const BoxConstraints(minWidth: 260),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                onSelected: (v) => pick != null ? pick(v) : put(apply(v)),
-                itemBuilder: (_) => [
-                  for (final (v, label, n, warn) in opts)
-                    PopupMenuItem<String>(
-                      key: ValueKey('cards-$key-${v.isEmpty ? 'all' : v}'),
-                      value: v,
-                      enabled: !(v.isNotEmpty && n == 0 && value != v && key != 'order'),
-                      child: Row(children: [
-                        Icon(value == v ? Icons.check_circle : Icons.circle_outlined,
-                            size: 18, color: value == v ? ink : cs.outline),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(label,
-                              style: TextStyle(
-                                  fontWeight: value == v ? FontWeight.w800 : FontWeight.w600,
-                                  color: warn && n > 0 ? const Color(0xFFDC2626) : null)),
-                        ),
-                        if (n >= 0)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                                color: ink.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
-                            child: Text('$n', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: ink)),
+            void choose(String v) => pick != null ? pick(v) : put(apply(v));
+            Widget option((String, String, int, bool) o) {
+              final (v, label, n, warn) = o;
+              return Row(children: [
+                Icon(value == v ? Icons.check_circle : Icons.circle_outlined, size: 18, color: value == v ? ink : cs.outline),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(label,
+                      style: TextStyle(
+                          fontWeight: value == v ? FontWeight.w800 : FontWeight.w600,
+                          color: warn && n > 0 ? const Color(0xFFDC2626) : null)),
+                ),
+                if (n >= 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(color: ink.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
+                    child: Text('$n', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: ink)),
+                  ),
+              ]);
+            }
+
+            // Bank (17 Dec 2026: "bank selection with search"): a list with a
+            // search box on top, since a wallet can hold many banks.
+            Future<void> searchPick() async {
+              var q = '';
+              final v = await showModalBottomSheet<String>(
+                context: ctx,
+                useRootNavigator: true,
+                isScrollControlled: true,
+                showDragHandle: true,
+                builder: (c) => StatefulBuilder(builder: (c, again) {
+                  final words = q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+                  final list = [for (final o in opts) if (o.$1.isEmpty || words.every(o.$2.toLowerCase().contains)) o];
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: MediaQuery.of(c).viewInsets.bottom),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.7),
+                      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          child: TextField(
+                            key: ValueKey('cards-$key-q'),
+                            autofocus: true,
+                            onChanged: (s) => again(() => q = s.trim()),
+                            decoration: InputDecoration(
+                              hintText: search,
+                              prefixIcon: Icon(Icons.search_rounded, color: ink),
+                              isDense: true,
+                              filled: true,
+                              fillColor: ink.withValues(alpha: 0.08),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                              focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: ink, width: 1.5)),
+                            ),
                           ),
+                        ),
+                        if (list.length == 1)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                            child: Text('No bank matches "$q"', style: t.textTheme.bodySmall),
+                          ),
+                        Flexible(
+                          child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(8, 0, 8, 12), children: [
+                            for (final o in list)
+                              Material(
+                                color: value == o.$1 ? ink.withValues(alpha: 0.10) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                                child: InkWell(
+                                  key: ValueKey('cards-$key-${o.$1.isEmpty ? 'all' : o.$1}'),
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: (o.$1.isNotEmpty && o.$3 == 0 && value != o.$1) ? null : () => Navigator.pop(c, o.$1),
+                                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12), child: option(o)),
+                                ),
+                              ),
+                          ]),
+                        ),
                       ]),
                     ),
-                ],
-                child: AnimatedContainer(
+                  );
+                }),
+              );
+              if (v != null) choose(v);
+            }
+
+            final picked = opts.where((o) => o.$1 == value).firstOrNull ?? opts.first;
+            final box = AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
                   height: 44,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -902,7 +941,44 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                     ),
                     Icon(Icons.keyboard_arrow_down_rounded, color: on ? ink : cs.onSurfaceVariant),
                   ]),
-                ),
+                );
+            // Design "Filters button with dropdowns" (17 Dec 2026): a label
+            // with the filter's colour dot, its dropdown box under it.
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+               Padding(
+                padding: const EdgeInsets.only(left: 2, bottom: 5),
+                child: Row(children: [
+                  Container(width: 8, height: 8, decoration: BoxDecoration(color: ink, shape: BoxShape.circle)),
+                  const SizedBox(width: 7),
+                  Text(title, style: t.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+                ]),
+               ),
+               if (search != null)
+                InkWell(
+                  key: ValueKey('cards-$key'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: searchPick,
+                  child: box,
+                )
+               else
+               PopupMenuButton<String>(
+                key: ValueKey('cards-$key'),
+                position: PopupMenuPosition.under,
+                constraints: const BoxConstraints(minWidth: 260),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                onSelected: choose,
+                itemBuilder: (_) => [
+                  for (final (v, label, n, warn) in opts)
+                    PopupMenuItem<String>(
+                      key: ValueKey('cards-$key-${v.isEmpty ? 'all' : v}'),
+                      value: v,
+                      enabled: !(v.isNotEmpty && n == 0 && value != v && key != 'order'),
+                      child: option((v, label, n, warn)),
+                    ),
+                ],
+                child: box,
                ),
               ]),
             );
@@ -951,7 +1027,7 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                         section('Bank', 'bank', [
                           ('', 'All banks', _rows.length, false),
                           for (final (b, n) in cardCounts(_rows, cardBank, kNoBank)) (b, b, n, false),
-                        ], f.bank, (v) => f.copyWith(bank: v), icon: Icons.account_balance_rounded, ink: const Color(0xFF4F46E5)),
+                        ], f.bank, (v) => f.copyWith(bank: v), search: 'Search bank', icon: Icons.account_balance_rounded, ink: const Color(0xFF4F46E5)),
                         section('Card type', 'network', [
                           ('', 'All types', _rows.length, false),
                           for (final (b, n) in cardCounts(_rows, cardNetwork, kNoNetwork)) (b, b, n, false),
