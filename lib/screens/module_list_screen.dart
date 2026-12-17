@@ -830,33 +830,81 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
           }
 
           final f = _cardFilter;
-          Widget section(String title, String key, List<(String, String, int, bool)> opts, String value, CardFilter Function(String) apply) =>
-              Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title.toUpperCase(),
-                        style: t.textTheme.labelSmall?.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w800, color: cs.onSurfaceVariant)),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 6, runSpacing: 6, children: [
-                      for (final (v, label, n, warn) in opts)
-                        ChoiceChip(
-                          key: ValueKey('cards-$key-${v.isEmpty ? 'all' : v}'),
-                          label: Text('$label  $n'),
-                          selected: value == v,
-                          showCheckmark: false,
-                          selectedColor: pink,
-                          labelStyle: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: value == v ? Colors.white : (warn && n > 0 ? const Color(0xFFDC2626) : cs.onSurface),
-                          ),
-                          onSelected: (v.isNotEmpty && n == 0 && value != v) ? null : (_) => put(apply(v)),
+          // One coloured dropdown per filter (17 Dec 2026: "inside filter all
+          // this dropdown should come"). A set dropdown fills with its colour.
+          Widget section(String title, String key, List<(String, String, int, bool)> opts, String value,
+              CardFilter Function(String) apply,
+              {required IconData icon, required Color ink, void Function(String)? pick}) {
+            final on = value.isNotEmpty && key != 'order';
+            final picked = opts.where((o) => o.$1 == value).firstOrNull ?? opts.first;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: PopupMenuButton<String>(
+                key: ValueKey('cards-$key'),
+                position: PopupMenuPosition.under,
+                constraints: const BoxConstraints(minWidth: 260),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                onSelected: (v) => pick != null ? pick(v) : put(apply(v)),
+                itemBuilder: (_) => [
+                  for (final (v, label, n, warn) in opts)
+                    PopupMenuItem<String>(
+                      key: ValueKey('cards-$key-${v.isEmpty ? 'all' : v}'),
+                      value: v,
+                      enabled: !(v.isNotEmpty && n == 0 && value != v && key != 'order'),
+                      child: Row(children: [
+                        Icon(value == v ? Icons.check_circle : Icons.circle_outlined,
+                            size: 18, color: value == v ? ink : cs.outline),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(label,
+                              style: TextStyle(
+                                  fontWeight: value == v ? FontWeight.w800 : FontWeight.w600,
+                                  color: warn && n > 0 ? const Color(0xFFDC2626) : null)),
                         ),
-                    ]),
-                  ],
+                        if (n >= 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                                color: ink.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
+                            child: Text('$n', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: ink)),
+                          ),
+                      ]),
+                    ),
+                ],
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+                  decoration: BoxDecoration(
+                    color: on ? ink.withValues(alpha: 0.12) : cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                    border: Border.all(color: on ? ink : cs.outlineVariant, width: on ? 1.5 : 1),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(10)),
+                      child: Icon(icon, size: 18, color: Colors.white),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(title.toUpperCase(),
+                            style: t.textTheme.labelSmall
+                                ?.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w800, color: on ? ink : cs.onSurfaceVariant)),
+                        const SizedBox(height: 2),
+                        Text(picked.$2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
+                      ]),
+                    ),
+                    Icon(Icons.keyboard_arrow_down_rounded, color: on ? ink : cs.onSurfaceVariant),
+                  ]),
                 ),
-              );
+              ),
+            );
+          }
 
           int count(bool Function(Map<String, dynamic>) test) => _rows.where(test).length;
           final shown = _shown.length;
@@ -889,48 +937,28 @@ class _ModuleListScreenState extends State<ModuleListScreen> {
                       shrinkWrap: true,
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text('SORT',
-                                style: t.textTheme.labelSmall
-                                    ?.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w800, color: cs.onSurfaceVariant)),
-                            const SizedBox(height: 8),
-                            Wrap(spacing: 6, children: [
-                              for (final (k, label) in const [('due', 'Due soonest'), ('free', 'Most free days')])
-                                ChoiceChip(
-                                  key: ValueKey('cards-order-$k'),
-                                  label: Text(label),
-                                  selected: _cardOrder == k,
-                                  showCheckmark: false,
-                                  selectedColor: pink,
-                                  labelStyle: TextStyle(
-                                      fontWeight: FontWeight.w600, color: _cardOrder == k ? Colors.white : cs.onSurface),
-                                  onSelected: (_) {
-                                    _setCardOrder(k);
-                                    redraw(() {});
-                                  },
-                                ),
-                            ]),
-                          ]),
-                        ),
+                        section('Sort', 'order', const [('due', 'Due soonest', -1, false), ('free', 'Most free days', -1, false)],
+                            _cardOrder, (_) => f, icon: Icons.swap_vert_rounded, ink: const Color(0xFF2563EB), pick: (k) {
+                          _setCardOrder(k);
+                          redraw(() {});
+                        }),
                         section('Bill', 'bill', [
                           for (final (k, label) in kBillFilters)
                             (k, label, k.isEmpty ? _rows.length : count((c) => cardBillIs(c, k)), k == 'overdue'),
-                        ], f.bill, (v) => f.copyWith(bill: v)),
+                        ], f.bill, (v) => f.copyWith(bill: v), icon: Icons.schedule_rounded, ink: const Color(0xFFDC2626)),
                         section('Bank', 'bank', [
                           ('', 'All banks', _rows.length, false),
                           for (final (b, n) in cardCounts(_rows, cardBank, kNoBank)) (b, b, n, false),
-                        ], f.bank, (v) => f.copyWith(bank: v)),
+                        ], f.bank, (v) => f.copyWith(bank: v), icon: Icons.account_balance_rounded, ink: const Color(0xFF4F46E5)),
                         section('Card type', 'network', [
                           ('', 'All types', _rows.length, false),
                           for (final (b, n) in cardCounts(_rows, cardNetwork, kNoNetwork)) (b, b, n, false),
-                        ], f.network, (v) => f.copyWith(network: v)),
+                        ], f.network, (v) => f.copyWith(network: v), icon: Icons.credit_card_rounded, ink: const Color(0xFF0D9488)),
                         section('Valid thru', 'expiry', [
                           ('', 'Any', _rows.length, false),
                           for (final (k, label) in kExpiryFilters.skip(1))
                             (k, k == 'none' ? 'Not entered' : label, count((c) => cardExpiryIs(c, k)), k == 'expired' || k == 'soon'),
-                        ], f.expiry, (v) => f.copyWith(expiry: v)),
+                        ], f.expiry, (v) => f.copyWith(expiry: v), icon: Icons.event_rounded, ink: const Color(0xFF9333EA)),
                         Material(
                           color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
                           borderRadius: BorderRadius.circular(12),

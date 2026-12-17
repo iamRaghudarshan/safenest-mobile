@@ -87,13 +87,19 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    Future<void> pick(String menu, String item) async {
+      await t.tap(find.byKey(ValueKey('cards-$menu')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(ValueKey('cards-$menu-$item')));
+      await t.pumpAndSettle();
+    }
+
     await open();
     expect(find.text('Filter cards'), findsOneWidget);
     for (final h in ['BILL', 'BANK', 'CARD TYPE', 'VALID THRU']) {
       expect(find.text(h), findsOneWidget);
     }
-    await t.tap(find.byKey(const ValueKey('cards-bill-overdue')));
-    await t.pumpAndSettle();
+    await pick('bill', 'overdue');
     expect(find.text('Show 1 card'), findsOneWidget);
     await close();
     expect(find.text('HDFC Swiggy'), findsOneWidget);
@@ -107,10 +113,8 @@ void main() {
     expect(find.text('Old card'), findsOneWidget);
 
     await open();
-    await t.tap(find.byKey(const ValueKey('cards-bank-HDFC Bank')));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('cards-network-RuPay')));
-    await t.pumpAndSettle();
+    await pick('bank', 'HDFC Bank');
+    await pick('network', 'RuPay');
     await close();
     expect(find.text('HDFC Tata Neu'), findsOneWidget);
     expect(find.text('HDFC Swiggy'), findsNothing);
