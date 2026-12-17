@@ -4,6 +4,7 @@
 ///   sky         a time-of-day sky with hills; greeting, bell, avatar, the
 ///               "N moments. All safe at home." headline and the search box
 ///   sheet       a light sheet that rides up over the sky, carrying:
+///     connection  Wi-Fi or internet, tap to choose (connection_card.dart)
 ///     tiles       Media, Files, Reminders, Due this week (2 × 2, colourful)
 ///     recent      the memory plus the newest photos as a mosaic
 ///     shortcuts   up to 8, any module or action, chosen in "Edit shortcuts"
@@ -20,6 +21,7 @@ import '../session.dart';
 import '../thumb_cache.dart';
 import 'aurora_bento.dart' show auroraMoney, dueWhen;
 import 'avatar.dart';
+import 'connection_card.dart';
 import 'files_kit.dart' show filesSize;
 import 'photo_tile.dart' show absoluteMedia;
 import 'widget_home.dart' show DayPart, dayPartOf, greetingOf;
@@ -476,6 +478,11 @@ class HorizonHomeState extends State<HorizonHome> {
                       BoxDecoration(color: const Color(0xFFCBD5E1), borderRadius: BorderRadius.circular(3))),
             ),
             const SizedBox(height: 10),
+            // How the phone reaches the computer: Wi-Fi (direct) or the
+            // internet, folded to one line, tap to choose. It was on the
+            // widget Home (11 Dec) and was lost when Horizon replaced it.
+            const ConnectionCard(),
+            const SizedBox(height: 12),
             for (final (i, w) in sheet.indexed) ...[
               if (i > 0) const SizedBox(height: 12),
               w,

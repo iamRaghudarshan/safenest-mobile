@@ -8,8 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:safenest/session.dart';
 import 'package:safenest/theme.dart';
 import 'package:safenest/widgets/horizon_home.dart';
 
@@ -131,6 +133,26 @@ void main() {
       });
     }
   }
+
+  // Lost once already: Horizon replaced the widget Home on 16 Dec and the
+  // Wi-Fi / internet switch went with it, unnoticed until a person asked.
+  testWidgets('signed in, Home shows the Wi-Fi / internet connection card', (tester) async {
+    tester.view.physicalSize = const Size(412, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final session = Session()..debugSignedIn('https://app.example.com', 'tok');
+    await tester.pumpWidget(ChangeNotifierProvider<Session>.value(
+      value: session,
+      child: _app(HorizonHome(name: 'R', debug: _debug)),
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('home-connection')), findsOneWidget);
+    expect(find.text('Connected through the internet'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-connection-head')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-connection-wifi')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-connection-internet')), findsOneWidget);
+  });
 
   testWidgets('shortcuts edited in the sheet change Home and are kept', (tester) async {
     tester.view.physicalSize = const Size(412, 2000);
