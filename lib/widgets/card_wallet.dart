@@ -14,15 +14,19 @@ import 'card_face.dart';
 int? _int(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
 String _s(dynamic v) => '${v ?? ''}'.trim();
 
-/// 'Paid', '10 days late', 'Due today', 'Due tomorrow', 'Due in 5 days'.
+/// 'Paid', '10 days late · 7 Dec', 'Due today · 17 Dec', 'Due tomorrow ·
+/// 18 Dec', 'Due in 5 days · 22 Dec': how long AND the date itself, so
+/// nobody has to count forward from today.
 String cardStatus(Map<String, dynamic> c) {
   if (cardPaid(c)) return 'Paid';
   final n = _int(c['days_left']);
   if (n == null) return 'No due date';
-  if (n < 0) return '${-n} day${n == -1 ? '' : 's'} late';
-  if (n == 0) return 'Due today';
-  if (n == 1) return 'Due tomorrow';
-  return 'Due in $n days';
+  final d = dayMonth(c['pay_by']);
+  final on = d == '—' ? '' : ' · $d';
+  if (n < 0) return '${-n} day${n == -1 ? '' : 's'} late$on';
+  if (n == 0) return 'Due today$on';
+  if (n == 1) return 'Due tomorrow$on';
+  return 'Due in $n days$on';
 }
 
 /// Late red, this week orange, later indigo, paid green.
@@ -389,7 +393,8 @@ class _Strip extends StatelessWidget {
     final paid = cardPaid(card);
     final sub = [
       [if (net.isNotEmpty) net, if (last4.isNotEmpty) '•• $last4'].join(' '),
-      paid ? 'next bill ${dayMonth(card['next_bill'])}' : 'pay by ${dayMonth(card['pay_by'])}',
+      // The pay-by date is in the status pill now; a paid card shows its next bill.
+      if (paid) 'next bill ${dayMonth(card['next_bill'])}',
     ].where((s) => s.isNotEmpty).join(' · ');
     return Material(
       key: ValueKey('wallet-strip-${card['id']}'),

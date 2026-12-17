@@ -254,7 +254,7 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'a full card face overflowed');
     // Unpaid and late, on the open card of the wallet (design C, 17 Dec
     // 2026), with its pay-by date in the facts under it.
-    expect(find.text('6 days late'), findsOneWidget);
+    expect(find.text('6 days late · 12 Aug'), findsOneWidget);
     expect(find.text('PAY BY'), findsOneWidget);
     expect(find.text('12 Aug'), findsOneWidget);
     // The digits belong to the card, not to a label beside it.

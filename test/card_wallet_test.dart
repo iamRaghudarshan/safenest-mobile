@@ -14,11 +14,12 @@ Map<String, dynamic> _c(int id, String name, {bool paid = false, int left = 10})
 void main() {
   test('status words and colours', () {
     expect(cardStatus(_c(1, 'a', paid: true)), 'Paid');
-    expect(cardStatus(_c(1, 'a', left: -1)), '1 day late');
-    expect(cardStatus(_c(1, 'a', left: -10)), '10 days late');
-    expect(cardStatus(_c(1, 'a', left: 0)), 'Due today');
-    expect(cardStatus(_c(1, 'a', left: 1)), 'Due tomorrow');
-    expect(cardStatus(_c(1, 'a', left: 5)), 'Due in 5 days');
+    expect(cardStatus(_c(1, 'a', left: -1)), '1 day late · 1 Jan');
+    expect(cardStatus(_c(1, 'a', left: -10)), '10 days late · 1 Jan');
+    expect(cardStatus(_c(1, 'a', left: 0)), 'Due today · 1 Jan');
+    expect(cardStatus(_c(1, 'a', left: 1)), 'Due tomorrow · 1 Jan');
+    expect(cardStatus(_c(1, 'a', left: 5)), 'Due in 5 days · 1 Jan');
+    expect(cardStatus({..._c(1, 'a', left: 5), 'pay_by': null}), 'Due in 5 days');
     expect(cardStatusInk(_c(1, 'a', left: -1)), const Color(0xFFB91C1C));
     expect(cardStatusInk(_c(1, 'a', left: 7)), const Color(0xFFC2410C));
     expect(cardStatusInk(_c(1, 'a', left: 8)), const Color(0xFF3730A3));
@@ -45,7 +46,7 @@ void main() {
       ),
     ));
     expect(find.byKey(const ValueKey('wallet-open-1')), findsOneWidget);
-    expect(find.text('3 days late'), findsOneWidget);
+    expect(find.text('3 days late · 1 Jan'), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-strip-2')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-strip-1')), findsNothing, reason: 'the open card is not in the stack');
 
