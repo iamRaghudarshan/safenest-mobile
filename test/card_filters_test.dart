@@ -33,6 +33,11 @@ Widget _wrap(Widget child) => ChangeNotifierProvider<Session>(
     );
 
 void main() {
+  test('card bank list takes the Masters banks it lacks, after its own', () {
+    final out = mergeChoices(['HDFC Bank', 'ICICI Bank'], ['slice', 'hdfc bank', ' ', 'Axis Bank', 'Slice']);
+    expect(out, ['HDFC Bank', 'ICICI Bank', 'Axis Bank', 'slice']);
+  });
+
   group('filters', () {
     test('bill', () {
       expect(_ids(filterCards(_cards, const CardFilter(bill: 'overdue'))), [1]);

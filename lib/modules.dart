@@ -226,7 +226,9 @@ const kModules = <ModuleSpec>[
       // alert reads it. The bank itself is issuer_bank, picked from a list.
       ModuleField('bank', 'Card name', FieldKind.text,
           required: true, hint: 'What you call it, e.g. HDFC Swiggy'),
-      ModuleField('issuer_bank', 'Bank', FieldKind.search, choices: kCardIssuers),
+      // The fixed list plus the person's own Banks list from Masters (18 Dec
+      // 2026: "Slice is added in master but not in the bank list").
+      ModuleField('issuer_bank', 'Bank', FieldKind.search, choices: kCardIssuers, masterType: 'bank'),
       ModuleField('network', 'Card type', FieldKind.choice,
           choices: ['RuPay', 'Visa', 'Mastercard', 'American Express', 'Diners Club']),
       // Month and year together; saved as expiry_month and expiry_year.

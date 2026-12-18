@@ -28,6 +28,7 @@ import '../offline/autosync.dart';
 import '../offline/notice.dart';
 import '../offline/records.dart';
 import '../offline/sync.dart';
+import '../masters.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets/bold_empty.dart';
@@ -1885,6 +1886,21 @@ class _RecordSheetState extends State<_RecordSheet> {
         final sv = _values[f.key] as String?;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           MoneyLabel(f.label),
+          if (f.masterType != null)
+            FutureBuilder<List<MasterItem>>(
+              future: context.read<Session>().masters.load(f.masterType!),
+              builder: (context, snap) => SearchPickField(
+                value: sv,
+                options: mergeChoices(f.choices, [for (final m in snap.data ?? const <MasterItem>[]) m.label]),
+                title: 'Select ${f.label.toLowerCase()}',
+                tone: widget.tone,
+                onChanged: (v) => setState(() {
+                  _values[f.key] = v;
+                  _touch(f.key);
+                }),
+              ),
+            )
+          else
           SearchPickField(
             value: sv,
             options: f.choices,
@@ -2288,4 +2304,19 @@ class _NoCardsMatch extends StatelessWidget {
           Center(child: TextButton(onPressed: onClear, child: const Text('Clear filters'))),
         ],
       );
+}
+
+
+/// A fixed list with the person's own entries added after it (A to Z):
+/// only those the list lacks, nothing twice, case ignored. The fixed list
+/// keeps its order, which is most-used first.
+List<String> mergeChoices(List<String> fixed, List<String> own) {
+  final seen = <String>{for (final c in fixed) c.trim().toLowerCase()};
+  final extra = <String>[];
+  for (final o in own) {
+    final t = o.trim();
+    if (t.isNotEmpty && seen.add(t.toLowerCase())) extra.add(t);
+  }
+  extra.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return [...fixed, ...extra];
 }
