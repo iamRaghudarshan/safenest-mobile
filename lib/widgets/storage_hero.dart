@@ -97,7 +97,7 @@ class StorageHero extends StatelessWidget {
                 end: Alignment.bottomRight,
                 colors: tight
                     ? [const Color(0xFFE05A3A), const Color(0xFFB02A12)]
-                    : [kBrand, const Color(0xFF1E36C9)],
+                    : [const Color(0xFF0D9488), kBrand], // teal to blue (Collections design B, 18 Dec 2026)
               ),
               boxShadow: [
                 BoxShadow(

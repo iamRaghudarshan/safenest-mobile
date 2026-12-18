@@ -53,13 +53,9 @@ class CollectionsHomeState extends State<CollectionsHome> {
 
   int _favourites = 0;
   int _screenshots = 0;
-  int _places = 0;
-  int _located = 0;
   int _trash = 0;
-  int _documents = 0;
   int _memories = 0;
   int _total = 0;
-  int _videos = 0;
   int _archived = 0;
 
   // ── WHAT IS ON THE COMPUTER ──────────────────────────────────────────
@@ -267,13 +263,9 @@ class CollectionsHomeState extends State<CollectionsHome> {
         _albums = listOf(r[1], 'albums');
         _favourites = intOf(r[2], 'total');
         _screenshots = intOf(r[3], 'total');
-        _places = intOf(r[4], 'total');
-        _located = intOf(r[4], 'located');
         _trash = ((r[5] as Map?)?['items'] as List? ?? const []).length;
-        _documents = intOf(r[6], 'total');
         _memories = intOf(r[7], 'total');
         _total = intOf(r[8], 'total');
-        _videos = intOf(r[9], 'total');
         _archived = intOf(r[10], 'total');
         _loading = false;
         _error = null;
@@ -385,7 +377,7 @@ class CollectionsHomeState extends State<CollectionsHome> {
             onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const StorageScreen())),
           ),
-          BackedUpGrid(items: _backedUp(context)),
+          _CountRail(items: _backedUp(context)),
 
           // Above the albums, because a suggestion is a thing to decide and
           // the sections below are things to browse. It draws nothing when
@@ -515,8 +507,6 @@ class CollectionsHomeState extends State<CollectionsHome> {
       _Header(
         title: 'Albums',
         note: _albums.isEmpty ? 'none yet' : '${_albums.length}',
-        onAdd: _createAlbum,
-        addLabel: 'New album',
         onSeeAll: _albums.isEmpty
             ? null
             : () => _open(Scaffold(
@@ -532,11 +522,13 @@ class CollectionsHomeState extends State<CollectionsHome> {
           // is the whole row and explains what the section is for. Once there
           // are albums it would be a cover-sized button sitting in front of
           // them, so the small "+" in the heading does that job instead.
-          itemCount: _albums.isEmpty ? 1 : _albums.length,
+          // Design B (18 Dec 2026): the New album tile always leads the row.
+          itemCount: _albums.length + 1,
           separatorBuilder: (_, _) => const SizedBox(width: 12),
           itemBuilder: (ctx, i) {
-            if (_albums.isEmpty) {
+            if (i == 0) {
               return InkWell(
+                key: const ValueKey('album-new'),
                 borderRadius: BorderRadius.circular(kRadius),
                 onTap: _createAlbum,
                 child: Container(
@@ -562,7 +554,7 @@ class CollectionsHomeState extends State<CollectionsHome> {
                 ),
               );
             }
-            final a = _albums[i];
+            final a = _albums[i - 1];
             final name = '${a['name'] ?? 'Album'}';
             return SizedBox(
               width: 118,
@@ -618,154 +610,95 @@ class CollectionsHomeState extends State<CollectionsHome> {
   // -------------------------------------------------------- collections ---
 
   Widget _collectionsSection() {
-    final tiles = <Widget>[
-      _Tile(
+    // Design B (18 Dec 2026): coloured lists. Videos, Places and Documents
+    // are in the count rail above, so they are not repeated here.
+    final collections = <_Item>[
+      _Item(
         icon: Icons.favorite,
         colour: const Color(0xFFE5484D),
         title: 'Favourites',
-        count: _favourites,
-        // The one tile that stays when empty. It is the only collection the
-        // owner fills by hand, so it has to be visible before there is
-        // anything in it or nobody learns it is there.
-        emptyNote: 'Tap the heart on a photo',
-        onTap: () => _open(const CollectionScreen(
-            title: 'Favourites', path: '/api/gallery?fav=1')),
+        // Stays when empty: it is the one collection filled by hand, so it
+        // has to be visible before anything is in it.
+        sub: _favourites == 0 ? 'Tap the heart on a photo' : _items(_favourites, 'photo'),
+        onTap: () => _open(const CollectionScreen(title: 'Favourites', path: '/api/gallery?fav=1')),
       ),
-      // Browsing by what is IN the photo. Beside Places rather than under
-      // search, because both answer "show me the ones that are about X" —
-      // and neither needs the word typed first.
-      _Tile(
+      _Item(
         icon: Icons.label_outline,
-        colour: const Color(0xFF7C5CFF),
+        colour: const Color(0xFF7C3AED),
         title: 'What is in them',
-        // count 0 makes the tile print its emptyNote, not the unit — so the
-        // subtitle goes there. Passing `unit` instead left it reading
-        // "Empty", which is both wrong and discouraging.
-        count: 0,
-        emptyNote: 'beach, chart, dog…',
+        sub: 'beach, chart, dog…',
         onTap: () => _open(const LabelsScreen()),
       ),
-      if (_located > 0)
-        _Tile(
-          icon: Icons.place,
-          colour: const Color(0xFF16A06A),
-          title: 'Places',
-          count: _places,
-          unit: _places == 1 ? 'place' : 'places',
-          onTap: () => _open(const PlacesScreen()),
-        ),
       if (_total > 0)
-        _Tile(
+        _Item(
           icon: Icons.schedule,
           colour: kBrand,
           title: 'Recently added',
-          count: _total,
-          // Newest BACKED UP, which is a different order from newest taken —
-          // the point of the tile is finding what just arrived from the phone.
-          onTap: () => _open(const CollectionScreen(
-              title: 'Recently added', path: '/api/gallery?sort=added')),
-        ),
-      if (_videos > 0)
-        _Tile(
-          icon: Icons.videocam_outlined,
-          colour: const Color(0xFFE2557A),
-          title: 'Videos',
-          count: _videos,
-          unit: _videos == 1 ? 'video' : 'videos',
-          onTap: () => _open(const CollectionScreen(
-              title: 'Videos', path: '/api/gallery?kind=videos')),
+          // Newest BACKED UP, not newest taken: finding what just arrived.
+          sub: _items(_total, 'photo'),
+          onTap: () => _open(const CollectionScreen(title: 'Recently added', path: '/api/gallery?sort=added')),
         ),
       if (_archived > 0)
-        _Tile(
+        _Item(
           icon: Icons.archive_outlined,
-          colour: const Color(0xFF6B7280),
+          colour: const Color(0xFF64748B),
           title: 'Archive',
-          count: _archived,
-          // Not a bin. Archived photos keep their albums, their faces and
-          // their search text — the only thing they stop doing is appearing
-          // in the main grid.
-          onTap: () => _open(const CollectionScreen(
-              title: 'Archive', path: '/api/gallery?archived=1')),
+          // Not a bin: archived photos keep albums, faces and search text;
+          // they only leave the main grid.
+          sub: _items(_archived, 'photo'),
+          onTap: () => _open(const CollectionScreen(title: 'Archive', path: '/api/gallery?archived=1')),
         ),
       if (_screenshots > 0)
-        _Tile(
+        _Item(
           icon: Icons.phone_iphone,
           colour: const Color(0xFF8B5CF6),
           title: 'Screenshots',
-          count: _screenshots,
-          onTap: () => _open(const CollectionScreen(
-              title: 'Screenshots', path: '/api/gallery?kind=screenshots')),
+          sub: _items(_screenshots, 'screenshot'),
+          onTap: () => _open(const CollectionScreen(title: 'Screenshots', path: '/api/gallery?kind=screenshots')),
         ),
       if (_memories > 0)
-        _Tile(
+        _Item(
           icon: Icons.auto_awesome,
-          colour: kWarn,
+          colour: const Color(0xFFF59E0B),
           title: 'On this day',
-          count: _memories,
-          onTap: () => _open(Scaffold(
-              appBar: AppBar(title: const Text('On this day')),
-              body: const MemoriesTab())),
+          sub: _items(_memories, 'memory', 'memories'),
+          onTap: () => _open(Scaffold(appBar: AppBar(title: const Text('On this day')), body: const MemoriesTab())),
         ),
-      _Tile(
-        icon: Icons.description_outlined,
-        colour: const Color(0xFF0EA5E9),
-        title: moduleName('documents'),
-        count: _documents,
-        unit: _documents == 1 ? 'document' : 'documents',
-        emptyNote: 'Scan or upload one',
-        onTap: () => _open(const DocumentsScreen()),
-      ),
-      _Tile(
-        icon: Icons.auto_delete_outlined,
-        colour: const Color(0xFFF59E0B),
+    ];
+    final tools = <_Item>[
+      _Item(
+        icon: Icons.cleaning_services_outlined,
+        colour: const Color(0xFFF97316),
         title: 'Free up space',
-        count: 0,
-        emptyNote: 'Duplicate & look-alike photos',
+        sub: 'Duplicate & look-alike photos',
         onTap: () => _open(const CleanupScreen()),
       ),
-      _Tile(
+      _Item(
         icon: Icons.delete_outline,
-        colour: const Color(0xFF6B7280),
+        colour: const Color(0xFF64748B),
         title: 'Recently deleted',
-        count: _trash,
-        emptyNote: 'Nothing waiting',
+        sub: _trash == 0 ? 'Nothing waiting' : '$_trash waiting',
         onTap: () => _open(const TrashScreen()),
       ),
     ];
-
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const _Header(title: 'Collections'),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: GridView.count(
-          crossAxisCount: 2,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 2.35,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          children: tiles,
-        ),
-      ),
+      _ItemList(items: collections),
+      const _Header(title: 'Tools'),
+      _ItemList(items: tools),
     ]);
   }
+
+  static String _items(int n, String one, [String? many]) =>
+      '$n ${n == 1 ? one : (many ?? '${one}s')}';
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.title, this.note, this.onSeeAll,
-      this.onAdd, this.addLabel, this.accent = false});
+  const _Header({required this.title, this.note, this.onSeeAll, this.accent = false});
   final String title;
   final String? note;
   final VoidCallback? onSeeAll;
 
-  /// A small "+" beside the heading, for the one thing this section makes.
-  ///
-  /// It lives here rather than in the row of covers below because a create
-  /// control the size of an album cover claims a slot the same size as a real
-  /// album, which makes the row read as one album more than there is — and on
-  /// a phone that slot is a third of what is on screen.
-  final VoidCallback? onAdd;
-  final String? addLabel;
   final bool accent;
 
   @override
@@ -792,18 +725,6 @@ class _Header extends StatelessWidget {
           ),
         ],
         const Spacer(),
-        if (onAdd != null)
-          // A 32pt tap target: small enough to read as a control rather than
-          // content, still within the 32-48pt range a thumb can hit.
-          IconButton(
-            onPressed: onAdd,
-            icon: const Icon(Icons.add, size: 20),
-            tooltip: addLabel ?? 'New',
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            color: kBrand,
-          ),
         if (onSeeAll != null)
           TextButton(onPressed: onSeeAll, child: const Text('See all')),
       ]),
@@ -811,70 +732,139 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _Tile extends StatelessWidget {
-  const _Tile({
-    required this.icon,
-    required this.colour,
-    required this.title,
-    required this.count,
-    required this.onTap,
-    this.unit,
-    this.emptyNote,
-  });
-
+/// One row in a coloured list: a solid colour icon, title, note, chevron.
+class _Item {
+  const _Item({required this.icon, required this.colour, required this.title, required this.sub, required this.onTap});
   final IconData icon;
   final Color colour;
   final String title;
-  final int count;
-  final String? unit;
-  final String? emptyNote;
+  final String sub;
   final VoidCallback onTap;
+}
+
+class _ItemList extends StatelessWidget {
+  const _ItemList({required this.items});
+  final List<_Item> items;
 
   @override
   Widget build(BuildContext context) {
-    final u = unit ?? (count == 1 ? 'photo' : 'photos');
-    final sub = count == 0 ? (emptyNote ?? 'Empty') : '$count $u';
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest
-          .withValues(alpha: 0.55),
-      borderRadius: BorderRadius.circular(kRadius),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(kRadius),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-          child: Row(children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                  color: colour.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(kRadiusSm)),
-              child: Icon(icon, size: 20, color: colour),
-            ),
-            const SizedBox(width: 10),
-            // Expanded, or the two lines of text push the Row past its width
-            // as soon as a count reaches three digits.
-            Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w800, fontSize: 13.5)),
-                    const SizedBox(height: 2),
-                    Text(sub,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall),
-                  ]),
-            ),
-          ]),
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Material(
+        color: cs.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
         ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) Divider(height: 1, indent: 60, color: cs.outlineVariant.withValues(alpha: 0.5)),
+            InkWell(
+              key: ValueKey('coll-${items[i].title}'),
+              onTap: items[i].onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                child: Row(children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: items[i].colour,
+                      borderRadius: BorderRadius.circular(11),
+                      boxShadow: [
+                        BoxShadow(color: items[i].colour.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 3)),
+                      ],
+                    ),
+                    child: Icon(items[i].icon, size: 19, color: Colors.white),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(items[i].title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                      const SizedBox(height: 1),
+                      Text(items[i].sub,
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall),
+                    ]),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                ]),
+              ),
+            ),
+          ],
+        ]),
       ),
     );
+  }
+}
+
+/// What is backed up, as a sideways row of colourful cards (design B).
+class _CountRail extends StatelessWidget {
+  const _CountRail({required this.items});
+  final List<BackedUp> items;
+
+  static Color _darker(Color c) {
+    final h = HSLColor.fromColor(c);
+    return h.withLightness((h.lightness - 0.16).clamp(0.0, 1.0)).toColor();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 112,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final it = items[i];
+          return Material(
+            key: ValueKey('rail-${it.key}'),
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: Ink(
+              width: 100,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [it.colour, _darker(it.colour)],
+                ),
+              ),
+              child: InkWell(
+                onTap: it.onTap,
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(it.icon, color: Colors.white, size: 22),
+                    const Spacer(),
+                    Text(it.label,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                    Text(it.count == null ? '…' : _fmt(it.count!),
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 11.5)),
+                  ]),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  static String _fmt(int n) {
+    final s = '$n';
+    final out = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) out.write(',');
+      out.write(s[i]);
+    }
+    return out.toString();
   }
 }
