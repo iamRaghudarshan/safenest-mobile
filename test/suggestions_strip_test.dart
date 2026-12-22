@@ -49,4 +49,47 @@ void main() {
     expect(find.textContaining('Could not'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
+
+  testWidgets('a card with thumbnails opens the preview; one without makes',
+      (tester) async {
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_wrap(SingleChildScrollView(
+      child: SuggestionsStrip(
+        api: Api(baseUrl: 'http://127.0.0.1:1', token: 'x'),
+        debugItems: [
+          {
+            'kind': 'collage',
+            'key': 'new',
+            'title': 'A collage from 29 November 2026',
+            'photo_ids': [1, 2, 3],
+            'pool': [1, 2, 3, 4],
+            'ranked': [4, 3, 2, 1],
+            'thumbs': {for (var i = 1; i <= 4; i++) '$i': '/t/$i.jpg'},
+          },
+          {
+            'kind': 'reel',
+            'key': 'old',
+            'title': 'A moving highlight from 1 May 2026',
+            'photo_ids': [5, 6, 7],
+          },
+        ],
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Preview'), findsOneWidget);
+    expect(find.text('Make it'), findsOneWidget);
+
+    // The whole card is the way in, not only the button.
+    await tester.tap(find.text('A collage from 29 November 2026'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sge-preview-collage')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Closing it is "not now": the card stays.
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Preview'), findsOneWidget);
+  });
 }

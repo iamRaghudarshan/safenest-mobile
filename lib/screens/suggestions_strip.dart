@@ -22,6 +22,7 @@ import '../api.dart';
 import '../theme.dart';
 import '../session.dart';
 import '../widgets/photo_tile.dart';
+import 'suggestion_editor.dart';
 
 class SuggestionsStrip extends StatefulWidget {
   const SuggestionsStrip(
@@ -132,6 +133,32 @@ class _SuggestionsStripState extends State<SuggestionsStrip> {
     } finally {
       if (mounted) setState(() => _busy = '');
     }
+  }
+
+  /// Opens the preview-and-edit sheet. Nothing is made until its Save; a
+  /// "No thanks" inside it is the same never-again as the card's, and closing
+  /// it any other way leaves the suggestion where it was.
+  Future<void> _preview(Map<String, dynamic> s) async {
+    final key = '${s['key']}';
+    final messenger = ScaffoldMessenger.of(context);
+    final answer = await showSuggestionEditor(
+      context,
+      suggestion: s,
+      base: context.read<Session>().baseUrl ?? '',
+      onSave: (body) => widget.api.post('/api/gallery/creations', body),
+    );
+    if (!mounted || answer == null) return;
+    if (answer.declined) {
+      await _no(s);
+      return;
+    }
+    messenger.showSnackBar(SnackBar(
+      content: Text(answer.kind == 'reel'
+          ? 'Highlight saved to your gallery'
+          : 'Collage saved to your gallery'),
+    ));
+    _drop(key);
+    widget.onMade?.call();
   }
 
   @override
@@ -245,8 +272,11 @@ class _SuggestionsStripState extends State<SuggestionsStrip> {
     final kind = '${s['kind']}';
     final key = '${s['key']}';
     final canMake = kind == 'collage' || kind == 'reel';
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+    // An older server sends no thumbnails, and then the card keeps its
+    // one-tap "Make it"; otherwise the whole card opens the preview.
+    final editable = canMake && canEditSuggestion(s);
+    final open = editable && _busy.isEmpty ? () => _preview(s) : null;
+    final card = Container(
       padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
         border: Border.all(color: Colors.black.withValues(alpha: 0.12)),
@@ -309,16 +339,37 @@ class _SuggestionsStripState extends State<SuggestionsStrip> {
               ),
               if (canMake) ...[
                 const SizedBox(width: 8),
-                FilledButton(
-                  style: compactButtonStyle,
-                  onPressed: _busy.isEmpty ? () => _make(s) : null,
-                  child: Text(_busy == key ? 'Making…' : 'Make it'),
-                ),
+                editable
+                    ? FilledButton(
+                        key: Key('sg-preview-$key'),
+                        style: compactButtonStyle,
+                        onPressed: open,
+                        child: const Text('Preview'),
+                      )
+                    : FilledButton(
+                        style: compactButtonStyle,
+                        onPressed: _busy.isEmpty ? () => _make(s) : null,
+                        child: Text(_busy == key ? 'Making…' : 'Make it'),
+                      ),
               ],
             ],
           ),
         ],
       ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      child: editable
+          ? Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: Key('sg-card-$key'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: open,
+                child: card,
+              ),
+            )
+          : card,
     );
   }
 
