@@ -140,6 +140,7 @@ class _SignInScreenState extends State<SignInScreen> {
     final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom;
     final busy = _busy || _finding;
+    final removed = context.select<Session, bool>((s) => s.removedFromDevices);
 
     // Colourful Bold+ chips. Each carries its own ground and ink, so each
     // stays readable on either theme's page.
@@ -217,6 +218,37 @@ class _SignInScreenState extends State<SignInScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          // Signed out because somebody removed this phone from
+                          // the Signed-in devices list on another device. Said
+                          // here, beside the way back in, not in a passing message.
+                          if (removed) ...[
+                            Container(
+                              key: const Key('removed-notice'),
+                              padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+                              decoration: BoxDecoration(
+                                color: hintBg,
+                                border: Border.all(color: hintLine),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Icon(Icons.mobile_off_outlined, size: 20, color: hintInk),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                    Text('This phone was removed',
+                                        style: TextStyle(color: hintInk, fontSize: 14.5, fontWeight: FontWeight.w700)),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      'It was taken off your ${widget.brand.name}\'s signed-in devices, so it '
+                                      'is signed out. To use it again, connect it with the QR code.',
+                                      style: TextStyle(color: hintInk, fontSize: 13.5, height: 1.35),
+                                    ),
+                                  ]),
+                                ),
+                              ]),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
                           // SCANNING IS THE PRIMARY ACTION. The code carries the
                           // address and a one-time sign-in, so it answers the two
                           // questions this screen used to make people type: which

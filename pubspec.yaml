@@ -4,7 +4,7 @@ publish_to: "none"
 # Kept in step with the VERSION file. CI overrides both with --build-name/-number,
 # but a LOCAL build reads this â€” left at 0.1.0 it made the in-app update check
 # (lib/update.dart) think every server build was newer.
-version: 2.0.14+1
+version: 2.0.15+1
 
 environment:
   sdk: ^3.12.2
@@ -139,6 +139,10 @@ dependencies:
   # "0.4.0" and was wrong by the next release â€” a version number that lies is
   # worse than none, because it is what somebody reports when asking for help.
   package_info_plus: ^8.1.1
+  # The phone's model ("Pixel 7", "iPhone 13") for the User-Agent, so the
+  # computer's Signed-in devices list can say which phone this is. Read once
+  # at launch; nothing about the phone is sent anywhere but the own server.
+  device_info_plus: ^11.5.0
 
   provider: ^6.1.2
   intl: ^0.19.0

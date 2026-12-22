@@ -42,6 +42,7 @@ import '../customize.dart';
 import '../lock/app_lock.dart';
 import '../widgets/owned_controllers.dart';
 import 'app_lock_settings_screen.dart';
+import 'devices_screen.dart';
 import 'security_status_screen.dart';
 import 'two_step_settings_screen.dart';
 import '../widgets/home_shortcuts_sheet.dart';
@@ -315,6 +316,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               label: 'Two-step sign-in',
               value: 'A code as well as your password',
               onTap: () => push(const TwoStepSettingsScreen()),
+            ),
+            SettingsRow(
+              key: const Key('signed-in-devices'),
+              icon: Icons.devices_outlined,
+              tint: const Color(0xFF6D28D9),
+              label: 'Signed-in devices',
+              value: 'Phones and browsers signed in',
+              onTap: () => push(DevicesScreen(appName: widget.brand.name)),
             ),
             // Absent only where no AppLock is provided (some widget tests).
             if (appLock != null)

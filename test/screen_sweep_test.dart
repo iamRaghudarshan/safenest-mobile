@@ -127,6 +127,8 @@ const _accountedFor = {
   'sync_screen.dart', 'trash_screen.dart', 'two_factor_screen.dart',
   'two_step_settings_screen.dart', // covered by two_step_test.dart
   'security_status_screen.dart', // covered by security_status_test.dart
+  // Covered by signed_in_devices_test.dart, at 320dp with large text too.
+  'devices_screen.dart',
   // A web view onto the server's own editor; it draws nothing of its own
   // until a server hands it a sign-in code. Its logic is tested in
   // sheet_editor_test.dart.

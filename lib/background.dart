@@ -34,6 +34,7 @@ import 'package:workmanager/workmanager.dart';
 import 'api.dart';
 import 'backup.dart';
 import 'connect_route.dart';
+import 'device_name.dart';
 import 'offline/store.dart';
 import 'secure_options.dart';
 
@@ -98,6 +99,8 @@ void callbackDispatcher() {
 }
 
 Future<bool> _runOnce() async {
+  // Its own isolate, so the User-Agent set at launch is not here yet.
+  await DeviceName.init();
   final prefs = await SharedPreferences.getInstance();
   // Stamped FIRST, before anything can go wrong. Every early return below then
   // leaves a row saying what happened, instead of the silence that made this

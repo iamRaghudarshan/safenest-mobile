@@ -241,10 +241,31 @@ class Session extends ChangeNotifier {
   /// and changeAddress(); every other screen showed "Not authenticated" as its
   /// own error and the app stayed half signed in until it was restarted.
   void _sessionRefused() {
+    final refusal = lastSessionRefusal;
+    lastSessionRefusal = null;
     if (!signedIn || _signingOut != null) return;
-    _signOutNotice = 'Your session has ended. Sign in again to continue.';
-    unawaited(signOut());
+    // A refusal of a token this phone has already replaced is old news. A
+    // request that left before "Sign out all other devices" or a two-step
+    // change handed this phone a new token comes back refused, and must not
+    // sign out the very session that asked. If the new token is refused too,
+    // that refusal names it, and signs out as before.
+    if (refusal != null && refusal.token != _token) return;
+    final removed = refusalMeansRemoved(refusal?.detail);
+    _removed = removed;
+    // A removal is explained on the sign-in screen, in a box beside the way
+    // back in, so the passing message is kept for a session that ran out.
+    _signOutNotice =
+        removed ? null : 'Your session has ended. Sign in again to continue.';
+    // Not told to the server: it has just refused this session, and would
+    // only refuse the sign-out too.
+    unawaited(signOut(tellServer: false));
   }
+
+  /// True once this phone has been signed out because somebody removed it
+  /// from the Signed-in devices list on another device. The sign-in screen
+  /// says so and points at the QR code. Cleared by the next sign-in.
+  bool _removed = false;
+  bool get removedFromDevices => _removed;
 
   DateTime? _lastRefreshTry;
 
@@ -750,6 +771,7 @@ class Session extends ChangeNotifier {
     _baseUrl = url;
     _home = url;
     _token = token;
+    _removed = false;
     // A sign-in may be to a different computer; its addresses are fetched
     // fresh below rather than trusting another server's key.
     _connect = null;
@@ -861,15 +883,28 @@ class Session extends ChangeNotifier {
   /// One sign-out at a time: the global 401 handler, restore() and a button
   /// can all ask at once, and the second caller waits for the first rather
   /// than starting another (whose own unregister call would 401 again).
-  Future<void> signOut() =>
-      _signingOut ??= _signOut().whenComplete(() => _signingOut = null);
+  ///
+  /// [tellServer] false skips ending the session on the computer, for when
+  /// the computer is the one that has just refused it.
+  Future<void> signOut({bool tellServer = true}) => _signingOut ??=
+      _signOut(tellServer: tellServer).whenComplete(() => _signingOut = null);
 
-  Future<void> _signOut() async {
+  Future<void> _signOut({required bool tellServer}) async {
     // Unregister BEFORE the token goes — the call needs the session it is
     // about to end. A handset that signs out without this keeps receiving the
     // previous account's reminders, which on a shared family phone means one
     // person's records announcing themselves to another.
     await Push.instance.forget(api);
+    // Then end this phone's session on the computer, so its Signed-in devices
+    // list stops showing the phone as signed in. Best effort and brief:
+    // signing out has to work with the computer switched off, and a SafeNest
+    // from before 3.48 has no such route (its 404 is ignored like any other
+    // failure).
+    if (tellServer && signedIn) {
+      try {
+        await api.post('/api/auth/logout').timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
     _token = null;
     _user = null;
     // Back to the address signed in with, so the sign-in screen offers it,

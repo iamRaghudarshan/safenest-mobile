@@ -82,6 +82,36 @@ bool unauthorisedMeansSignedOut(String path) {
   return true;
 }
 
+/// The last refused session: the token that was refused, and the server's
+/// sentence. Set just before [Api.onUnauthorized] is called, and read by
+/// Session as it decides whether to sign out.
+///
+/// A variable beside the callback rather than an argument to it, because that
+/// callback's shape is shared by tests and wrappers, and none of them needs
+/// either part.
+({String token, String? detail})? lastSessionRefusal;
+
+/// Whether [detail] says this device was taken off the account's signed-in
+/// devices list on another device (backend signins.py, REMOVED), rather than
+/// the session simply running out. Matched on a phrase, so a newer server
+/// that rewords the sentence still counts.
+bool refusalMeansRemoved(String? detail) =>
+    detail != null && detail.contains('removed from your signed-in devices');
+
+/// The `detail` sentence from a refusal's body, in whatever shape the body
+/// arrived: decoded already, as text, or as bytes. Null when there is none.
+@visibleForTesting
+String? refusalDetail(Object? body) {
+  var data = body;
+  try {
+    if (data is List<int>) data = utf8.decode(data, allowMalformed: true);
+    if (data is String) data = data.isEmpty ? null : jsonDecode(data);
+  } catch (_) {
+    return null; // not JSON, so there is no sentence to read
+  }
+  return (data is Map && data['detail'] is String) ? data['detail'] as String : null;
+}
+
 class Api {
   Api({
     required this.baseUrl,
@@ -114,11 +144,26 @@ class Api {
   /// once here instead of each screen showing "Not authenticated" in turn.
   final void Function()? onUnauthorized;
 
-  void _noteStatus(String path, int status) {
-    if (status == 401 && token != null && unauthorisedMeansSignedOut(path)) {
+  /// [body] is the answer, in any shape [refusalDetail] reads; it is only
+  /// looked at when the session was refused.
+  void _noteStatus(String path, int status, [Object? body]) {
+    final sent = token;
+    if (status == 401 && sent != null && unauthorisedMeansSignedOut(path)) {
+      lastSessionRefusal = (token: sent, detail: refusalDetail(body));
       onUnauthorized?.call();
     }
   }
+
+  /// Who is asking, for the computer's Signed-in devices list:
+  /// "SafeNest/2.0.15 (Android 14; Pixel 7)". Set once at launch by
+  /// DeviceName.init. Empty in tests, where Dart's default is sent instead.
+  static String userAgent = '';
+
+  /// The headers every request carries, whatever else it sends.
+  Map<String, String> get _common => {
+        if (token != null) 'Authorization': 'Bearer $token',
+        if (userAgent.isNotEmpty) 'User-Agent': userAgent,
+      };
 
   /// e.g. https://finmate.example.com — the customer's own address.
   ///
@@ -137,7 +182,7 @@ class Api {
 
   Map<String, String> _headers({bool json = true}) => {
         if (json) 'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
+        ..._common,
       };
 
   Future<dynamic> get(String path, [Map<String, String>? query]) => _send(
@@ -168,10 +213,9 @@ class Api {
   /// signature has lapsed. It is downloaded here and written to a temporary file
   /// instead, which is also the only way a PDF viewer on the phone can see it.
   Future<List<int>> download(String path) async {
-    final res = await http.get(_url(path), headers: {
-      if (token != null) 'Authorization': 'Bearer $token',
-    }).timeout(const Duration(minutes: 5));
-    _noteStatus(path, res.statusCode);
+    final res = await http.get(_url(path), headers: _common)
+        .timeout(const Duration(minutes: 5));
+    _noteStatus(path, res.statusCode, res.bodyBytes);
     if (res.statusCode >= 400) {
       throw ApiError(res.statusCode,
           res.statusCode == 404 ? 'That file is no longer there' : 'Could not fetch it');
@@ -190,11 +234,11 @@ class Api {
         .post(_url(path),
             headers: {
               'Content-Type': 'application/json',
-              if (token != null) 'Authorization': 'Bearer $token',
+              ..._common,
             },
             body: jsonEncode(body))
         .timeout(const Duration(minutes: 5));
-    _noteStatus(path, res.statusCode);
+    _noteStatus(path, res.statusCode, res.bodyBytes);
     if (res.statusCode >= 400) {
       // The body of a failure IS json, even here, so the server's own sentence
       // is used when there is one.
@@ -224,15 +268,19 @@ class Api {
     final tmp = File('${out.path}.part');
     try {
       final req = http.Request('GET', _url(path));
-      if (token != null) req.headers['Authorization'] = 'Bearer $token';
+      req.headers.addAll(_common);
       final res = await client.send(req).timeout(const Duration(minutes: 1));
-      _noteStatus(path, res.statusCode);
       if (res.statusCode >= 400) {
+        String? text;
+        try {
+          text = await res.stream.bytesToString();
+        } catch (_) {}
+        _noteStatus(path, res.statusCode, text);
         var msg = res.statusCode == 404 ? 'That file is no longer there' : 'Could not fetch it';
         // The server's own sentence where it has one, except on a 404, which
         // a signed link answers with a bare "Not found" on purpose.
         try {
-          final d = jsonDecode(await res.stream.bytesToString());
+          final d = jsonDecode(text ?? '');
           if (res.statusCode != 404 && d is Map && d['detail'] is String) msg = d['detail'] as String;
         } catch (_) {}
         throw ApiError(res.statusCode, msg);
@@ -388,7 +436,7 @@ class Api {
           .post(_url(path),
               headers: {
                 'Content-Type': 'multipart/form-data; boundary=$boundary',
-                if (token != null) 'Authorization': 'Bearer $token',
+                ..._common,
               },
               body: body)
           .timeout(const Duration(minutes: 5));
@@ -398,7 +446,6 @@ class Api {
       throw ApiError(0, _unreachableMsg, offline: true);
     }
 
-    _noteStatus(path, res.statusCode);
     dynamic data;
     if (res.body.isNotEmpty) {
       try {
@@ -407,6 +454,7 @@ class Api {
         data = res.body;
       }
     }
+    _noteStatus(path, res.statusCode, data);
     if (res.statusCode >= 200 && res.statusCode < 300) return data;
 
     final detail = (data is Map && data['detail'] != null)
@@ -455,7 +503,7 @@ class Api {
           .post(_url(path),
               headers: {
                 'Content-Type': 'multipart/form-data; boundary=$boundary',
-                if (token != null) 'Authorization': 'Bearer $token',
+                ..._common,
               },
               body: buf.takeBytes())
           .timeout(const Duration(minutes: 5));
@@ -465,7 +513,6 @@ class Api {
       throw ApiError(0, _unreachableMsg, offline: true);
     }
 
-    _noteStatus(path, res.statusCode);
     dynamic data;
     if (res.body.isNotEmpty) {
       try {
@@ -474,6 +521,7 @@ class Api {
         data = res.body;
       }
     }
+    _noteStatus(path, res.statusCode, data);
     if (res.statusCode >= 200 && res.statusCode < 300) return data;
     final detail = (data is Map && data['detail'] != null)
         ? '${data['detail']}'
@@ -496,7 +544,7 @@ class Api {
           .post(_url(path),
               headers: {
                 'Content-Type': 'multipart/form-data; boundary=$boundary',
-                if (token != null) 'Authorization': 'Bearer $token',
+                ..._common,
               },
               body: body)
           .timeout(const Duration(minutes: 5));
@@ -556,11 +604,10 @@ class Api {
           .post(_url(path),
               headers: {
                 'Content-Type': contentType,
-                if (token != null) 'Authorization': 'Bearer $token',
+                ..._common,
               },
               body: body)
           .timeout(_uploadTimeout(body.length));
-      _noteStatus(path, res.statusCode);
       Map<String, dynamic> parsed = const {};
       try {
         final d = jsonDecode(res.body);
@@ -569,6 +616,7 @@ class Api {
         // A body that is not JSON is not a reason to fail an upload that the
         // status code says succeeded.
       }
+      _noteStatus(path, res.statusCode, parsed);
       return (status: res.statusCode, body: parsed);
     } on TimeoutException {
       // NOT the same as unreachable, and saying so matters: one means check
@@ -587,7 +635,7 @@ class Api {
           .post(_url(path),
               headers: {
                 'Content-Type': contentType,
-                if (token != null) 'Authorization': 'Bearer $token',
+                ..._common,
               },
               body: body)
           .timeout(const Duration(minutes: 5));
@@ -632,7 +680,6 @@ class Api {
       res = await _attempt(run, next);
       baseUrl = next;
     }
-    _noteStatus(path, res.statusCode);
 
     dynamic data;
     if (res.body.isNotEmpty) {
@@ -642,6 +689,7 @@ class Api {
         data = res.body;
       }
     }
+    _noteStatus(path, res.statusCode, data);
 
     if (res.statusCode == 402) {
       // The licence gate. Reads and writes are refused, but an export never is —

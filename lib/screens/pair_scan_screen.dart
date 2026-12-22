@@ -16,6 +16,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../api.dart';
+import '../device_name.dart';
 import '../pairing.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -114,7 +115,12 @@ class _PairScanScreenState extends State<PairScanScreen> with WidgetsBindingObse
     unawaited(HapticFeedback.mediumImpact());
     final session = context.read<Session>();
     try {
-      await session.signInWithPairCode(pair, device: Platform.isIOS ? 'iPhone' : 'Android phone');
+      // What the computer lists this phone as until its first request names
+      // it properly ("Pixel 7"); also the name an older app version sent.
+      final label = DeviceName.model.isNotEmpty
+          ? DeviceName.model
+          : (Platform.isIOS ? 'iPhone' : 'Android phone');
+      await session.signInWithPairCode(pair, device: label);
       if (!mounted) return;
       _done = true;
       unawaited(_camera.stop());
