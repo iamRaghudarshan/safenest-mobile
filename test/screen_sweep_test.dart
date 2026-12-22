@@ -60,6 +60,8 @@ import 'package:safenest/screens/search_screen.dart';
 import 'package:safenest/screens/docs_screen.dart';
 import 'package:safenest/screens/sheets_screen.dart';
 import 'package:safenest/screens/sign_in_screen.dart';
+import 'package:safenest/screens/pair_scan_screen.dart';
+import 'package:safenest/pairing.dart';
 import 'package:safenest/screens/vault_screen.dart';
 import 'package:safenest/screens/video_trim.dart';
 
@@ -108,6 +110,7 @@ const _accountedFor = {
   'track_screen.dart',
   'modules_screen.dart', 'notes_screen.dart', 'places_screen.dart',
   'profile_screen.dart', 'search_screen.dart', 'sign_in_screen.dart',
+  'pair_scan_screen.dart',
   'vault_screen.dart', 'doc_preview.dart', 'doc_versions.dart',
   'photo_editor.dart', 'photo_viewer.dart', 'saved_search_sheet.dart',
   'video_trim.dart', 'sheets_screen.dart', 'docs_screen.dart',
@@ -306,6 +309,17 @@ final _screens = <String, Widget Function()>{
   'Profile': () => const ProfileScreen(brand: Brand()),
   'Search': () => SearchScreen(onOpen: (_) {}),
   'Sign in': () => const SignInScreen(brand: Brand()),
+  // The camera half of pair_scan_screen.dart needs a real camera; this is the
+  // half that has text to overflow.
+  'Paired': () => const PairedScreen(
+        brand: Brand(),
+        pair: PairPayload(
+          code: 'Zx9_kQ-3vT0bN8mLp2Ys7aWc4Hd1Ef6G',
+          lan: 'http://192.168.0.170:8080',
+          public: 'https://asha-home-photos-and-files.safenesthub.in',
+        ),
+        email: 'asha.ramachandran.family@example.in',
+      ),
   'Vault': () => const VaultScreen(),
   // Its own provider, not one in _wrap: an AppLock in the shared harness would
   // put every Vault entry above behind the PIN offer instead of drawing it.

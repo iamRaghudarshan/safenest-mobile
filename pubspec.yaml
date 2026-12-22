@@ -4,7 +4,7 @@ publish_to: "none"
 # Kept in step with the VERSION file. CI overrides both with --build-name/-number,
 # but a LOCAL build reads this â€” left at 0.1.0 it made the in-app update check
 # (lib/update.dart) think every server build was newer.
-version: 2.0.13+1
+version: 2.0.14+1
 
 environment:
   sdk: ^3.12.2
@@ -161,6 +161,12 @@ dependencies:
   local_auth: ^3.0.2
   cryptography: ^2.9.0
   webview_flutter_android: ^4.14.1
+
+  # "Scan QR code" on the sign-in screen (pairing.dart). The computer's Connect
+  # my phone window shows a code holding its addresses and a one-time sign-in
+  # code, so nobody types an IP address or a password on a phone keyboard.
+  # The platform's own barcode reader on both systems (ML Kit / Vision).
+  mobile_scanner: ^7.5.1
 
 dev_dependencies:
   flutter_test:

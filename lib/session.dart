@@ -25,6 +25,7 @@ import 'grid_snapshot.dart';
 import 'lan_bridge.dart';
 import 'push.dart';
 import 'masters.dart';
+import 'pairing.dart';
 import 'secure_options.dart';
 import 'temp_files.dart';
 import 'thumb_cache.dart';
@@ -689,6 +690,51 @@ class Session extends ChangeNotifier {
     final out = await _mk(Api(baseUrl: url))
         .post('/api/auth/login/2fa/email', {'challenge': challenge});
     return out is Map ? Map<String, dynamic>.from(out) : <String, dynamic>{};
+  }
+
+  /// Sign in with the QR code from the computer's "Connect my phone" window
+  /// (pairing.dart). No password is typed or sent: the one-time code is the
+  /// proof, and the computer accepts it once, for two minutes.
+  ///
+  /// Routes in [PairPayload.routes] order. One that cannot be reached, or is
+  /// not a SafeNest, is skipped for the next. A REFUSAL is final: a code the
+  /// computer has refused (used already, or expired) is refused by every
+  /// route, and trying the next would only send it somewhere else.
+  Future<void> signInWithPairCode(PairPayload pair, {String device = ''}) async {
+    ApiError? last;
+    var unreachable = false;   // describes the LAST route tried
+    for (final url in pair.routes) {
+      final probe = _mk(Api(baseUrl: url));
+      try {
+        final health = await probe.get('/api/health');
+        if (health is! Map || health['service'] != 'finmate-api') {
+          last = ApiError(0, 'That address answered, but it is not a SafeNest.');
+          unreachable = false;
+          continue;
+        }
+      } on ApiError catch (e) {
+        if (e.licenceBlocked) rethrow;
+        last = e;
+        unreachable = e.status == 0 || e.status == kTimedOut || e.offline;
+        continue;
+      }
+      final out = await probe.post('/api/auth/pair/redeem', {
+        'code': pair.code,
+        if (device.isNotEmpty) 'device': device,
+      });
+      await _adopt(url, out);
+      return;
+    }
+    if (last == null) {
+      throw ApiError(0, 'That code has no address in it. Show a new one on your computer.');
+    }
+    if (unreachable) {
+      throw ApiError(0,
+          'Could not reach your computer. Check it is switched on, and that this '
+          'phone is on the same Wi-Fi or on the internet.',
+          offline: last.offline);
+    }
+    throw last;
   }
 
   /// Everything that happens once a token exists, whichever door it came

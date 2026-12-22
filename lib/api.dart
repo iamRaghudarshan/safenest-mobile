@@ -68,6 +68,7 @@ const _credentialChecks = [
   '/api/auth/2fa/disable',
   '/api/auth/2fa/recovery/new',
   '/api/auth/handoff/redeem',
+  '/api/auth/pair/redeem', // a used or expired QR code, not a dead session
   '/api/devices/upload',
 ];
 

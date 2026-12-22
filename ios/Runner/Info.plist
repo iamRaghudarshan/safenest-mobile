@@ -29,7 +29,7 @@
 	     Written as a real reason rather than filler, because iOS shows this
 	     sentence verbatim if the picker is ever used to take a photo. -->
 	<key>NSCameraUsageDescription</key>
-	<string>So you can photograph a bill or a document and file it straight into SafeNest on your own computer.</string>
+	<string>So you can scan the QR code that connects this phone to your computer, and photograph a bill or a document to file it straight into SafeNest on your own computer.</string>
 
 	<!-- The same rule, same library. It offers video capture, so the microphone
 	     API is reachable and the string is required — again regardless of whether

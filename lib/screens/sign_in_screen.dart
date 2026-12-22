@@ -9,16 +9,17 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import 'pair_scan_screen.dart';
 import 'two_factor_screen.dart';
 
 import '../api.dart';
 import '../discover.dart';
 import '../session.dart';
 import '../theme.dart';
-import '../widgets/brand_logo.dart';
-import '../widgets/brand_button.dart';
+import '../widgets/brand_logo.dart' show BrandLogo;
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key, required this.brand, this.onSignedIn});
@@ -124,194 +125,280 @@ class _SignInScreenState extends State<SignInScreen> {
     }
   }
 
+  /// "Scan QR code": the computer's Connect my phone window holds the address
+  /// AND a one-time sign-in, so nothing below has to be typed.
+  void _scan() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => PairScanScreen(brand: widget.brand, onSignedIn: widget.onSignedIn),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  BrandMasthead(brand: widget.brand),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Your records stay on your own computer.\n'
-                    'This app just talks to it.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final top = MediaQuery.paddingOf(context).top;
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final busy = _busy || _finding;
+
+    // Colourful Bold+ chips. Each carries its own ground and ink, so each
+    // stays readable on either theme's page.
+    final hintBg = dark ? const Color(0xFF3A2410) : const Color(0xFFFFF7ED);
+    final hintLine = dark ? const Color(0xFF7C3A12) : const Color(0xFFFED7AA);
+    final hintInk = dark ? const Color(0xFFFDBA74) : const Color(0xFF9A3412);
+    final greenBg = dark ? const Color(0xFF0F2A1A) : const Color(0xFFF0FDF4);
+    final greenLine = dark ? const Color(0xFF166534) : const Color(0xFFBBF7D0);
+    final greenInk = dark ? const Color(0xFF86EFAC) : const Color(0xFF15803D);
+    final softBg = dark ? const Color(0xFF1E2650) : const Color(0xFFEEF2FF);
+    final softInk = dark ? const Color(0xFFA5B8FF) : const Color(0xFF1D4ED8);
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: scheme.surface,
+        body: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The masthead. Blue to indigo, the same band the computer's
+              // Connect my phone window opens with, so the two halves of one
+              // job look like one product.
+              Container(
+                padding: EdgeInsets.fromLTRB(24, top + 34, 24, 60),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF1D4ED8), Color(0xFF4F46E5)],
                   ),
-                  const SizedBox(height: 28),
-
-                  // FINDING THE COMPUTER IS THE PRIMARY ACTION — Colourful.
-                  //
-                  // You are not signing in to a service here, you are saying
-                  // WHICH COMPUTER IS YOURS, and that address is the single
-                  // most likely reason a new install fails: a number most
-                  // people have never had to look up, that lives on the other
-                  // machine, and that a router can change overnight. Leading
-                  // with the field asks somebody to do the hardest part of
-                  // the setup before they have seen anything work.
-                  //
-                  // So the search is a full-width button and the field below
-                  // becomes the fallback. Classic keeps the order it has
-                  // always had; it is the look people already chose, and
-                  // rearranging their sign-in screen is not a recolour.
-                  if (context.skin.isVivid) ...[
-                    SizedBox(
-                      height: 54,
-                      child: FilledButton.icon(
-                        onPressed: _busy || _finding ? null : _find,
-                        icon: _finding
-                            ? const SizedBox(
-                                width: 17,
-                                height: 17,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2.2, color: Colors.white))
-                            : const Icon(Icons.wifi_find, size: 20),
-                        label: Text(_finding
-                            ? 'Looking on this wifi…'
-                            : 'Find my computer'),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(children: [
-                      Expanded(
-                          child: Divider(
-                              color: Theme.of(context).colorScheme.outlineVariant)),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Text('or type it',
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant)),
-                      ),
-                      Expanded(
-                          child: Divider(
-                              color: Theme.of(context).colorScheme.outlineVariant)),
-                    ]),
-                    const SizedBox(height: 14),
-                  ],
-
-                  TextField(
-                    controller: _address,
-                    keyboardType: TextInputType.url,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: 'Address of your SafeNest',
-                      hintText: 'safenest.example.com, or 192.168.0.170:8080',
-                      prefixIcon: Icon(Icons.dns_outlined),
-                    ),
-                  ),
-
-                  // The addresses this phone has used before, as taps. Home and
-                  // away are usually two entries for one computer, and which
-                  // works depends on where you are — so both are offered rather
-                  // than the last one winning.
-                  if (_known.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        for (final a in _known)
-                          ActionChip(
-                            avatar: Icon(
-                                a.contains('://192.168.') ||
-                                        a.contains('://10.') ||
-                                        a.contains('://172.')
-                                    ? Icons.home_outlined
-                                    : Icons.public,
-                                size: 16),
-                            label: Text(
-                              a.replaceFirst(RegExp(r'^https?://'), ''),
-                              style: const TextStyle(fontSize: 12.5),
-                            ),
-                            onPressed: () =>
-                                setState(() => _address.text = a),
-                          ),
+                ),
+                child: Column(children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(22),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x33000000), blurRadius: 18, offset: Offset(0, 6)),
                       ],
                     ),
+                    child: const BrandLogo(size: 64),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(widget.brand.name,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w700)),
+                  if (widget.brand.tagline.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(widget.brand.tagline,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 14, fontWeight: FontWeight.w600)),
                   ],
-
                   const SizedBox(height: 6),
-                  // Colourful already has this as the button above; two ways
-                  // to start the same search, one under the other, reads as
-                  // an interface that forgot what it had just offered.
-                  if (!context.skin.isVivid)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: _busy || _finding ? null : _find,
-                      icon: _finding
-                          ? const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.wifi_find, size: 19),
-                      label: Text(_finding
-                          ? 'Looking on this wifi...'
-                          : 'Find my computer on this wifi'),
-                    ),
+                  const Text(
+                    'Your photos and files stay on your own computer. '
+                    'This app just talks to it.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Color(0xE6FFFFFF), fontSize: 14.5, height: 1.4),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _email,
-                    keyboardType: TextInputType.emailAddress,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      prefixIcon: Icon(Icons.person_outline),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _password,
-                    obscureText: !_show,
-                    onSubmitted: (_) => _busy ? null : _submit(),
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                            _show ? Icons.visibility_off : Icons.visibility),
-                        onPressed: () => setState(() => _show = !_show),
+                ]),
+              ),
+              Transform.translate(
+                offset: const Offset(0, -26),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Container(
+                      padding: EdgeInsets.fromLTRB(22, 26, 22, 16 + bottom),
+                      decoration: BoxDecoration(
+                        color: scheme.surface,
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // SCANNING IS THE PRIMARY ACTION. The code carries the
+                          // address and a one-time sign-in, so it answers the two
+                          // questions this screen used to make people type: which
+                          // computer is theirs, and what its password is.
+                          SizedBox(
+                            height: 58,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF1D4ED8),
+                                foregroundColor: Colors.white,
+                                elevation: 6,
+                                shadowColor: const Color(0x661D4ED8),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                              ),
+                              onPressed: busy ? null : _scan,
+                              icon: const Icon(Icons.qr_code_scanner, size: 24),
+                              label: const Text('Scan QR code',
+                                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: hintBg,
+                              border: Border.all(color: hintLine),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(children: [
+                              Icon(Icons.desktop_windows_outlined, size: 18, color: hintInk),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text.rich(
+                                  TextSpan(children: [
+                                    const TextSpan(text: 'On your computer, click '),
+                                    const TextSpan(
+                                        text: 'Connect my phone', style: TextStyle(fontWeight: FontWeight.w700)),
+                                    const TextSpan(text: ' to show the code.'),
+                                  ]),
+                                  style: TextStyle(color: hintInk, fontSize: 13.5, height: 1.35),
+                                ),
+                              ),
+                            ]),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            height: 50,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: greenBg,
+                                foregroundColor: greenInk,
+                                side: BorderSide(color: greenLine),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                              onPressed: busy ? null : _find,
+                              icon: _finding
+                                  ? SizedBox(
+                                      width: 17,
+                                      height: 17,
+                                      child: CircularProgressIndicator(strokeWidth: 2.2, color: greenInk))
+                                  : const Icon(Icons.wifi_find, size: 20),
+                              label: Text(_finding ? 'Looking on this Wi-Fi…' : 'Find my computer on this Wi-Fi',
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Row(children: [
+                            Expanded(child: Divider(color: scheme.outlineVariant)),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: Text('or sign in by hand',
+                                  style: TextStyle(
+                                      fontSize: 12.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant)),
+                            ),
+                            Expanded(child: Divider(color: scheme.outlineVariant)),
+                          ]),
+                          const SizedBox(height: 16),
+                          TextField(
+                            controller: _address,
+                            keyboardType: TextInputType.url,
+                            autocorrect: false,
+                            decoration: const InputDecoration(
+                              labelText: 'Address of your SafeNest',
+                              hintText: 'safenest.example.com, or 192.168.0.170:8080',
+                              prefixIcon: Icon(Icons.dns_outlined),
+                            ),
+                          ),
+
+                          // The addresses this phone has used before, as taps. Home
+                          // and away are usually two entries for one computer, and
+                          // which works depends on where you are, so both are
+                          // offered rather than the last one winning.
+                          if (_known.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                for (final a in _known)
+                                  ActionChip(
+                                    avatar: Icon(
+                                        a.contains('://192.168.') ||
+                                                a.contains('://10.') ||
+                                                a.contains('://172.')
+                                            ? Icons.home_outlined
+                                            : Icons.public,
+                                        size: 16),
+                                    label: Text(
+                                      a.replaceFirst(RegExp(r'^https?://'), ''),
+                                      style: const TextStyle(fontSize: 12.5),
+                                    ),
+                                    onPressed: () => setState(() => _address.text = a),
+                                  ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _email,
+                            keyboardType: TextInputType.emailAddress,
+                            autocorrect: false,
+                            decoration: const InputDecoration(
+                              labelText: 'Email',
+                              prefixIcon: Icon(Icons.person_outline),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _password,
+                            obscureText: !_show,
+                            onSubmitted: (_) => _busy ? null : _submit(),
+                            decoration: InputDecoration(
+                              labelText: 'Password',
+                              prefixIcon: const Icon(Icons.lock_outline),
+                              suffixIcon: IconButton(
+                                tooltip: _show ? 'Hide password' : 'Show password',
+                                icon: Icon(_show ? Icons.visibility_off : Icons.visibility),
+                                onPressed: () => setState(() => _show = !_show),
+                              ),
+                            ),
+                          ),
+                          if (_error != null) ...[
+                            const SizedBox(height: 14),
+                            Text(_error!, style: TextStyle(color: scheme.error)),
+                          ],
+                          const SizedBox(height: 18),
+                          SizedBox(
+                            height: 48,
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                backgroundColor: softBg,
+                                foregroundColor: softInk,
+                                disabledBackgroundColor: softBg.withValues(alpha: 0.6),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                              onPressed: _busy ? null : _submit,
+                              child: _busy
+                                  ? SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(strokeWidth: 2.4, color: softInk))
+                                  : const Text('Sign in', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton.icon(
+                            onPressed: () => showModalBottomSheet(
+                              context: context,
+                              showDragHandle: true,
+                              isScrollControlled: true,
+                              builder: (_) => const _AddressHelp(),
+                            ),
+                            icon: const Icon(Icons.help_outline, size: 18),
+                            label: const Text('What address do I use?'),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 14),
-                    Text(_error!,
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error)),
-                  ],
-                  const SizedBox(height: 22),
-                  BrandButton(
-                    label: 'Sign in',
-                    busy: _busy,
-                    onPressed: _busy ? null : _submit,
-                  ),
-                  const SizedBox(height: 10),
-                  TextButton.icon(
-                    onPressed: () => showModalBottomSheet(
-                      context: context,
-                      showDragHandle: true,
-                      isScrollControlled: true,
-                      builder: (_) => const _AddressHelp(),
-                    ),
-                    icon: const Icon(Icons.help_outline, size: 18),
-                    label: const Text('What address do I use?'),
-                  ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -342,12 +429,28 @@ class _AddressHelp extends StatelessWidget {
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 18),
 
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 20),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              'Easiest: on the computer, click Connect my phone and tap Scan QR '
+              'code here. The code carries the address and signs you in, so '
+              'there is nothing to type.',
+              style: small?.copyWith(
+                  height: 1.45,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer),
+            ),
+          ),
           const _Step(
             n: 1,
             title: 'At home, on the same Wi-Fi',
             body: 'Use the computer’s own address on your network — it looks '
                 'like 192.168.1.5:8080.\n\n'
-                'Find it in SafeNest on that computer: Profile → This computer. '
+                'Find it in SafeNest on that computer: Profile → Connect devices. '
                 'The phone talks to it directly, which is the fastest way to '
                 'back up photos and never leaves your house.',
           ),
@@ -356,10 +459,9 @@ class _AddressHelp extends StatelessWidget {
             title: 'From anywhere — set a web address first',
             body: 'A home address only works at home. To reach your SafeNest '
                 'from outside, open it on the computer and go to '
-                'Profile → Reaching this app → Web address.\n\n'
-                'It walks through all of it: buying a domain, adding it to '
-                'Cloudflare, and connecting it. Every command it shows is built '
-                'from what you type, so there is nothing to substitute.',
+                'Profile → Connect devices → Web address.\n\n'
+                'Pick a free address there, or use a domain of your own. It sets '
+                'everything up for you and checks it opens from outside.',
           ),
           const _Step(
             n: 3,

@@ -23,6 +23,14 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- "Scan QR code" on the sign-in screen: the camera reads the code the
+         computer's Connect my phone window shows. Asked for only when that
+         button is tapped. mobile_scanner declares it too; it is named here so
+         the reason sits beside the others. required="false" keeps phones with
+         no camera able to install the app and sign in by hand. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <!-- Notably NOT requested: WRITE_EXTERNAL_STORAGE, contacts or call logs.
          Location IS requested, for Track only — see below. -->
 
