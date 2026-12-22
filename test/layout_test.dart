@@ -24,7 +24,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:safenest/alarms.dart' show reminderBody;
 import 'package:safenest/screens/notifications_screen.dart';
+import 'package:safenest/widgets/alert_cards.dart';
 import 'package:safenest/screens/vivid_home.dart';
 import 'package:safenest/api.dart';
 import 'package:safenest/offline/store.dart';
@@ -70,7 +72,9 @@ Widget _wrap(Widget child, {Brightness brightness = Brightness.light}) {
       ChangeNotifierProvider<Session>(create: (_) => Session()),
       ChangeNotifierProvider<SyncService>(
         create: (_) => SyncService(
-            store: OfflineStore(), api: () => Api(baseUrl: '')),
+          store: OfflineStore(),
+          api: () => Api(baseUrl: ''),
+        ),
       ),
     ],
     child: MaterialApp(
@@ -88,18 +92,21 @@ void main() {
       tester.view.physicalSize = entry.value;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(_wrap(VividHome(
-        brand: const Brand(),
-        onOpen: (_) {},
-        debugData: _homeData,
-      )));
+      await tester.pumpWidget(
+        _wrap(
+          VividHome(brand: const Brand(), onOpen: (_) {}, debugData: _homeData),
+        ),
+      );
       await tester.pump();
 
       // takeException() returns any error Flutter recorded while laying out —
       // a RenderFlex overflow among them. Asserting it is null is the whole
       // point: it is the check that was missing.
-      expect(tester.takeException(), isNull,
-          reason: 'Home overflowed on ${entry.key}');
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'Home overflowed on ${entry.key}',
+      );
     });
   }
 
@@ -108,27 +115,34 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(
-      VividHome(brand: const Brand(), onOpen: (_) {}, debugData: _homeData),
-      brightness: Brightness.dark,
-    ));
+    await tester.pumpWidget(
+      _wrap(
+        VividHome(brand: const Brand(), onOpen: (_) {}, debugData: _homeData),
+        brightness: Brightness.dark,
+      ),
+    );
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Home survives an empty account — nothing counted yet',
-      (tester) async {
+  testWidgets('Home survives an empty account — nothing counted yet', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(375, 667);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     // Nothing known: every count null, no people, no albums. A brand-new
     // customer sees only this one.
-    await tester.pumpWidget(_wrap(VividHome(
-      brand: const Brand(),
-      onOpen: (_) {},
-      debugData: const VividHomeData(),
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        VividHome(
+          brand: const Brand(),
+          onOpen: (_) {},
+          debugData: const VividHomeData(),
+        ),
+      ),
+    );
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
@@ -142,66 +156,77 @@ void main() {
     tester.view.padding = const FakeViewPadding(top: 59);
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(VividHome(
-      brand: const Brand(),
-      onOpen: (_) {},
-      debugData: _homeData,
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        VividHome(brand: const Brand(), onOpen: (_) {}, debugData: _homeData),
+      ),
+    );
     await tester.pump();
     expect(tester.takeException(), isNull);
 
     // The greeting is the first text on the screen (the greeting card, 10 Dec
     // 2026). If its top edge is above the inset, it is behind the notch.
-    final greeting = find.textContaining(RegExp(r'^Good (morning|afternoon|evening|night)'));
+    final greeting = find.textContaining(
+      RegExp(r'^Good (morning|afternoon|evening|night)'),
+    );
     expect(greeting, findsWidgets);
     final top = tester.getTopLeft(greeting.first).dy;
-    expect(top, greaterThanOrEqualTo(59.0),
-        reason: 'Home content is drawn under the status bar / notch');
+    expect(
+      top,
+      greaterThanOrEqualTo(59.0),
+      reason: 'Home content is drawn under the status bar / notch',
+    );
   });
 
-  testWidgets('The notification inbox fits, read and unread, on an iPhone SE',
-      (tester) async {
+  testWidgets('The notification inbox fits, read and unread, on an iPhone SE', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(375, 667);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     // Long bodies are the realistic case — a daily digest lists everything due,
     // and that is the message most likely to burst a row.
-    await tester.pumpWidget(_wrap(NotificationsScreen(
-      initialRows: [
-        {
-          'id': 1,
-          'kind': 'reminder',
-          'title': 'Take the tablets',
-          'body': 'Due now — 6:30 pm',
-          'is_read': 0,
-          'created_at': DateTime.now()
-              .subtract(const Duration(minutes: 20))
-              .toIso8601String(),
-        },
-        {
-          'id': 2,
-          'kind': 'digest',
-          'title': '3 overdue · 2 due today',
-          'body': 'HDFC Regalia credit card bill ••4242, Home loan instalment, '
-              'Renew car insurance before it lapses, Pay the electricity bill',
-          'is_read': 1,
-          'created_at': DateTime.now()
-              .subtract(const Duration(days: 2))
-              .toIso8601String(),
-        },
-        {
-          'id': 3,
-          'kind': 'broadcast',
-          'title': 'SafeNest 3.2 is available',
-          'body': 'Reminders can now be set for a particular time of day.',
-          'is_read': 0,
-          'created_at': DateTime.now()
-              .subtract(const Duration(hours: 5))
-              .toIso8601String(),
-        },
-      ],
-    )));
+    await tester.pumpWidget(
+      _wrap(
+        NotificationsScreen(
+          initialRows: [
+            {
+              'id': 1,
+              'kind': 'reminder',
+              'title': 'Take the tablets',
+              'body': 'Due now — 6:30 pm',
+              'is_read': 0,
+              'created_at': DateTime.now()
+                  .subtract(const Duration(minutes: 20))
+                  .toIso8601String(),
+            },
+            {
+              'id': 2,
+              'kind': 'digest',
+              'title': '3 overdue · 2 due today',
+              'body':
+                  'HDFC Regalia credit card bill ••4242, Home loan instalment, '
+                  'Renew car insurance before it lapses, Pay the electricity bill',
+              'is_read': 1,
+              'created_at': DateTime.now()
+                  .subtract(const Duration(days: 2))
+                  .toIso8601String(),
+            },
+            {
+              'id': 3,
+              'kind': 'broadcast',
+              'title': 'SafeNest 3.2 is available',
+              'body': 'Reminders can now be set for a particular time of day.',
+              'is_read': 0,
+              'created_at': DateTime.now()
+                  .subtract(const Duration(hours: 5))
+                  .toIso8601String(),
+            },
+          ],
+        ),
+      ),
+    );
     await tester.pump();
 
     expect(tester.takeException(), isNull, reason: 'the inbox overflowed');
@@ -219,8 +244,82 @@ void main() {
     expect(find.text('2d ago'), findsOneWidget);
   });
 
-  testWidgets('An empty inbox says so warmly rather than looking broken',
-      (tester) async {
+  testWidgets('Bill and reminder action cards fit on an iPhone SE', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 667);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _wrap(
+        Scaffold(
+          body: ListView(
+            padding: const EdgeInsets.all(14),
+            children: const [
+              AlertsSection(
+                initial: {
+                  'needs': [
+                    {
+                      'type': 'card',
+                      'id': 2,
+                      'tone': 'late',
+                      'status': '2 days late',
+                      'title': 'IndusInd Pinnacle World ••4410',
+                      'body': '₹9,800 · was due 20 Dec',
+                      'url': '/cards',
+                    },
+                    {
+                      'type': 'reminder',
+                      'id': 1,
+                      'tone': 'remind',
+                      'status': 'Now',
+                      'title': 'Pay school fees',
+                      'body': 'Reminder · 9:00 am',
+                      'can_snooze': true,
+                      'url': '/reminders',
+                    },
+                  ],
+                  'upcoming': [
+                    {
+                      'type': 'card',
+                      'id': 4,
+                      'tone': 'soon',
+                      'status': 'In 17 days',
+                      'title': 'Axis ••1111',
+                      'body': '₹6,210 · pay by 8 Jan',
+                      'url': '/cards',
+                    },
+                  ],
+                  'week_total': 9800,
+                  'late': 1,
+                  'due': 0,
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull, reason: 'an alert card overflowed');
+    expect(find.text('Needs action'), findsOneWidget);
+    expect(find.text('Mark paid'), findsOneWidget); // not on the far-off bill
+    expect(find.text('Snooze 1 h'), findsOneWidget);
+    expect(find.text('1 late'), findsOneWidget);
+  });
+
+  test('A reminder rung on the phone reads like the server push', () {
+    expect(reminderBody('9:00 am', 'none'), 'Reminder · 9:00 am');
+    expect(
+      reminderBody('9:00 am', 'monthly'),
+      'Reminder · 9:00 am · repeats every month',
+    );
+  });
+
+  testWidgets('An empty inbox says so warmly rather than looking broken', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(375, 667);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -231,21 +330,32 @@ void main() {
     expect(find.text('All caught up'), findsOneWidget);
   });
 
-  testWidgets('The segmented control fits five labels on the narrowest phone',
-      (tester) async {
+  testWidgets('The segmented control fits five labels on the narrowest phone', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(375, 667);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     // Five is the case the web app has a rule for — `.seg4.five` tightens the
     // type rather than letting "Memories" wrap. Worth proving it holds here.
-    await tester.pumpWidget(_wrap(Scaffold(
-      body: Segmented(
-        labels: const ['Photos', 'Albums', 'People', 'Memories', 'Favourites'],
-        index: 0,
-        onChanged: (_) {},
+    await tester.pumpWidget(
+      _wrap(
+        Scaffold(
+          body: Segmented(
+            labels: const [
+              'Photos',
+              'Albums',
+              'People',
+              'Memories',
+              'Favourites',
+            ],
+            index: 0,
+            onChanged: (_) {},
+          ),
+        ),
       ),
-    )));
+    );
     await tester.pump();
     expect(tester.takeException(), isNull);
   });

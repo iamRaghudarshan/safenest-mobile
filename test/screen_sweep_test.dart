@@ -133,6 +133,8 @@ const _accountedFor = {
   // The thing that contains it is what has a width.
   'collections_home.dart', 'home_screen.dart', 'library_tabs.dart',
   'suggestions_strip.dart', 'vivid_home.dart',
+  // A bottom sheet opened from the suggestions strip, not a screen of its own.
+  'suggestion_editor.dart',
 };
 
 List<Map<String, dynamic>> _sheetRows() => [

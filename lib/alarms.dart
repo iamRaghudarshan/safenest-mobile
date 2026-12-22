@@ -101,17 +101,19 @@ class Alarms {
     // the hour anybody chose.
     tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
 
-    await _plugin.initialize(const InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-      iOS: DarwinInitializationSettings(
-        // Asked for at the moment somebody turns reminders on, not on first
-        // launch. A permission prompt before anyone has seen what the app does
-        // is the one most often refused.
-        requestAlertPermission: false,
-        requestBadgePermission: false,
-        requestSoundPermission: false,
+    await _plugin.initialize(
+      const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(
+          // Asked for at the moment somebody turns reminders on, not on first
+          // launch. A permission prompt before anyone has seen what the app does
+          // is the one most often refused.
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
       ),
-    ));
+    );
     _ready = true;
   }
 
@@ -125,8 +127,10 @@ class Alarms {
   Future<bool> canScheduleExact() async {
     if (_canBeExact != null) return _canBeExact!;
     await init();
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android == null) {
       // iOS has no such gate, and neither does a test harness.
       _canBeExact = true;
@@ -158,18 +162,27 @@ class Alarms {
   /// forty-five seconds after launch, with nothing on screen to explain why. It
   /// is only asked for now where somebody has asked for it: the "Tap to allow"
   /// row in Settings, next to the switch that needs it.
-  Future<bool> requestPermission(
-      {bool openSettingsForExactAlarms = false}) async {
+  Future<bool> requestPermission({
+    bool openSettingsForExactAlarms = false,
+  }) async {
     await init();
-    final ios = _plugin.resolvePlatformSpecificImplementation<
-        IOSFlutterLocalNotificationsPlugin>();
+    final ios = _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >();
     if (ios != null) {
       return await ios.requestPermissions(
-              alert: true, badge: true, sound: true, critical: false) ??
+            alert: true,
+            badge: true,
+            sound: true,
+            critical: false,
+          ) ??
           false;
     }
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android != null) {
       final granted = await android.requestNotificationsPermission() ?? false;
       _canBeExact = null; // the answer may have just changed
@@ -186,46 +199,46 @@ class Alarms {
   }
 
   NotificationDetails _alarmStyle(int id) => NotificationDetails(
-        android: const AndroidNotificationDetails(
-          _channelId,
-          'Reminders',
-          channelDescription: 'Reminders you set, at the time you set them',
-          importance: Importance.max,
-          priority: Priority.high,
-          category: AndroidNotificationCategory.alarm,
-          // Keeps sounding and stays on screen until it is acted on. Without
-          // ongoing:true it disappears by itself, which for a reminder set for
-          // a reason is the same as never arriving.
-          ongoing: true,
-          autoCancel: false,
-          playSound: true,
-          // The bundled alarm tone (res/raw/alarm.wav) rather than the single
-          // default chime a bank advert also gets — the whole point of "ring like
-          // an alarm". Named without extension, the way Android raw resources are.
-          sound: RawResourceAndroidNotificationSound('alarm'),
-          enableVibration: true,
-          fullScreenIntent: true,
-        ),
-        iOS: DarwinNotificationDetails(
-          presentAlert: true,
-          presentBadge: true,
-          presentSound: true,
-          // The bundled ~24s alarm tone (ios/Runner/alarm.wav), not the default
-          // ~1s ding. iOS plays a custom notification sound for its own length up
-          // to 30s, so this rings for real.
-          sound: 'alarm.wav',
-          // Time-sensitive breaks through a Focus mode. The louder-still level,
-          // .critical, ALSO rings through the silent switch and Do Not Disturb —
-          // but Apple gates it behind the Critical Alerts entitlement, which has
-          // to be requested and approved (see requestPermission and the release
-          // notes). Until that lands, timeSensitive is the strongest level a
-          // normal build is allowed.
-          interruptionLevel: InterruptionLevel.timeSensitive,
-          // Group a reminder's whole burst into one stack rather than five loose
-          // notifications.
-          threadIdentifier: 'reminder-$id',
-        ),
-      );
+    android: const AndroidNotificationDetails(
+      _channelId,
+      'Reminders',
+      channelDescription: 'Reminders you set, at the time you set them',
+      importance: Importance.max,
+      priority: Priority.high,
+      category: AndroidNotificationCategory.alarm,
+      // Keeps sounding and stays on screen until it is acted on. Without
+      // ongoing:true it disappears by itself, which for a reminder set for
+      // a reason is the same as never arriving.
+      ongoing: true,
+      autoCancel: false,
+      playSound: true,
+      // The bundled alarm tone (res/raw/alarm.wav) rather than the single
+      // default chime a bank advert also gets — the whole point of "ring like
+      // an alarm". Named without extension, the way Android raw resources are.
+      sound: RawResourceAndroidNotificationSound('alarm'),
+      enableVibration: true,
+      fullScreenIntent: true,
+    ),
+    iOS: DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+      // The bundled ~24s alarm tone (ios/Runner/alarm.wav), not the default
+      // ~1s ding. iOS plays a custom notification sound for its own length up
+      // to 30s, so this rings for real.
+      sound: 'alarm.wav',
+      // Time-sensitive breaks through a Focus mode. The louder-still level,
+      // .critical, ALSO rings through the silent switch and Do Not Disturb —
+      // but Apple gates it behind the Critical Alerts entitlement, which has
+      // to be requested and approved (see requestPermission and the release
+      // notes). Until that lands, timeSensitive is the strongest level a
+      // normal build is allowed.
+      interruptionLevel: InterruptionLevel.timeSensitive,
+      // Group a reminder's whole burst into one stack rather than five loose
+      // notifications.
+      threadIdentifier: 'reminder-$id',
+    ),
+  );
 
   /// Schedule one reminder. Cancels any previous alarm with the same id first,
   /// so editing the time moves the alarm rather than leaving two.
@@ -316,7 +329,12 @@ class Alarms {
       await schedule(
         id: id,
         title: '${r['title'] ?? 'Reminder'}',
-        body: t.isEmpty ? 'Due today' : 'Due at ${fmtClock(t)}',
+        // Worded as the server's push (alerts.reminder_body), so a reminder
+        // reads the same whichever of the two rang it.
+        body: reminderBody(
+          t.isEmpty ? 'today' : fmtClock(t),
+          '${r['recurrence'] ?? ''}',
+        ),
         when: when,
       );
       set++;
@@ -358,4 +376,18 @@ class Alarms {
     }
     return DateTime(date.year, date.month, date.day, hour, minute);
   }
+}
+
+const _repeatWords = {
+  'daily': 'every day',
+  'weekly': 'every week',
+  'monthly': 'every month',
+  'yearly': 'every year',
+};
+
+/// "Reminder · 9:00 am · repeats every month" — the same words as the
+/// server's push (backend app/alerts.py reminder_body).
+String reminderBody(String when, String recurrence) {
+  final rep = _repeatWords[recurrence.toLowerCase()];
+  return 'Reminder · $when${rep == null ? '' : ' · repeats $rep'}';
 }

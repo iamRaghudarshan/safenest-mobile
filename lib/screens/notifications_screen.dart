@@ -17,6 +17,7 @@ import 'package:provider/provider.dart';
 import '../api.dart';
 import '../session.dart';
 import '../theme.dart';
+import '../widgets/alert_cards.dart';
 import '../widgets/brand_button.dart';
 import '../widgets/pill.dart';
 import '../widgets/skeleton.dart';
@@ -39,6 +40,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   // false shows UNREAD, true shows READ — two separate lists, defaulting to the
   // unread ones (the whole point of opening notifications is what you haven't seen).
   bool _showRead = false;
+  final _alerts = GlobalKey<AlertsSectionState>();
+
+  Future<void> _refresh() async {
+    await Future.wait([
+      _load(),
+      if (_alerts.currentState != null) _alerts.currentState!.reload(),
+    ]);
+  }
 
   @override
   void initState() {
@@ -54,11 +63,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final d = await context.read<Session>().api.get('/api/notifications/inbox');
-      final list = d is List ? d : (d is Map ? (d['items'] ?? const []) : const []);
+      final d = await context.read<Session>().api.get(
+        '/api/notifications/inbox',
+      );
+      final list = d is List
+          ? d
+          : (d is Map ? (d['items'] ?? const []) : const []);
       if (!mounted) return;
       setState(() {
-        _rows = [for (final e in (list as List)) Map<String, dynamic>.from(e as Map)];
+        _rows = [
+          for (final e in (list as List)) Map<String, dynamic>.from(e as Map),
+        ];
         _loading = false;
         _error = null;
       });
@@ -74,7 +89,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _readAll() async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await context.read<Session>().api.post('/api/notifications/inbox/read-all');
+      await context.read<Session>().api.post(
+        '/api/notifications/inbox/read-all',
+      );
       _load();
     } on ApiError catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -91,22 +108,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return (
           colour: kModuleColours['reminders']!,
           icon: Icons.notifications_active_outlined,
-          label: 'Reminder'
+          label: 'Reminder',
         );
       case 'digest':
         return (
           colour: kBrand,
           icon: Icons.wb_sunny_outlined,
-          label: 'Daily summary'
+          label: 'Daily summary',
         );
       case 'broadcast':
         return (colour: kWarn, icon: Icons.campaign_outlined, label: 'Message');
       case 'export':
-        return (
-          colour: kOk,
-          icon: Icons.download_outlined,
-          label: 'Export'
-        );
+        return (colour: kOk, icon: Icons.download_outlined, label: 'Export');
       default:
         return (colour: kBrand, icon: Icons.info_outline, label: 'SafeNest');
     }
@@ -137,6 +150,97 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         '${t.month.toString().padLeft(2, '0')}-${t.year}';
   }
 
+  Widget _row(ThemeData theme, Map<String, dynamic> n) {
+    final read = _readOf(n);
+    final k = _kind('${n['kind'] ?? ''}');
+    final when = _when(_atOf(n));
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: BrandCard(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    // An already-read message steps back
+                    // rather than disappearing: the colour
+                    // is what says "this is new", so a read
+                    // one keeps the shape and loses the
+                    // shout.
+                    color: read ? k.colour.withValues(alpha: 0.16) : k.colour,
+                    borderRadius: BorderRadius.circular(13),
+                    boxShadow: read
+                        ? null
+                        : [
+                            BoxShadow(
+                              color: k.colour.withValues(alpha: 0.32),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                  ),
+                  child: Icon(
+                    k.icon,
+                    size: 20,
+                    color: read ? k.colour : Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${n['title'] ?? ''}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: read ? FontWeight.w600 : FontWeight.w800,
+                        ),
+                      ),
+                      if ('${n['body'] ?? ''}'.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          '${n['body']}',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.only(left: 54),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  Pill(k.label, colour: k.colour),
+                  if (!read) const Pill('New', tone: PillTone.danger),
+                  if (when.isNotEmpty)
+                    Pill(when, tone: PillTone.muted, icon: Icons.schedule),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -159,19 +263,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   alignment: Alignment.centerLeft,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      ChoiceChip(
-                        label: Text('Unread${unread > 0 ? ' ($unread)' : ''}'),
-                        selected: !_showRead,
-                        onSelected: (_) => setState(() => _showRead = false),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Read'),
-                        selected: _showRead,
-                        onSelected: (_) => setState(() => _showRead = true),
-                      ),
-                    ]),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ChoiceChip(
+                          label: Text(
+                            'Unread${unread > 0 ? ' ($unread)' : ''}',
+                          ),
+                          selected: !_showRead,
+                          onSelected: (_) => setState(() => _showRead = false),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: const Text('Read'),
+                          selected: _showRead,
+                          onSelected: (_) => setState(() => _showRead = true),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -179,117 +288,34 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: _loading
           ? const SkeletonList()
           : _error != null
-              ? _Failed(message: _error!, onRetry: _load)
-              : _rows.isEmpty
-                  ? const _NothingYet()
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: shown.isEmpty
-                          ? ListView(children: [
-                              Padding(
-                                padding: const EdgeInsets.all(48),
-                                child: Center(
-                                    child: Text(
-                                        _showRead
-                                            ? 'Nothing read yet'
-                                            : 'No unread notifications',
-                                        style: theme.textTheme.bodyMedium)),
-                              )
-                            ])
-                          : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-                        itemCount: shown.length,
-                        itemBuilder: (ctx, i) {
-                          final n = shown[i];
-                          final read = _readOf(n);
-                          final k = _kind('${n['kind'] ?? ''}');
-                          final when = _when(_atOf(n));
-
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: BrandCard(
-                              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                              child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(children: [
-                                      Container(
-                                        width: 42,
-                                        height: 42,
-                                        decoration: BoxDecoration(
-                                          // An already-read message steps back
-                                          // rather than disappearing: the colour
-                                          // is what says "this is new", so a read
-                                          // one keeps the shape and loses the
-                                          // shout.
-                                          color: read
-                                              ? k.colour.withValues(alpha: 0.16)
-                                              : k.colour,
-                                          borderRadius: BorderRadius.circular(13),
-                                          boxShadow: read
-                                              ? null
-                                              : [
-                                                  BoxShadow(
-                                                    color: k.colour
-                                                        .withValues(alpha: 0.32),
-                                                    blurRadius: 10,
-                                                    offset: const Offset(0, 4),
-                                                  ),
-                                                ],
-                                        ),
-                                        child: Icon(k.icon,
-                                            size: 20,
-                                            color: read ? k.colour : Colors.white),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text('${n['title'] ?? ''}',
-                                                  maxLines: 2,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 14.5,
-                                                    fontWeight: read
-                                                        ? FontWeight.w600
-                                                        : FontWeight.w800,
-                                                  )),
-                                              if ('${n['body'] ?? ''}'
-                                                  .isNotEmpty) ...[
-                                                const SizedBox(height: 3),
-                                                Text('${n['body']}',
-                                                    maxLines: 3,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: theme
-                                                        .textTheme.bodySmall),
-                                              ],
-                                            ]),
-                                      ),
-                                    ]),
-                                    const SizedBox(height: 10),
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 54),
-                                      child: Wrap(spacing: 6, runSpacing: 6, children: [
-                                        Pill(k.label, colour: k.colour),
-                                        if (!read)
-                                          const Pill('New', tone: PillTone.danger),
-                                        if (when.isNotEmpty)
-                                          Pill(when,
-                                              tone: PillTone.muted,
-                                              icon: Icons.schedule),
-                                      ]),
-                                    ),
-                                  ]),
-                            ),
-                          );
-                        },
+          ? _Failed(message: _error!, onRetry: _refresh)
+          : RefreshIndicator(
+              onRefresh: _refresh,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                children: [
+                  // Bills and reminders that need doing come first, with
+                  // the buttons that settle them; the inbox is below.
+                  if (widget.initialRows == null) AlertsSection(key: _alerts),
+                  if (_rows.isEmpty)
+                    const _NothingYet()
+                  else if (shown.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(48),
+                      child: Center(
+                        child: Text(
+                          _showRead
+                              ? 'Nothing read yet'
+                              : 'No unread notifications',
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       ),
-                    ),
+                    )
+                  else
+                    for (final n in shown) _row(theme, n),
+                ],
+              ),
+            ),
     );
   }
 }
@@ -298,48 +324,56 @@ class _NothingYet extends StatelessWidget {
   const _NothingYet();
 
   @override
-  Widget build(BuildContext context) => ListView(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 40, 22, 20),
-          child: Column(children: [
-            Container(
-              width: 66,
-              height: 66,
-              decoration: BoxDecoration(
-                color: kBrand,
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: [
-                  BoxShadow(
-                    color: kBrand.withValues(alpha: 0.38),
-                    blurRadius: 28,
-                    offset: const Offset(0, 12),
-                  ),
-                ],
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(8, 40, 8, 20),
+    child: Column(
+      children: [
+        Container(
+          width: 66,
+          height: 66,
+          decoration: BoxDecoration(
+            color: kBrand,
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: [
+              BoxShadow(
+                color: kBrand.withValues(alpha: 0.38),
+                blurRadius: 28,
+                offset: const Offset(0, 12),
               ),
-              child: const Icon(Icons.notifications_none,
-                  size: 30, color: Colors.white),
+            ],
+          ),
+          child: const Icon(
+            Icons.notifications_none,
+            size: 30,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'All caught up',
+          style: TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.38,
+          ),
+        ),
+        const SizedBox(height: 8),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 300),
+          child: Text(
+            'Reminders that come due, and messages from whoever supplied '
+            'SafeNest, arrive here.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.55,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(height: 16),
-            const Text('All caught up',
-                style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.38)),
-            const SizedBox(height: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 300),
-              child: Text(
-                  'Reminders that come due, and messages from whoever supplied '
-                  'SafeNest, arrive here.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.55,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            ),
-          ]),
-        )
-      ]);
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Failed extends StatelessWidget {
@@ -348,10 +382,12 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => ListView(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 40, 22, 20),
-          child: Column(children: [
+  Widget build(BuildContext context) => ListView(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 40, 22, 20),
+        child: Column(
+          children: [
             Container(
               width: 66,
               height: 66,
@@ -360,30 +396,39 @@ class _Failed extends StatelessWidget {
                 borderRadius: BorderRadius.circular(22),
               ),
               child: const Center(
-                  child: Text('📡', style: TextStyle(fontSize: 30))),
+                child: Text('📡', style: TextStyle(fontSize: 30)),
+              ),
             ),
             const SizedBox(height: 16),
-            const Text('Can’t load right now',
-                style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.38)),
+            const Text(
+              'Can’t load right now',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.38,
+              ),
+            ),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 300),
-              child: Text(message,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.55,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.55,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
             const SizedBox(height: 20),
             ConstrainedBox(
               constraints: const BoxConstraints(minWidth: 190),
               child: BrandButton(label: 'Try again', onPressed: onRetry),
             ),
-          ]),
-        )
-      ]);
+          ],
+        ),
+      ),
+    ],
+  );
 }
