@@ -9,6 +9,18 @@
 /// computer on the home Wi-Fi and `p` its web address. Either address may be
 /// missing, never both.
 ///
+/// The same four fields may also arrive written as a link, so that a phone's
+/// own camera can open the code before the app is even installed (the
+/// computer's side does not make these yet; this app reads both from now on,
+/// so that it can start to):
+///
+///     https://asha-home.example.in/connect#sn=1&c=<code>&l=http%3A%2F%2F192.168.0.170%3A8080&p=https%3A%2F%2Fasha-home.example.in
+///     safenest://connect?sn=1&c=<code>&l=...&p=...
+///
+/// A link is only another spelling. Where the link itself points is never
+/// used and never trusted: the code is sent to `l` and `p` alone, and they
+/// pass exactly the same rules as in the first form.
+///
 /// Pure, so every rule below is pinned by a test (test/pairing_test.dart): a
 /// camera reads whatever QR code it is pointed at, and this is the one place
 /// that decides whether that was ours.
@@ -49,15 +61,11 @@ class PairPayload {
 PairPayload? parsePairPayload(String? raw) {
   if (raw == null) return null;
   final text = raw.trim();
-  // A real one is about 130 characters; anything huge is not ours.
-  if (text.isEmpty || text.length > 2048 || !text.startsWith('{')) return null;
-  Object? data;
-  try {
-    data = jsonDecode(text);
-  } catch (_) {
-    return null;
-  }
-  if (data is! Map || data['sn'] != 1) return null;
+  // A real one is about 130 characters, or 200 as a link; anything huge is
+  // not ours.
+  if (text.isEmpty || text.length > 2048) return null;
+  final data = text.startsWith('{') ? _fromJson(text) : _fromLink(text);
+  if (data == null) return null;
   final code = data['c'];
   // secrets.token_urlsafe(24) on the server: 32 characters of this alphabet.
   if (code is! String || !RegExp(r'^[A-Za-z0-9_-]{20,128}$').hasMatch(code)) {
@@ -67,6 +75,42 @@ PairPayload? parsePairPayload(String? raw) {
   final public = _webAddress(data['p']);
   if (lan.isEmpty && public.isEmpty) return null;
   return PairPayload(code: code, lan: lan, public: public);
+}
+
+/// The first spelling: `{"sn":1,"c":…,"l":…,"p":…}`.
+Map<Object?, Object?>? _fromJson(String text) {
+  Object? data;
+  try {
+    data = jsonDecode(text);
+  } catch (_) {
+    return null;
+  }
+  return data is Map && data['sn'] == 1 ? data : null;
+}
+
+/// The link spelling: the fields of the first one after a `#` (or a `?`), on
+/// an address ending in `/connect`, or on `safenest://connect`, which is how
+/// the page that link opens hands them to this app.
+///
+/// Only the fields are read. The address the link is on decides nothing.
+Map<Object?, Object?>? _fromLink(String text) {
+  final u = Uri.tryParse(text);
+  // user:pass@host is how a link hides where it really goes.
+  if (u == null || u.userInfo.isNotEmpty) return null;
+  final page = (u.scheme == 'https' || u.scheme == 'http') &&
+      u.host.isNotEmpty &&
+      (u.path == '/connect' || u.path == '/connect/');
+  final app = u.scheme == 'safenest' && u.host == 'connect' && (u.path.isEmpty || u.path == '/');
+  if (!page && !app) return null;
+  final Map<String, String> fields;
+  try {
+    // After the `#` wins: that part is never sent to a server, so it is where
+    // the computer's side puts them.
+    fields = {...Uri.splitQueryString(u.query), ...Uri.splitQueryString(u.fragment)};
+  } catch (_) {
+    return null; // a broken %-escape
+  }
+  return fields['sn'] == '1' ? fields : null;
 }
 
 /// The Wi-Fi address: http or https, and only ever a private one. A public
