@@ -137,6 +137,28 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- "Open SafeNest and connect": the button on the /connect page
+                 the phone's camera opens from the computer's QR code. It
+                 hands the app safenest://connect?sn=1&c=...&l=...&p=...
+
+                 The link only OPENS a screen (lib/pair_link.dart). It never
+                 connects by itself and never moves a phone that is already
+                 connected. MainActivity passes it to Dart on the
+                 safenest/pair_link channel.
+
+                 No autoVerify and no https filter: opening straight from the
+                 camera would need verified app links for every customer's
+                 own address, which is not planned. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="safenest" android:host="connect"/>
+            </intent-filter>
+            <!-- Flutter's own link handling would push the link at the
+                 Navigator as a page name, and this app has no such page.
+                 MainActivity hands it over instead. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
         <!-- THE TWO RECEIVERS A SCHEDULED NOTIFICATION NEEDS.
              flutter_local_notifications does NOT declare these in its own

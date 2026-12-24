@@ -39,6 +39,8 @@ import 'offline/records.dart';
 import 'offline/store.dart';
 import 'offline/sync.dart';
 import 'device_name.dart';
+import 'pair_link.dart';
+import 'screens/pair_link_screen.dart';
 import 'session.dart';
 import 'temp_files.dart';
 import 'theme.dart';
@@ -106,6 +108,51 @@ class _SafeNestAppState extends State<SafeNestApp> {
       }
     }
     _wasSignedIn = now;
+    // A link that opened the app before the saved session had been read.
+    if (!_session.loading && _waitingLink != null) {
+      final raw = _waitingLink!;
+      _waitingLink = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openPairLink(raw));
+    }
+  }
+
+  /// A link opened the app and asks it to connect to a computer (the page the
+  /// phone's camera opens from the computer's QR code). See pair_link.dart for
+  /// the rule: a link only ever opens a screen. It never connects by itself
+  /// and never moves a phone that is already connected.
+  late final _pairLinks = PairLinks(_onPairLink);
+  String? _waitingLink;
+
+  void _onPairLink(String raw) {
+    // Until the saved session is read, "is this phone connected?" has no
+    // answer, and that answer decides which screen the link gets.
+    if (_session.loading) {
+      _waitingLink = raw;
+      return;
+    }
+    _openPairLink(raw);
+  }
+
+  void _openPairLink(String raw) {
+    final nav = _navigator.currentState;
+    if (nav == null || !mounted) return;
+    final decision = decidePairLink(raw,
+        signedIn: _session.signedIn, currentAddress: _session.homeAddress);
+    switch (decision) {
+      case PairLinkIgnore():
+        return;
+      case PairLinkBroken():
+        _messenger.currentState?.showSnackBar(const SnackBar(
+            content: Text('That link is not complete. On your computer, click '
+                'Connect my phone and scan the code again.')));
+      case PairLinkAsk():
+        nav.push(MaterialPageRoute<void>(
+            builder: (_) => PairLinkAskScreen(
+                brand: _brand, ask: decision, onSignedIn: _loadBrand)));
+      case PairLinkKeep():
+        nav.push(MaterialPageRoute<void>(
+            builder: (_) => PairLinkKeepScreen(brand: _brand, keep: decision)));
+    }
   }
 
   final _navigator = GlobalKey<NavigatorState>();
@@ -197,6 +244,9 @@ class _SafeNestAppState extends State<SafeNestApp> {
     // layer covers the app rather than guessing the lock is off.
     _appLock.load();
     _session.addListener(_onSession);
+    // Before the first frame: it must hear an opened link ahead of the app's
+    // own Navigator, which has no page for one.
+    _pairLinks.start();
     _resumeListener = AppLifecycleListener(
       onResume: () {
         unawaited(_session.refreshIfStale());
@@ -338,6 +388,7 @@ class _SafeNestAppState extends State<SafeNestApp> {
     _network?.cancel();
     _session.askDirect = null;
     _session.removeListener(_onSession);
+    _pairLinks.stop();
     _resumeListener.dispose();
     _autoSync.dispose();
     _recorder.dispose();

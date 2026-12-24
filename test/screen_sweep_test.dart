@@ -61,6 +61,8 @@ import 'package:safenest/screens/docs_screen.dart';
 import 'package:safenest/screens/sheets_screen.dart';
 import 'package:safenest/screens/sign_in_screen.dart';
 import 'package:safenest/screens/pair_scan_screen.dart';
+import 'package:safenest/screens/pair_link_screen.dart';
+import 'package:safenest/pair_link.dart';
 import 'package:safenest/pairing.dart';
 import 'package:safenest/screens/vault_screen.dart';
 import 'package:safenest/screens/video_trim.dart';
@@ -110,7 +112,7 @@ const _accountedFor = {
   'track_screen.dart',
   'modules_screen.dart', 'notes_screen.dart', 'places_screen.dart',
   'profile_screen.dart', 'search_screen.dart', 'sign_in_screen.dart',
-  'pair_scan_screen.dart',
+  'pair_scan_screen.dart', 'pair_link_screen.dart',
   'vault_screen.dart', 'doc_preview.dart', 'doc_versions.dart',
   'photo_editor.dart', 'photo_viewer.dart', 'saved_search_sheet.dart',
   'video_trim.dart', 'sheets_screen.dart', 'docs_screen.dart',
@@ -313,6 +315,22 @@ final _screens = <String, Widget Function()>{
   'Sign in': () => const SignInScreen(brand: Brand()),
   // The camera half of pair_scan_screen.dart needs a real camera; this is the
   // half that has text to overflow.
+  // The two screens a link can open (pair_link.dart), with a long address.
+  'Link asks to connect': () => PairLinkAskScreen(
+        brand: const Brand(),
+        ask: decidePairLink(
+            'safenest://connect?sn=1&c=Zx9_kQ-3vT0bN8mLp2Ys7aWc4Hd1Ef6G'
+            '&l=http%3A%2F%2F192.168.0.170%3A8080'
+            '&p=https%3A%2F%2Fasha-home-photos-and-files.safenesthub.in',
+            signedIn: false) as PairLinkAsk,
+      ),
+  'Link changed nothing': () => const PairLinkKeepScreen(
+        brand: Brand(),
+        keep: PairLinkKeep(
+            current: 'asha-home-photos-and-files.safenesthub.in',
+            wanted: 'another-quite-long-address.example.net',
+            same: false),
+      ),
   'Paired': () => const PairedScreen(
         brand: Brand(),
         pair: PairPayload(

@@ -118,6 +118,33 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 
+	<!-- "Open SafeNest and connect": the button on the /connect page the
+	     phone's camera opens from the computer's QR code. It hands the app
+	     safenest://connect?sn=1&amp;c=...&amp;l=...&amp;p=...
+
+	     The link only OPENS a screen (lib/pair_link.dart). It never connects
+	     by itself and never moves a phone that is already connected.
+
+	     No native code reads it: iOS hands an opened link to Flutter, which
+	     passes it to the app as a route (FlutterDeepLinkingEnabled), and
+	     PairLinks in lib/pair_link.dart takes it before the Navigator sees a
+	     page name it does not have. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>online.raghudarshan.safenest.connect</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>safenest</string>
+			</array>
+		</dict>
+	</array>
+	<key>FlutterDeepLinkingEnabled</key>
+	<true/>
+
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
